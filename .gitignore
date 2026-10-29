@@ -171,3 +171,9 @@ expo-env.d.ts
 # Generated native folders (Continuous Native Generation: do not hand-edit)
 /ios
 /android
+
+# Release builds: keep the .sha256, never the APK
+releases/*.apk
+
+# Maestro screenshots (takeScreenshot writes them to the folder it is run from)
+/[0-9][0-9]-*.png
