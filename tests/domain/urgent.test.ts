@@ -61,6 +61,27 @@ describe('hasUrgentWords', () => {
     expect(hasUrgentWords('I CANNOT BREATHE')).toBe(true);
     expect(hasUrgentWords('Saans Nahi aa rahi')).toBe(true);
   });
+
+  // Phone keyboards turn ' into a curly apostrophe (U+2019, sometimes U+2018). Written as
+  // escapes so the file's encoding can never turn them back into plain apostrophes.
+  it.each([
+    'I can’t breathe',
+    'she can‘t breathe',
+    'bleeding won’t stop',
+    'the bleeding won‘t stop',
+    'bleeding doesn’t stop',
+    'No fever but I can’t breathe',
+  ])('flags a clear emergency written with a curly apostrophe: %s', (text) => {
+    expect(hasUrgentWords(text)).toBe(true);
+  });
+
+  it.each([
+    'she can’t sleep',
+    'it’s just a cough',
+    'the bleeding stopped and it won’t come back',
+  ])('does not flag ordinary text with a curly apostrophe: %s', (text) => {
+    expect(hasUrgentWords(text)).toBe(false);
+  });
 });
 
 describe('positiveSymptomText', () => {
