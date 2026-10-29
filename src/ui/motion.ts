@@ -2,11 +2,12 @@
 // only, and every move snaps straight to its end state when the phone's "remove animations"
 // setting is on.
 
-import { useCallback } from 'react';
+import { useCallback, useEffect } from 'react';
 import {
   useAnimatedStyle,
   useReducedMotion,
   useSharedValue,
+  withDelay,
   withSpring,
   withTiming,
   type SharedValue,
@@ -14,11 +15,17 @@ import {
 
 import { tokens, type SpringConfig } from '../theme/tokens';
 
-/** Returns a function that gives a shared value its next target: a spring, or the end state at once. */
+/**
+ * Returns a function that gives a shared value its next target: a spring, or the end state at
+ * once. An optional `delayMs` holds the spring back; it is skipped along with the spring.
+ */
 export function useSpringTo() {
   const reduced = useReducedMotion();
   return useCallback(
-    (to: number, config: SpringConfig = tokens.motion.arrive) => (reduced ? to : withSpring(to, config)),
+    (to: number, config: SpringConfig = tokens.motion.arrive, delayMs = 0) => {
+      if (reduced) return to;
+      return delayMs > 0 ? withDelay(delayMs, withSpring(to, config)) : withSpring(to, config);
+    },
     [reduced],
   );
 }
@@ -46,4 +53,28 @@ export function usePressScale(disabled: boolean) {
   }, [scale, springTo]);
 
   return { style, onPressIn, onPressOut };
+}
+
+// How far a tile starts below its place, and how many tiles in a row are staggered before the
+// rest arrive together, so a long list never keeps its lower tiles waiting.
+const RISE = tokens.space[3];
+const MAX_STAGGERED = 8;
+
+/**
+ * Entrance for the `index`th item of a group: it rises from `RISE` below its place while fading
+ * in, starting `motion.stagger` ms after the one before it. Spread the returned style onto an
+ * `Animated.View`.
+ */
+export function useRiseIn(index: number) {
+  const progress: SharedValue<number> = useSharedValue(0);
+  const springTo = useSpringTo();
+
+  useEffect(() => {
+    progress.value = springTo(1, tokens.motion.arrive, Math.min(index, MAX_STAGGERED) * tokens.motion.stagger);
+  }, [index, progress, springTo]);
+
+  return useAnimatedStyle(() => ({
+    opacity: progress.value,
+    transform: [{ translateY: (1 - progress.value) * RISE }],
+  }));
 }

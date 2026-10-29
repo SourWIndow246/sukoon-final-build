@@ -13,3 +13,8 @@ export function placesLeft(count: number, plus: boolean): number | null {
   if (plus) return null;
   return Math.max(0, FREE_MEMBER_LIMIT - count);
 }
+
+/** Whether the saved `plus` setting means Plus is on. Nothing saved is the free plan. */
+export function isPlusSetting(value: string | null): boolean {
+  return value === '1' || value === 'true';
+}
