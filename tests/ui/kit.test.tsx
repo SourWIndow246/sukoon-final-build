@@ -920,8 +920,21 @@ describe('design-system rules', () => {
   const resultFiles = readdirSync(resultDir)
     .filter((file) => /\.(ts|tsx)$/.test(file))
     .map((file) => ({ file: `src/result/${file}`, text: readFileSync(join(resultDir, file), 'utf8') }));
-  // The tab screens, the paywall, the member editor, the member dashboard, the care chat and the
-  // result are built from the kit too, so the same rules apply to them.
+  // History's sections, and the doctor export it offers.
+  const historyDir = join(__dirname, '../../src/history');
+  const historyFiles = readdirSync(historyDir)
+    .filter((file) => /\.(ts|tsx)$/.test(file))
+    .map((file) => ({ file: `src/history/${file}`, text: readFileSync(join(historyDir, file), 'utf8') }));
+  const exportDir = join(__dirname, '../../src/export');
+  const exportFiles = readdirSync(exportDir)
+    .filter((file) => /\.(ts|tsx)$/.test(file))
+    .map((file) => ({ file: `src/export/${file}`, text: readFileSync(join(exportDir, file), 'utf8') }));
+  // The one file that is a printed page rather than app UI. Its own small style sheet is plain
+  // black on white so it prints well in any theme, so it is excused from the raw-colour rule below
+  // (and only that rule), and the test after that one holds it to print neutrals.
+  const PRINTED_PAGE = 'src/export/pdf.ts';
+  // The tab screens, the paywall, the member editor, the member dashboard, the care chat, the
+  // result and History are built from the kit too, so the same rules apply to them.
   const screenFiles = [
     'app/(tabs)/_layout.tsx',
     'app/(tabs)/home.tsx',
@@ -937,7 +950,7 @@ describe('design-system rules', () => {
     'src/actions/emergency.ts',
   ]
     .map((file) => ({ file, text: readFileSync(join(__dirname, '../..', file), 'utf8') }))
-    .concat(memberFiles, dashboardFiles, chatFiles, resultFiles);
+    .concat(memberFiles, dashboardFiles, chatFiles, resultFiles, historyFiles, exportFiles);
 
   it('checks every file of the member editor', () => {
     expect(memberFiles.map((f) => f.file)).toEqual(
@@ -1003,6 +1016,25 @@ describe('design-system rules', () => {
     );
   });
 
+  it('checks every file of History and the doctor export', () => {
+    expect(historyFiles.map((f) => f.file)).toEqual(
+      expect.arrayContaining([
+        'src/history/ColourFilter.tsx',
+        'src/history/FaceChip.tsx',
+        'src/history/HistoryRow.tsx',
+        'src/history/HistoryScreen.tsx',
+        'src/history/MemberFilter.tsx',
+        'src/history/UnlockRow.tsx',
+        'src/history/filters.ts',
+        'src/history/historyCopy.ts',
+        'src/history/loadHistory.ts',
+      ]),
+    );
+    expect(exportFiles.map((f) => f.file)).toEqual(
+      expect.arrayContaining(['src/export/exportMemberReport.ts', PRINTED_PAGE]),
+    );
+  });
+
   it('has the kit files', () => {
     expect(sources.map((s) => s.file).sort()).toEqual(
       expect.arrayContaining([
@@ -1034,10 +1066,21 @@ describe('design-system rules', () => {
       expect({ file, hex: text.match(/#[0-9a-fA-F]{3,8}\b/g) }).toEqual({ file, hex: null });
     }
     for (const { file, text } of screenFiles) {
+      if (file === PRINTED_PAGE) continue;
       expect({ file, hex: text.match(/#[0-9a-fA-F]{3,8}\b/g) }).toEqual({ file, hex: null });
     }
     const faces = sources.find((s) => s.file === 'faces.ts')!.text;
     expect(faces.split('\n')[0]).toMatch(/illustration/i);
+  });
+
+  it('holds the printed page to black, white and one dark grey: nothing from the app palette', () => {
+    const printed = exportFiles.find((f) => f.file === PRINTED_PAGE)!.text;
+    const hexes = (printed.match(/#[0-9a-fA-F]{3,8}\b/g) ?? []).map((hex) => hex.toLowerCase());
+
+    expect(Array.from(new Set(hexes)).sort()).toEqual(['#000', '#333', '#fff']);
+    for (const palette of Object.values(tokens.color)) {
+      for (const colour of Object.values(palette)) expect(hexes).not.toContain(colour.toLowerCase());
+    }
   });
 
   it('takes sizes, radii, widths, opacities and durations from the tokens', () => {

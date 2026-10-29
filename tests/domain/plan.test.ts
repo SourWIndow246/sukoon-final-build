@@ -1,4 +1,11 @@
-import { FREE_MEMBER_LIMIT, canAddMember, isPlusSetting, placesLeft } from '../../src/domain/plan';
+import {
+  FREE_HISTORY_LIMIT,
+  FREE_MEMBER_LIMIT,
+  canAddMember,
+  historyLimit,
+  isPlusSetting,
+  placesLeft,
+} from '../../src/domain/plan';
 
 describe('free plan member limit', () => {
   it('is five members in total, any mix of adults and children', () => {
@@ -30,6 +37,17 @@ describe('free plan member limit', () => {
   it('reports no limit (null) on Plus', () => {
     expect(placesLeft(9, true)).toBeNull();
     expect(placesLeft(0, true)).toBeNull();
+  });
+});
+
+describe('free plan history limit', () => {
+  it('shows the ten newest check-ins', () => {
+    expect(FREE_HISTORY_LIMIT).toBe(10);
+    expect(historyLimit(false)).toBe(10);
+  });
+
+  it('shows everything (no limit, null) on Plus', () => {
+    expect(historyLimit(true)).toBeNull();
   });
 });
 

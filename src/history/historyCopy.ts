@@ -1,0 +1,19 @@
+// The words History says itself, in one place.
+
+export const HISTORY_TITLE = 'Your health story.';
+export const EVERYONE = 'Everyone';
+export const ALL_COLOURS = 'All';
+
+export const NONE_YET = 'No check-ins yet.';
+export const NONE_YET_HINT = 'After a care chat, it shows up here.';
+
+export const LOAD_FAILED = 'Your health story could not be loaded.';
+
+export const UNLOCK_FULL_HISTORY = 'Unlock full history';
+export const UNLOCK_HINT = 'Opens Sukoon Plus';
+
+export const PRACTICE_WORD = 'Practice';
+
+/** What a screen reader says a tap on a row does. */
+export const OPENS_RESULT = 'Opens the result';
+export const OPENS_CHAT = 'Opens the chat to finish this check-in';

@@ -1,11 +1,12 @@
-import { Screen } from '../../src/ui/Screen';
-import { Text } from '../../src/ui/Text';
+import { useLocalSearchParams } from 'expo-router';
 
-// A placeholder until this tab is built.
-export default function History() {
-  return (
-    <Screen title="History" edges={['top', 'left', 'right']}>
-      <Text muted>Coming in the next step</Text>
-    </Screen>
-  );
+import { HistoryScreen } from '../../src/history/HistoryScreen';
+
+// The History tab. The result screen's "Export for your doctor" sends people here with
+// ?memberId= for the person it is about. Everything the tab does lives in src/history.
+export default function HistoryRoute() {
+  const params = useLocalSearchParams<{ memberId?: string | string[] }>();
+  const memberId = Array.isArray(params.memberId) ? params.memberId[0] : params.memberId;
+
+  return <HistoryScreen memberId={memberId === '' ? undefined : memberId} />;
 }
