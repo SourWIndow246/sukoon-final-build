@@ -18,6 +18,10 @@ import { Text } from './Text';
 
 type ToastApi = { show: (text: string) => void };
 
+// How far below its resting place a toast starts. Animated styles run on the UI thread, so they
+// are handed this plain number rather than the token tree.
+const RISE = tokens.space[5];
+
 const ToastContext = createContext<ToastApi | null>(null);
 
 type Message = { id: number; text: string };
@@ -47,7 +51,7 @@ function ToastBubble({ text, onDone }: { text: string; onDone: () => void }) {
 
   const style = useAnimatedStyle(() => ({
     opacity: fade.value,
-    transform: [{ translateY: (1 - lift.value) * tokens.space[5] }],
+    transform: [{ translateY: (1 - lift.value) * RISE }],
   }));
 
   return (

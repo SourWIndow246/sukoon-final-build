@@ -35,6 +35,9 @@ const AnimatedPressable = Animated.createAnimatedComponent(Pressable);
 // The sheet comes to rest on the bottom edge, so it must never overshoot and show a gap beneath.
 const SHEET_SPRING = { ...tokens.motion.arrive, overshootClamping: true };
 
+// Animated styles run on the UI thread, so they are handed plain numbers rather than the token tree.
+const SCRIM_OPACITY = tokens.opacity.scrim;
+
 /** A panel that springs up from the bottom over a dimmed backdrop. */
 export function Sheet({ visible, onClose, children, closeLabel = 'Close' }: SheetProps) {
   const { c, mode } = useTheme();
@@ -70,7 +73,7 @@ export function Sheet({ visible, onClose, children, closeLabel = 'Close' }: Shee
     transform: [{ translateY: (1 - progress.value) * height }],
   }));
   const backdropStyle = useAnimatedStyle(() => ({
-    opacity: progress.value * tokens.opacity.scrim,
+    opacity: progress.value * SCRIM_OPACITY,
   }));
 
   if (!mounted) return null;
