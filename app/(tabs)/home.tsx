@@ -7,8 +7,9 @@ import type { Db } from '../../src/db/Db';
 import { useDb } from '../../src/db/DbProvider';
 import { listCheckins, type Checkin } from '../../src/db/checkins';
 import { listMembers } from '../../src/db/members';
+import { lightLabel } from '../../src/domain/lightWords';
 import { timeAgo } from '../../src/domain/timeAgo';
-import type { Light, Member } from '../../src/domain/types';
+import type { Member } from '../../src/domain/types';
 import { useTheme } from '../../src/theme/ThemeProvider';
 import { tokens } from '../../src/theme/tokens';
 import { Button } from '../../src/ui/Button';
@@ -33,12 +34,6 @@ async function loadRecent(db: Db): Promise<Recent[]> {
     });
 }
 
-const LIGHT_WORDS: Record<Light, string> = {
-  green: 'Care at home',
-  yellow: 'Observe',
-  red: 'Urgent',
-};
-
 const LAMP_SIZE = tokens.space[2];
 
 function RecentRow({ checkin, member }: Recent) {
@@ -60,7 +55,7 @@ function RecentRow({ checkin, member }: Recent) {
           {/* The words say how it went; the lamp is only a second cue. */}
           {checkin.light ? <View style={[styles.lamp, { backgroundColor: c[checkin.light] }]} /> : null}
           <Text variant="caption" style={{ fontFamily: t.family.bold }}>
-            {checkin.light ? LIGHT_WORDS[checkin.light] : 'In progress'}
+            {checkin.light ? lightLabel(checkin.light, 'English') : 'In progress'}
           </Text>
           <Text variant="caption" muted>
             {checkin.practice ? `${when} · Practice` : when}

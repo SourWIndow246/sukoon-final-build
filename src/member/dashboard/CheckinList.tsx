@@ -4,13 +4,13 @@ import { useRouter } from 'expo-router';
 import { ChevronRight } from 'lucide-react-native';
 
 import type { Checkin } from '../../db/checkins';
+import { lightLabel } from '../../domain/lightWords';
 import { timeAgo } from '../../domain/timeAgo';
 import { useTheme } from '../../theme/ThemeProvider';
 import { tokens } from '../../theme/tokens';
 import { Card } from '../../ui/Card';
 import { usePressScale } from '../../ui/motion';
 import { Text } from '../../ui/Text';
-import { LIGHT_WORDS, UNFINISHED_WORD } from './format';
 
 const DOT = tokens.space[3];
 const CHEVRON = tokens.space[4];
@@ -31,8 +31,8 @@ function CheckinRow({ checkin }: { checkin: Checkin }) {
   const finished = checkin.light !== null;
   const press = usePressScale(!finished);
 
-  const word = checkin.light === null ? UNFINISHED_WORD : LIGHT_WORDS[checkin.light];
   // Language follows the Settings choice once Settings is built; until then, English.
+  const word = lightLabel(checkin.light, 'English');
   const when = timeAgo(new Date(checkin.startedAt), new Date(), 'English');
   const complaint = firstLine(checkin.complaint);
 
