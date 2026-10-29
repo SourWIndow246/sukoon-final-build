@@ -4,6 +4,7 @@
 
 import { useCallback, useEffect } from 'react';
 import {
+  Easing,
   useAnimatedStyle,
   useReducedMotion,
   useSharedValue,
@@ -37,6 +38,23 @@ export function useTimingTo() {
   const reduced = useReducedMotion();
   return useCallback(
     (to: number, duration: number = tokens.motion.base) => (reduced ? to : withTiming(to, { duration })),
+    [reduced],
+  );
+}
+
+/**
+ * Returns a function that gives a dial needle its next angle: a sweep of `motion.meter` that eases
+ * in and out, so the needle picks up gently and settles without a jolt, or the end angle at once.
+ * An optional `delayMs` holds the sweep back; it is skipped along with the sweep.
+ */
+export function useSweepTo() {
+  const reduced = useReducedMotion();
+  return useCallback(
+    (to: number, delayMs = 0) => {
+      if (reduced) return to;
+      const sweep = withTiming(to, { duration: tokens.motion.meter, easing: Easing.inOut(Easing.cubic) });
+      return delayMs > 0 ? withDelay(delayMs, sweep) : sweep;
+    },
     [reduced],
   );
 }
@@ -83,16 +101,21 @@ const MAX_STAGGERED = 8;
 
 /**
  * Entrance for the `index`th item of a group: it rises from `RISE` below its place while fading
- * in, starting `motion.stagger` ms after the one before it. Spread the returned style onto an
- * `Animated.View`.
+ * in, starting `motion.stagger` ms after the one before it. A group that has to wait for something
+ * else (a needle that is still sweeping) passes `afterMs`, which holds the whole group back by that
+ * much. Spread the returned style onto an `Animated.View`.
  */
-export function useRiseIn(index: number) {
+export function useRiseIn(index: number, afterMs = 0) {
   const progress: SharedValue<number> = useSharedValue(0);
   const springTo = useSpringTo();
 
   useEffect(() => {
-    progress.value = springTo(1, tokens.motion.arrive, Math.min(index, MAX_STAGGERED) * tokens.motion.stagger);
-  }, [index, progress, springTo]);
+    progress.value = springTo(
+      1,
+      tokens.motion.arrive,
+      afterMs + Math.min(index, MAX_STAGGERED) * tokens.motion.stagger,
+    );
+  }, [index, afterMs, progress, springTo]);
 
   return useAnimatedStyle(() => ({
     opacity: progress.value,
