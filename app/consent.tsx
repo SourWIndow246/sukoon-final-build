@@ -1,0 +1,69 @@
+import { useState } from 'react';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { useRouter } from 'expo-router';
+import { SafeAreaView } from 'react-native-safe-area-context';
+
+import { DISCLAIMER, recordConsent } from '../src/auth/consent';
+import { useTheme } from '../src/theme/ThemeProvider';
+import { tokens } from '../src/theme/tokens';
+
+// Spacing steps from the tokens: 8, 24 and 32.
+const GAP = tokens.space[1];
+const SECTION = tokens.space[4];
+const BIG = tokens.space[5];
+
+// Shown once, before anything else. The start-up gate (app/index.tsx) decides who sees it.
+export default function Consent() {
+  const { c, t } = useTheme();
+  const router = useRouter();
+  const [error, setError] = useState<string | null>(null);
+
+  async function agree() {
+    setError(null);
+    try {
+      await recordConsent();
+    } catch {
+      setError("Couldn't save that. Please try again.");
+      return;
+    }
+    router.replace('/'); // the gate now sees consent and sends the user on to sign in
+  }
+
+  return (
+    <SafeAreaView style={[styles.root, { backgroundColor: c.bg }]}>
+      <View style={styles.content}>
+        <Text style={[t.h1, { color: c.accent }]}>sukoon.</Text>
+        <Text accessibilityRole="header" style={[t.h2, styles.heading, { color: c.text }]}>
+          Before you start
+        </Text>
+        <Text style={[t.body, { color: c.text }]}>{DISCLAIMER}</Text>
+      </View>
+
+      {error !== null && (
+        <Text accessibilityLiveRegion="polite" style={[t.body, styles.error, { color: c.red }]}>
+          {error}
+        </Text>
+      )}
+      <Pressable
+        accessibilityRole="button"
+        onPress={agree}
+        style={[styles.button, { backgroundColor: c.primary, borderRadius: tokens.radius.md }]}
+      >
+        <Text style={[t.bodyStrong, { color: c.onPrimary }]}>I understand</Text>
+      </Pressable>
+    </SafeAreaView>
+  );
+}
+
+const styles = StyleSheet.create({
+  root: { flex: 1, paddingHorizontal: SECTION, paddingBottom: SECTION },
+  content: { flex: 1, justifyContent: 'center' },
+  heading: { marginTop: BIG, marginBottom: GAP },
+  error: { marginBottom: GAP },
+  button: {
+    minHeight: tokens.touch,
+    paddingVertical: SECTION,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+});
