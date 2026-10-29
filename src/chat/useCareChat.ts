@@ -1,0 +1,382 @@
+// The state and saving behind the care chat. It opens (or resumes) a check-in, passes each answer
+// to the engine, and writes every turn to the database before the screen shows it as sent. The
+// screens only draw what this returns.
+
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+
+import { useDb } from '../db/DbProvider';
+import { addMessage, type MessageRole } from '../db/checkins';
+import { conversationLanguage } from '../domain/language';
+import type { Lang, Member, TriageSuggestion } from '../domain/types';
+import type { CareEngine, EngineTurn } from '../engine/CareEngine';
+import {
+  beginCheckin,
+  openCheckin,
+  persistTurn,
+  readStartLanguage,
+  resumeCheckin,
+  type OpenSession,
+  type ResumeOffer,
+} from './careSession';
+
+export type ChatMessage = {
+  /** Stable for as long as the screen is open, so a bubble keeps its place and its animation. */
+  key: number;
+  role: MessageRole;
+  text: string;
+};
+
+/**
+ * `loading`: opening. `missing`: no such family member. `failed`: could not open. `resume`: an
+ * unfinished check-in is waiting for "Continue" or "Start fresh". `chatting`: a check-in is open.
+ */
+export type ChatStatus = 'loading' | 'missing' | 'failed' | 'resume' | 'chatting';
+
+/**
+ * `save`: the answer could not be saved, so nothing was sent. `reply`: the answer is saved and
+ * shown, but the reply to it could not be worked out or saved; `retry()` picks up from there.
+ */
+export type ChatError = 'save' | 'reply';
+
+export type CareChat = {
+  status: ChatStatus;
+  member: Member | null;
+  /** The language for the screen's own words: the start language, then whatever the person writes in. */
+  lang: Lang;
+  messages: ChatMessage[];
+  /** Tap-to-answer choices for the latest question. Empty when the person types, or the chat is over. */
+  options: string[];
+  answered: number;
+  expected: number;
+  /** Present once the engine has ended the check-in. */
+  result: TriageSuggestion | undefined;
+  checkinId: string | null;
+  /** True while something is being opened, sent or saved. */
+  busy: boolean;
+  error: ChatError | null;
+  /** What the waiting check-in was about, while `status` is `resume`. */
+  resumable: { complaint: string; startedAt: string } | null;
+  /**
+   * Send the person's words. Resolves true once they are saved and shown, false when nothing was
+   * sent: blank text, a chat that is over or busy, or an answer that could not be saved (the caller
+   * keeps the typed text). A second call before the first finishes does nothing.
+   */
+  send: (text: string) => Promise<boolean>;
+  /** Try the step that failed again: opening the chat, or the reply `error` is about. */
+  retry: () => Promise<void>;
+  /** Carry on the waiting check-in. */
+  continueLast: () => Promise<void>;
+  /** Leave the waiting check-in as it is and begin a new one. */
+  startFresh: () => Promise<void>;
+  /** After a result: begin another check-in with a fresh engine. */
+  startNew: (engine: CareEngine) => Promise<void>;
+};
+
+/** The next step of a reply that did not finish. */
+type Pending = { kind: 'reply'; text: string } | { kind: 'turn'; turn: EngineTurn };
+
+type State = {
+  status: ChatStatus;
+  member: Member | null;
+  checkinId: string | null;
+  messages: ChatMessage[];
+  turn: EngineTurn | null;
+  startLanguage: Lang;
+  error: ChatError | null;
+  busy: boolean;
+  resumable: CareChat['resumable'];
+};
+
+const INITIAL: State = {
+  status: 'loading',
+  member: null,
+  checkinId: null,
+  messages: [],
+  turn: null,
+  startLanguage: 'Hinglish',
+  error: null,
+  busy: false,
+  resumable: null,
+};
+
+/** What the actions read at the moment they run. State would be a render behind a quick second tap. */
+type Live = {
+  status: ChatStatus;
+  member: Member | null;
+  checkinId: string | null;
+  startLanguage: Lang;
+  finished: boolean;
+  pending: Pending | null;
+  offer: ResumeOffer | null;
+};
+
+const freshLive = (): Live => ({
+  status: 'loading',
+  member: null,
+  checkinId: null,
+  startLanguage: 'Hinglish',
+  finished: false,
+  pending: null,
+  offer: null,
+});
+
+/**
+ * Run one check-in for `memberId`. `engine` is the one for this check-in; it is read once, and
+ * `startNew` hands over the next one.
+ */
+export function useCareChat(memberId: string, engine: CareEngine): CareChat {
+  const db = useDb();
+  const [state, setState] = useState<State>(INITIAL);
+
+  const engineRef = useRef(engine);
+  // A ref, not state: two taps in one frame must see the first already under way.
+  const busyRef = useRef(false);
+  const keyRef = useRef(0);
+  const live = useRef<Live>(freshLive());
+  // Which opening of the screen is current, so a slow answer for an earlier one (or one that
+  // arrives after the screen has gone) never lands on the wrong chat.
+  const run = useRef({ id: 0, alive: true });
+
+  const patch = useCallback((runId: number, change: Partial<State> | ((current: State) => Partial<State>)) => {
+    if (!run.current.alive || run.current.id !== runId) return;
+    setState((current) => ({ ...current, ...(typeof change === 'function' ? change(current) : change) }));
+  }, []);
+
+  const bubble = useCallback(
+    (role: MessageRole, text: string): ChatMessage => ({ key: ++keyRef.current, role, text }),
+    [],
+  );
+
+  const setStatus = useCallback(
+    (runId: number, status: ChatStatus, change: Partial<State> = {}) => {
+      live.current.status = status;
+      patch(runId, { ...change, status });
+    },
+    [patch],
+  );
+
+  const show = useCallback(
+    (runId: number, session: OpenSession) => {
+      live.current = {
+        ...live.current,
+        member: session.member,
+        checkinId: session.checkinId,
+        startLanguage: session.startLanguage,
+        finished: session.turn.result !== undefined,
+        pending: null,
+        offer: null,
+      };
+      setStatus(runId, 'chatting', {
+        member: session.member,
+        checkinId: session.checkinId,
+        messages: session.messages.map((message) => bubble(message.role, message.text)),
+        turn: session.turn,
+        startLanguage: session.startLanguage,
+        error: null,
+        resumable: null,
+      });
+    },
+    [bubble, setStatus],
+  );
+
+  /** One thing at a time: a second call while another is running does nothing and returns `whenBlocked`. */
+  const exclusive = useCallback(
+    async <T>(task: (runId: number) => Promise<T>, whenBlocked: T): Promise<T> => {
+      if (busyRef.current) return whenBlocked;
+      busyRef.current = true;
+      const runId = run.current.id;
+      patch(runId, { busy: true });
+      try {
+        return await task(runId);
+      } finally {
+        busyRef.current = false;
+        patch(runId, { busy: false });
+      }
+    },
+    [patch],
+  );
+
+  const open = useCallback(
+    async (runId: number) => {
+      live.current = freshLive();
+      patch(runId, INITIAL);
+      try {
+        const opening = await openCheckin(db, memberId, engineRef.current);
+        if (opening.kind === 'missing') return setStatus(runId, 'missing');
+        if (opening.kind === 'ready') return show(runId, opening.session);
+
+        const { offer } = opening;
+        live.current.offer = offer;
+        live.current.member = offer.member;
+        live.current.startLanguage = offer.startLanguage;
+        setStatus(runId, 'resume', {
+          member: offer.member,
+          startLanguage: offer.startLanguage,
+          resumable: { complaint: offer.checkin.complaint, startedAt: offer.checkin.startedAt },
+        });
+      } catch {
+        setStatus(runId, 'failed');
+      }
+    },
+    [db, memberId, patch, setStatus, show],
+  );
+
+  useEffect(() => {
+    const mine = { id: run.current.id + 1, alive: true };
+    run.current = mine;
+    busyRef.current = false;
+    void open(mine.id);
+    return () => {
+      mine.alive = false;
+    };
+  }, [open]);
+
+  /** Work out the reply to `step`, save it, and show it. A failure is remembered so `retry` can resume it. */
+  const advance = useCallback(
+    async (runId: number, step: Pending) => {
+      const checkinId = live.current.checkinId;
+      if (checkinId === null) return;
+
+      let turn: EngineTurn;
+      if (step.kind === 'reply') {
+        try {
+          turn = await engineRef.current.reply(step.text);
+        } catch {
+          live.current.pending = step;
+          patch(runId, { error: 'reply' });
+          return;
+        }
+      } else {
+        turn = step.turn;
+      }
+
+      try {
+        await persistTurn(db, checkinId, turn);
+      } catch {
+        live.current.pending = { kind: 'turn', turn };
+        patch(runId, { error: 'reply' });
+        return;
+      }
+
+      live.current.pending = null;
+      live.current.finished = turn.result !== undefined;
+      patch(runId, (current) => ({
+        messages: [...current.messages, bubble('assistant', turn.message)],
+        turn,
+        error: null,
+      }));
+    },
+    [bubble, db, patch],
+  );
+
+  const send = useCallback(
+    (raw: string) =>
+      exclusive(async (runId) => {
+        const text = raw.trim();
+        const { status, checkinId, finished, pending } = live.current;
+        if (text === '' || status !== 'chatting' || checkinId === null || finished || pending !== null) return false;
+
+        patch(runId, { error: null });
+        try {
+          await addMessage(db, checkinId, { role: 'user', text });
+        } catch {
+          patch(runId, { error: 'save' });
+          return false;
+        }
+        patch(runId, (current) => ({ messages: [...current.messages, bubble('user', text)] }));
+
+        await advance(runId, { kind: 'reply', text });
+        return true;
+      }, false),
+    [advance, bubble, db, exclusive, patch],
+  );
+
+  const retry = useCallback(
+    () =>
+      exclusive(async (runId) => {
+        const { status, pending } = live.current;
+        if (status === 'failed') return open(runId);
+        if (status !== 'chatting' || pending === null) return;
+        patch(runId, { error: null });
+        await advance(runId, pending);
+      }, undefined),
+    [advance, exclusive, open, patch],
+  );
+
+  const continueLast = useCallback(
+    () =>
+      exclusive(async (runId) => {
+        const { offer } = live.current;
+        if (live.current.status !== 'resume' || offer === null) return;
+        try {
+          show(runId, await resumeCheckin(db, offer, engineRef.current));
+        } catch {
+          setStatus(runId, 'failed');
+        }
+      }, undefined),
+    [db, exclusive, setStatus, show],
+  );
+
+  const startFresh = useCallback(
+    () =>
+      exclusive(async (runId) => {
+        const { offer } = live.current;
+        if (live.current.status !== 'resume' || offer === null) return;
+        try {
+          show(runId, await beginCheckin(db, offer.member, engineRef.current, offer.startLanguage));
+        } catch {
+          setStatus(runId, 'failed');
+        }
+      }, undefined),
+    [db, exclusive, setStatus, show],
+  );
+
+  const startNew = useCallback(
+    (next: CareEngine) =>
+      exclusive(async (runId) => {
+        const { member } = live.current;
+        if (member === null) return;
+        engineRef.current = next;
+        try {
+          // The language setting may have changed since this chat opened.
+          const startLanguage = await readStartLanguage(db);
+          show(runId, await beginCheckin(db, member, next, startLanguage));
+        } catch {
+          setStatus(runId, 'failed');
+        }
+      }, undefined),
+    [db, exclusive, setStatus, show],
+  );
+
+  const lang = useMemo(
+    () =>
+      conversationLanguage(
+        state.messages.filter((message) => message.role === 'user').map((message) => message.text),
+        state.startLanguage,
+      ),
+    [state.messages, state.startLanguage],
+  );
+
+  const { turn } = state;
+  const waitingForRetry = state.error === 'reply';
+
+  return {
+    status: state.status,
+    member: state.member,
+    lang,
+    messages: state.messages,
+    options: turn !== null && turn.result === undefined && !waitingForRetry ? turn.options : [],
+    answered: turn?.answered ?? 0,
+    expected: turn?.expected ?? 0,
+    result: turn?.result,
+    checkinId: state.checkinId,
+    busy: state.busy,
+    error: state.error,
+    resumable: state.resumable,
+    send,
+    retry,
+    continueLast,
+    startFresh,
+    startNew,
+  };
+}

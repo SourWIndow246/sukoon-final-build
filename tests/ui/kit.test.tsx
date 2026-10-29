@@ -910,8 +910,13 @@ describe('design-system rules', () => {
   const dashboardFiles = readdirSync(dashboardDir)
     .filter((file) => /\.(ts|tsx)$/.test(file))
     .map((file) => ({ file: `src/member/dashboard/${file}`, text: readFileSync(join(dashboardDir, file), 'utf8') }));
-  // The tab screens, the paywall, the member editor and the member dashboard are built from the
-  // kit too, so the same rules apply to them.
+  // And the sections of the care chat.
+  const chatDir = join(__dirname, '../../src/chat');
+  const chatFiles = readdirSync(chatDir)
+    .filter((file) => /\.(ts|tsx)$/.test(file))
+    .map((file) => ({ file: `src/chat/${file}`, text: readFileSync(join(chatDir, file), 'utf8') }));
+  // The tab screens, the paywall, the member editor, the member dashboard and the care chat are
+  // built from the kit too, so the same rules apply to them.
   const screenFiles = [
     'app/(tabs)/_layout.tsx',
     'app/(tabs)/home.tsx',
@@ -922,9 +927,10 @@ describe('design-system rules', () => {
     'app/paywall.tsx',
     'app/member/edit.tsx',
     'app/member/[id].tsx',
+    'app/chat/[memberId].tsx',
   ]
     .map((file) => ({ file, text: readFileSync(join(__dirname, '../..', file), 'utf8') }))
-    .concat(memberFiles, dashboardFiles);
+    .concat(memberFiles, dashboardFiles, chatFiles);
 
   it('checks every file of the member editor', () => {
     expect(memberFiles.map((f) => f.file)).toEqual(
@@ -955,14 +961,35 @@ describe('design-system rules', () => {
     );
   });
 
+  it('checks every file of the care chat', () => {
+    expect(chatFiles.map((f) => f.file)).toEqual(
+      expect.arrayContaining([
+        'src/chat/AnswerButtons.tsx',
+        'src/chat/CareChatScreen.tsx',
+        'src/chat/ChatHeader.tsx',
+        'src/chat/ChatNotice.tsx',
+        'src/chat/ChatThread.tsx',
+        'src/chat/Composer.tsx',
+        'src/chat/FinishedCard.tsx',
+        'src/chat/PracticeBanner.tsx',
+        'src/chat/ResumePrompt.tsx',
+        'src/chat/careSession.ts',
+        'src/chat/chatCopy.ts',
+        'src/chat/useCareChat.ts',
+      ]),
+    );
+  });
+
   it('has the kit files', () => {
     expect(sources.map((s) => s.file).sort()).toEqual(
       expect.arrayContaining([
+        'Bubble.tsx',
         'Button.tsx',
         'Card.tsx',
         'Chip.tsx',
         'FaceAvatar.tsx',
         'FaceTile.tsx',
+        'ProgressLine.tsx',
         'Rise.tsx',
         'Screen.tsx',
         'Sheet.tsx',
@@ -970,6 +997,7 @@ describe('design-system rules', () => {
         'TagInput.tsx',
         'Text.tsx',
         'Toast.tsx',
+        'TrafficLight.tsx',
         'faces.ts',
         'useFocusLoad.ts',
       ]),
