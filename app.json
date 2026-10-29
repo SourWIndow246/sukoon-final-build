@@ -34,7 +34,8 @@
         {
           "useSQLCipher": true
         }
-      ]
+      ],
+      "expo-secure-store"
     ]
   }
 }
