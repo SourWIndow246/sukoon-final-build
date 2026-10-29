@@ -25,6 +25,10 @@ async function keyFor(userId: string): Promise<string> {
 /** Wrap an expo-sqlite connection as our `Db`. */
 function adapt(sqlite: SQLiteDatabase): OpenDb {
   const bind = (args: unknown[]) => args as SQLiteBindValue[];
+  // Transactions take turns. expo's withTransactionAsync runs BEGIN inside its try, so a
+  // second one started while the first is open would fail its BEGIN and then ROLLBACK the
+  // first one's work.
+  let lastTx: Promise<unknown> = Promise.resolve();
   return {
     async run(sql, args = []) {
       await sqlite.runAsync(sql, bind(args));
@@ -33,7 +37,11 @@ function adapt(sqlite: SQLiteDatabase): OpenDb {
     first: <T>(sql: string, args: unknown[] = []) => sqlite.getFirstAsync<T>(sql, bind(args)),
     // Not withExclusiveTransactionAsync: that opens a second connection, and SQLCipher keys
     // a connection one at a time, so the second one could not read the encrypted file.
-    tx: (fn) => sqlite.withTransactionAsync(fn),
+    tx: (fn) => {
+      const result = lastTx.then(() => sqlite.withTransactionAsync(fn));
+      lastTx = result.catch(() => undefined); // a failed transaction must not block the next
+      return result;
+    },
     close: () => sqlite.closeAsync(),
   };
 }

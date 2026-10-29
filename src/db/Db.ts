@@ -10,7 +10,9 @@ export interface Db {
   first<T>(sql: string, args?: unknown[]): Promise<T | null>;
   /**
    * Run `fn` as one transaction: everything it does is kept if it finishes, and undone
-   * if it throws. `fn` runs its statements on this same `Db`. Transactions do not nest.
+   * if it throws. `fn` runs its statements on this same `Db`. Transactions started while
+   * another is running wait their turn. They must not nest: a `tx` called from inside
+   * another `tx`'s `fn` would wait for it forever.
    */
   tx(fn: () => Promise<void>): Promise<void>;
 }
