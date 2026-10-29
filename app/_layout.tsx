@@ -16,6 +16,7 @@ import { RouteGuard } from '../src/auth/RouteGuard';
 import { SessionProvider, useSession } from '../src/auth/SessionProvider';
 import { DbProvider } from '../src/db/DbProvider';
 import { ThemeProvider, useTheme } from '../src/theme/ThemeProvider';
+import { ThemeSync } from '../src/theme/ThemeSync';
 import { tokens } from '../src/theme/tokens';
 import { ToastProvider } from '../src/ui/Toast';
 
@@ -36,7 +37,13 @@ const fonts = {
 /** Opens the database of whoever is signed in; every screen below can then call useDb(). */
 function AccountDb({ children }: { children: ReactNode }) {
   const { userId } = useSession();
-  return <DbProvider userId={userId}>{children}</DbProvider>;
+  return (
+    <DbProvider userId={userId}>
+      {/* Brings back this account's saved Dark / Light / Phone choice once its database is open. */}
+      {userId !== null && <ThemeSync />}
+      {children}
+    </DbProvider>
+  );
 }
 
 /** Wraps every screen of the root navigator so none that needs an account shows without one. */
