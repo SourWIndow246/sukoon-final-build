@@ -30,7 +30,9 @@ function ActionButton({ label, onPress, disabled = false, quiet = false }: Butto
       onPress={onPress}
       style={[
         styles.button,
-        quiet ? styles.quietButton : { backgroundColor: c.primary, opacity: disabled ? 0.45 : 1 },
+        quiet
+          ? styles.quietButton
+          : { backgroundColor: c.primary, opacity: disabled ? tokens.opacity.disabled : 1 },
       ]}
     >
       <Text style={[t.bodyStrong, { color: quiet ? c.accent : c.onPrimary }]}>{label}</Text>
@@ -205,7 +207,7 @@ const styles = StyleSheet.create({
     minHeight: tokens.touch,
     marginTop: SECTION,
     paddingHorizontal: PAD,
-    borderWidth: 2,
+    borderWidth: tokens.border.strong,
     borderRadius: tokens.radius.md,
   },
   codeRow: { flexDirection: 'row', gap: GAP, marginTop: SECTION },
@@ -214,10 +216,10 @@ const styles = StyleSheet.create({
     minHeight: tokens.touch + SECTION,
     alignItems: 'center',
     justifyContent: 'center',
-    borderWidth: 2,
+    borderWidth: tokens.border.strong,
     borderRadius: tokens.radius.sm,
   },
-  hiddenInput: { opacity: 0 },
+  hiddenInput: { opacity: tokens.opacity.hidden },
   message: { marginTop: PAD },
   button: {
     minHeight: tokens.touch,
