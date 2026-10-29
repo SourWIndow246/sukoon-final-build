@@ -81,6 +81,44 @@ describe('Rise', () => {
     expect(opacityOf(third)).toBeCloseTo(1, 2);
   });
 
+  it('holds the whole entrance back by afterMs, on top of its place in the group', async () => {
+    const afterMs = tokens.motion.meter;
+    await render(
+      <>
+        <Rise index={0} afterMs={afterMs} testID="first" />
+        <Rise index={1} afterMs={afterMs} testID="second" />
+        <Rise index={0} testID="unheld" />
+      </>,
+    );
+    const [first, second, unheld] = ['first', 'second', 'unheld'].map((id) => screen.getByTestId(id));
+
+    // Nothing held back has moved, while a block with no hold is already on its way.
+    await advance(afterMs - frameMs);
+    expect(opacityOf(first)).toBe(0);
+    expect(opacityOf(second)).toBe(0);
+    expect(opacityOf(unheld)).toBeGreaterThan(0);
+
+    // Then the first starts, and the second a stagger later.
+    await advance(frameMs * 2);
+    expect(opacityOf(first)).toBeGreaterThan(0);
+    expect(opacityOf(second)).toBe(0);
+    await advance(tokens.motion.stagger);
+    expect(opacityOf(second)).toBeGreaterThan(0);
+
+    await advance(SETTLE_MS);
+    expect(opacityOf(first)).toBeCloseTo(1, 2);
+    expect(opacityOf(second)).toBeCloseTo(1, 2);
+  });
+
+  it('ignores afterMs with reduce motion on', async () => {
+    mockReducedMotion = true;
+    await render(<Rise index={2} afterMs={tokens.motion.meter} testID="block" />);
+
+    await advance(frameMs);
+
+    expect(opacityOf(screen.getByTestId('block'))).toBe(1);
+  });
+
   it('is in place at once with reduce motion on', async () => {
     mockReducedMotion = true;
     await render(<Rise index={3} testID="block" />);

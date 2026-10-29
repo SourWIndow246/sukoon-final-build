@@ -915,8 +915,13 @@ describe('design-system rules', () => {
   const chatFiles = readdirSync(chatDir)
     .filter((file) => /\.(ts|tsx)$/.test(file))
     .map((file) => ({ file: `src/chat/${file}`, text: readFileSync(join(chatDir, file), 'utf8') }));
-  // The tab screens, the paywall, the member editor, the member dashboard and the care chat are
-  // built from the kit too, so the same rules apply to them.
+  // The result screen's sections, and the emergency actions it offers.
+  const resultDir = join(__dirname, '../../src/result');
+  const resultFiles = readdirSync(resultDir)
+    .filter((file) => /\.(ts|tsx)$/.test(file))
+    .map((file) => ({ file: `src/result/${file}`, text: readFileSync(join(resultDir, file), 'utf8') }));
+  // The tab screens, the paywall, the member editor, the member dashboard, the care chat and the
+  // result are built from the kit too, so the same rules apply to them.
   const screenFiles = [
     'app/(tabs)/_layout.tsx',
     'app/(tabs)/home.tsx',
@@ -928,9 +933,11 @@ describe('design-system rules', () => {
     'app/member/edit.tsx',
     'app/member/[id].tsx',
     'app/chat/[memberId].tsx',
+    'app/result/[checkinId].tsx',
+    'src/actions/emergency.ts',
   ]
     .map((file) => ({ file, text: readFileSync(join(__dirname, '../..', file), 'utf8') }))
-    .concat(memberFiles, dashboardFiles, chatFiles);
+    .concat(memberFiles, dashboardFiles, chatFiles, resultFiles);
 
   it('checks every file of the member editor', () => {
     expect(memberFiles.map((f) => f.file)).toEqual(
@@ -980,6 +987,22 @@ describe('design-system rules', () => {
     );
   });
 
+  it('checks every file of the result screen', () => {
+    expect(resultFiles.map((f) => f.file)).toEqual(
+      expect.arrayContaining([
+        'src/result/RedActions.tsx',
+        'src/result/ResultCards.tsx',
+        'src/result/ResultHeader.tsx',
+        'src/result/ResultProblem.tsx',
+        'src/result/ResultScreen.tsx',
+        'src/result/ResultView.tsx',
+        'src/result/loadResult.ts',
+        'src/result/resultCopy.ts',
+        'src/result/resultSections.ts',
+      ]),
+    );
+  });
+
   it('has the kit files', () => {
     expect(sources.map((s) => s.file).sort()).toEqual(
       expect.arrayContaining([
@@ -989,6 +1012,7 @@ describe('design-system rules', () => {
         'Chip.tsx',
         'FaceAvatar.tsx',
         'FaceTile.tsx',
+        'Meter.tsx',
         'ProgressLine.tsx',
         'Rise.tsx',
         'Screen.tsx',
