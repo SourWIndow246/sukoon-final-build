@@ -8,6 +8,8 @@ import {
   useReducedMotion,
   useSharedValue,
   withDelay,
+  withRepeat,
+  withSequence,
   withSpring,
   withTiming,
   type SharedValue,
@@ -35,6 +37,25 @@ export function useTimingTo() {
   const reduced = useReducedMotion();
   return useCallback(
     (to: number, duration: number = tokens.motion.base) => (reduced ? to : withTiming(to, { duration })),
+    [reduced],
+  );
+}
+
+/**
+ * Returns a function that gives a shared value a pulse: it swells from 1 to `peak` and settles back,
+ * `times` over, each swell and settle taking `motion.base`. With reduce motion it stays at 1.
+ */
+export function usePulse() {
+  const reduced = useReducedMotion();
+  return useCallback(
+    (times: number, peak: number) => {
+      if (reduced) return 1;
+      const swell = withSequence(
+        withTiming(peak, { duration: tokens.motion.base }),
+        withTiming(1, { duration: tokens.motion.base }),
+      );
+      return withRepeat(swell, times);
+    },
     [reduced],
   );
 }

@@ -31,8 +31,18 @@ describe('tab shell', () => {
     expect(screen.getByRole('tab', { name: 'Family' })).toBeSelected();
   });
 
+  it('opens the Care chat tab, which asks who is unwell', async () => {
+    await renderScreens(tabRoutes, '/family');
+    await screen.findByRole('header', { name: 'Who is not feeling well today?' });
+
+    await fireEvent.press(screen.getByRole('tab', { name: 'Care chat' }));
+
+    await waitFor(() => expect(screen).toHavePathname('/chat'));
+    expect(await screen.findByRole('header', { name: 'Who is unwell?' })).toBeOnTheScreen();
+    expect(screen.getByRole('tab', { name: 'Care chat' })).toBeSelected();
+  });
+
   it.each([
-    ['Care chat', '/chat'],
     ['History', '/history'],
     ['Settings', '/settings'],
   ])('opens the %s tab with its heading and a calm placeholder line', async (tab, pathname) => {

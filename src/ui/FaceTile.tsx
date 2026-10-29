@@ -85,12 +85,16 @@ type FaceTileProps = {
   index: number;
   /** A tap: open this person. */
   onPress: () => void;
-  /** Press and hold: Edit or Remove. */
-  onLongPress: () => void;
+  /** Press and hold: Edit or Remove. Leave it out where holding does nothing. */
+  onLongPress?: () => void;
+  /** What a screen reader says a tap does. Defaults to opening their page. */
+  hint?: string;
 };
 
+const DEFAULT_HINT = 'Opens their page. Press and hold to edit or remove.';
+
 /** A big illustrated tile for one family member. */
-export function FaceTile({ member, index, onPress, onLongPress }: FaceTileProps) {
+export function FaceTile({ member, index, onPress, onLongPress, hint = DEFAULT_HINT }: FaceTileProps) {
   const line = describe(member);
 
   return (
@@ -98,7 +102,7 @@ export function FaceTile({ member, index, onPress, onLongPress }: FaceTileProps)
       index={index}
       testID={`face-tile-${member.id}`}
       accessibilityLabel={spoken(member)}
-      accessibilityHint="Opens their page. Press and hold to edit or remove."
+      accessibilityHint={hint}
       onPress={onPress}
       onLongPress={onLongPress}
     >
