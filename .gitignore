@@ -150,3 +150,24 @@ vite.config.ts.timestamp-*
 
 # Brainstorm mockups
 .superpowers/
+
+# Expo / React Native (from the create-expo-app template)
+.expo/
+web-build/
+expo-env.d.ts
+.kotlin/
+.metro-health-check*
+.DS_Store
+
+# Signing keys and credentials: never commit
+*.orig.*
+*.jks
+*.p8
+*.p12
+*.key
+*.pem
+*.mobileprovision
+
+# Generated native folders (Continuous Native Generation: do not hand-edit)
+/ios
+/android

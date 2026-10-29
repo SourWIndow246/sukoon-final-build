@@ -1,0 +1,133 @@
+import { contrastRatio } from '../../src/domain/contrast';
+import { tokens, type Palette } from '../../src/theme/tokens';
+
+const MIN_CONTRAST = 4.5;
+const MIN_GRAPHIC_CONTRAST = 3;
+
+const darkSpec = {
+  bg: '#0F1A16',
+  surface: '#15261F',
+  raised: '#1B3128',
+  hero: '#1C4C38',
+  line: '#2A4339',
+  text: '#EEF5F0',
+  textMuted: '#B5C8BD',
+  accent: '#9EDDBB',
+  primary: '#2E7D5F',
+  onPrimary: '#FFFFFF',
+  onHero: '#EEF5F0',
+  green: '#4CC38A',
+  yellow: '#E8B84A',
+  red: '#E0625A',
+};
+
+const lightSpec = {
+  bg: '#F9FAF6',
+  surface: '#FFFFFF',
+  raised: '#EAF2E6',
+  hero: '#1E604B',
+  line: '#E0E6DE',
+  text: '#213D35',
+  textMuted: '#596A60',
+  accent: '#0F6E56',
+  primary: '#0F6E56',
+  onPrimary: '#FFFFFF',
+  onHero: '#FFFFFF',
+  green: '#0F6E56',
+  yellow: '#B07A12',
+  red: '#A32D2D',
+};
+
+describe('contrastRatio', () => {
+  it('is 21 for white on black', () => {
+    expect(contrastRatio('#FFFFFF', '#000000')).toBeCloseTo(21, 1);
+  });
+
+  it('is 1 for identical colours', () => {
+    expect(contrastRatio('#336699', '#336699')).toBeCloseTo(1, 5);
+  });
+
+  it('is about 4.48 for #777777 on white', () => {
+    expect(Math.abs(contrastRatio('#777777', '#FFFFFF') - 4.48)).toBeLessThan(0.01);
+  });
+
+  it('does not depend on argument order', () => {
+    expect(contrastRatio('#0F1A16', '#EEF5F0')).toBeCloseTo(contrastRatio('#EEF5F0', '#0F1A16'), 10);
+  });
+
+  it('accepts three-digit hex and lowercase', () => {
+    expect(contrastRatio('#fff', '#000')).toBeCloseTo(21, 1);
+  });
+
+  it('throws on a value that is not a hex colour', () => {
+    expect(() => contrastRatio('red', '#FFFFFF')).toThrow(/hex/i);
+  });
+});
+
+describe.each([
+  ['dark', darkSpec],
+  ['light', lightSpec],
+] as const)('%s palette', (mode, spec) => {
+  const palette: Palette = tokens.color[mode];
+
+  it('has exactly the agreed keys', () => {
+    expect(Object.keys(palette).sort()).toEqual(Object.keys(spec).sort());
+  });
+
+  it('matches the spec values', () => {
+    expect(palette).toEqual(spec);
+  });
+
+  it.each([
+    ['text', 'bg'],
+    ['text', 'surface'],
+    ['text', 'raised'],
+    ['onHero', 'hero'],
+    ['onPrimary', 'primary'],
+    ['textMuted', 'bg'],
+    ['textMuted', 'surface'],
+  ] as const)('%s on %s is at least 4.5:1', (fg, bg) => {
+    expect(contrastRatio(palette[fg], palette[bg])).toBeGreaterThanOrEqual(MIN_CONTRAST);
+  });
+
+  // The lamps are shapes, not text, so WCAG asks for 3:1 against what they sit on.
+  it.each([
+    ['green', 'bg'],
+    ['green', 'surface'],
+    ['yellow', 'bg'],
+    ['yellow', 'surface'],
+    ['red', 'bg'],
+    ['red', 'surface'],
+  ] as const)('lamp %s on %s is at least 3:1', (fg, bg) => {
+    expect(contrastRatio(palette[fg], palette[bg])).toBeGreaterThanOrEqual(MIN_GRAPHIC_CONTRAST);
+  });
+});
+
+describe('non-colour tokens', () => {
+  it('uses the spec radius, spacing, touch and motion values', () => {
+    expect(tokens.radius).toEqual({ sm: 12, md: 18, lg: 24 });
+    expect(tokens.space).toEqual([4, 8, 12, 16, 24, 32]);
+    expect(tokens.touch).toBe(48);
+    expect(tokens.motion).toMatchObject({ fast: 150, base: 250, slow: 450, meter: 1200 });
+  });
+
+  it('has a gentler arrive spring than press spring', () => {
+    expect(tokens.motion.arrive.stiffness).toBeLessThan(tokens.motion.press.stiffness);
+  });
+
+  it('sets body text at 17 sp and headings at 24 to 28 sp', () => {
+    expect(tokens.type.body.fontSize).toBe(17);
+    expect(tokens.type.h1.fontSize).toBe(28);
+    expect(tokens.type.h2.fontSize).toBe(24);
+  });
+
+  it('scales type 1.15 for Large and 1.3 for Extra large', () => {
+    expect(tokens.type.scale).toEqual({ normal: 1, large: 1.15, extraLarge: 1.3 });
+  });
+
+  it('names every font family so components never hard-code them', () => {
+    const families = Object.values(tokens.type.family);
+    expect(families.length).toBeGreaterThan(0);
+    for (const family of families) expect(family).toMatch(/^(NunitoSans|NotoSansDevanagari)_\d{3}/);
+  });
+});
