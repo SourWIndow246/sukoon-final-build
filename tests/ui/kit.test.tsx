@@ -877,7 +877,13 @@ describe('design-system rules', () => {
     .filter((file) => /\.(ts|tsx)$/.test(file))
     .map((file) => ({ file, text: readFileSync(join(uiDir, file), 'utf8') }));
   const signIn = { file: 'app/sign-in.tsx', text: readFileSync(join(__dirname, '../../app/sign-in.tsx'), 'utf8') };
-  // The tab screens and the paywall are built from the kit too, so the same rules apply to them.
+  // The member editor's pieces live beside the kit; every one of them is checked too.
+  const memberDir = join(__dirname, '../../src/member');
+  const memberFiles = readdirSync(memberDir)
+    .filter((file) => /\.(ts|tsx)$/.test(file))
+    .map((file) => ({ file: `src/member/${file}`, text: readFileSync(join(memberDir, file), 'utf8') }));
+  // The tab screens, the paywall and the member editor are built from the kit too, so the same
+  // rules apply to them.
   const screenFiles = [
     'app/(tabs)/_layout.tsx',
     'app/(tabs)/home.tsx',
@@ -886,7 +892,23 @@ describe('design-system rules', () => {
     'app/(tabs)/history.tsx',
     'app/(tabs)/settings.tsx',
     'app/paywall.tsx',
-  ].map((file) => ({ file, text: readFileSync(join(__dirname, '../..', file), 'utf8') }));
+    'app/member/edit.tsx',
+  ]
+    .map((file) => ({ file, text: readFileSync(join(__dirname, '../..', file), 'utf8') }))
+    .concat(memberFiles);
+
+  it('checks every file of the member editor', () => {
+    expect(memberFiles.map((f) => f.file)).toEqual(
+      expect.arrayContaining([
+        'src/member/BasicsStep.tsx',
+        'src/member/HealthStep.tsx',
+        'src/member/MemberEditor.tsx',
+        'src/member/ParentPicker.tsx',
+        'src/member/StepDots.tsx',
+        'src/member/StepPager.tsx',
+      ]),
+    );
+  });
 
   it('has the kit files', () => {
     expect(sources.map((s) => s.file).sort()).toEqual(

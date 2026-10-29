@@ -56,6 +56,8 @@ function ThemedRoot() {
         >
           {/* Plus opens over whatever screen asked for it. */}
           <Stack.Screen name="paywall" options={{ presentation: 'modal' }} />
+          {/* Adding or editing a family member also opens over the screen that asked for it. */}
+          <Stack.Screen name="member/edit" options={{ presentation: 'modal' }} />
         </Stack>
       </AccountDb>
     </GestureHandlerRootView>
