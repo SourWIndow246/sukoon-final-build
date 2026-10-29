@@ -53,7 +53,10 @@ function ThemedRoot() {
         <Stack
           screenOptions={{ headerShown: false, contentStyle: { backgroundColor: c.bg } }}
           screenLayout={guardScreen}
-        />
+        >
+          {/* Plus opens over whatever screen asked for it. */}
+          <Stack.Screen name="paywall" options={{ presentation: 'modal' }} />
+        </Stack>
       </AccountDb>
     </GestureHandlerRootView>
   );

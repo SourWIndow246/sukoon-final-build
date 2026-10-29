@@ -1,4 +1,4 @@
-import { FREE_MEMBER_LIMIT, canAddMember, placesLeft } from '../../src/domain/plan';
+import { FREE_MEMBER_LIMIT, canAddMember, isPlusSetting, placesLeft } from '../../src/domain/plan';
 
 describe('free plan member limit', () => {
   it('is five members in total, any mix of adults and children', () => {
@@ -30,5 +30,19 @@ describe('free plan member limit', () => {
   it('reports no limit (null) on Plus', () => {
     expect(placesLeft(9, true)).toBeNull();
     expect(placesLeft(0, true)).toBeNull();
+  });
+});
+
+describe('reading the saved plan', () => {
+  it('treats "1" and "true" as Plus', () => {
+    expect(isPlusSetting('1')).toBe(true);
+    expect(isPlusSetting('true')).toBe(true);
+  });
+
+  it('treats anything else, including nothing saved, as the free plan', () => {
+    expect(isPlusSetting(null)).toBe(false);
+    expect(isPlusSetting('0')).toBe(false);
+    expect(isPlusSetting('false')).toBe(false);
+    expect(isPlusSetting('')).toBe(false);
   });
 });

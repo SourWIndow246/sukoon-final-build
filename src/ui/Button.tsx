@@ -8,7 +8,8 @@ import { tokens, type Palette } from '../theme/tokens';
 import { usePressScale } from './motion';
 import { Text } from './Text';
 
-export type ButtonVariant = 'primary' | 'secondary' | 'danger' | 'ghost';
+/** `hero` is for buttons on a hero card, where `primary` would nearly vanish into the panel. */
+export type ButtonVariant = 'primary' | 'secondary' | 'danger' | 'ghost' | 'hero';
 
 type ButtonProps = {
   label: string;
@@ -42,6 +43,8 @@ function look(variant: ButtonVariant, c: Palette) {
       return { background: c.red, border: c.red, label: labelOnRed(c) };
     case 'ghost':
       return { background: 'transparent', border: 'transparent', label: c.accent };
+    case 'hero':
+      return { background: c.onHero, border: c.onHero, label: c.hero };
   }
 }
 

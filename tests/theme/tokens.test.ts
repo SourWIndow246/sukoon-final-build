@@ -123,6 +123,10 @@ describe('non-colour tokens', () => {
     expect(tokens.motion.toast).toBe(5000);
   });
 
+  it('staggers tiles that arrive together by 60 ms each', () => {
+    expect(tokens.motion.stagger).toBe(60);
+  });
+
   it('keeps the disabled look visible enough to read', () => {
     expect(tokens.opacity.disabled).toBeGreaterThan(0.3);
     expect(tokens.opacity.disabled).toBeLessThan(1);

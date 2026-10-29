@@ -68,6 +68,8 @@ export type Tokens = {
     pressScale: number;
     /** How long a toast stays up, in ms; long enough to read slowly. */
     toast: number;
+    /** Gap in ms between one tile starting to arrive and the next. */
+    stagger: number;
   };
   /** Minimum touch target in dp. */
   touch: number;
@@ -146,6 +148,7 @@ export const tokens: Tokens = {
     press: { damping: 26, stiffness: 420, mass: 1 },
     pressScale: 0.97,
     toast: 5000,
+    stagger: 60,
   },
   touch: 48,
   border: { hair: 1, strong: 2 },

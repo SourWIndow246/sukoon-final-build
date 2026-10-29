@@ -223,6 +223,18 @@ describe('Button', () => {
     expect(contrastRatio(label, palette.red)).toBeGreaterThanOrEqual(4.5);
   });
 
+  it.each(['dark', 'light'] as const)('keeps the hero label readable on its button in the %s theme', async (mode) => {
+    await renderUi(<Button label="Start a care chat" variant="hero" onPress={jest.fn()} />, mode);
+    const palette = tokens.color[mode];
+    const button = screen.getByRole('button', { name: 'Start a care chat' });
+
+    // Made for the hero panel: a light button with a hero-coloured label.
+    expect(button).toHaveStyle({ backgroundColor: palette.onHero });
+    const label = StyleSheet.flatten(screen.getByText('Start a care chat').props.style).color as string;
+    expect(label).toBe(palette.hero);
+    expect(contrastRatio(label, palette.onHero)).toBeGreaterThanOrEqual(4.5);
+  });
+
   it('draws an icon beside the label, never instead of it', async () => {
     await renderUi(<Button label="Add" icon={Heart} onPress={jest.fn()} />);
 
@@ -865,6 +877,16 @@ describe('design-system rules', () => {
     .filter((file) => /\.(ts|tsx)$/.test(file))
     .map((file) => ({ file, text: readFileSync(join(uiDir, file), 'utf8') }));
   const signIn = { file: 'app/sign-in.tsx', text: readFileSync(join(__dirname, '../../app/sign-in.tsx'), 'utf8') };
+  // The tab screens and the paywall are built from the kit too, so the same rules apply to them.
+  const screenFiles = [
+    'app/(tabs)/_layout.tsx',
+    'app/(tabs)/home.tsx',
+    'app/(tabs)/family.tsx',
+    'app/(tabs)/chat.tsx',
+    'app/(tabs)/history.tsx',
+    'app/(tabs)/settings.tsx',
+    'app/paywall.tsx',
+  ].map((file) => ({ file, text: readFileSync(join(__dirname, '../..', file), 'utf8') }));
 
   it('has the kit files', () => {
     expect(sources.map((s) => s.file).sort()).toEqual(
@@ -873,8 +895,10 @@ describe('design-system rules', () => {
         'Card.tsx',
         'Chip.tsx',
         'FaceAvatar.tsx',
+        'FaceTile.tsx',
         'Screen.tsx',
         'Sheet.tsx',
+        'TabBar.tsx',
         'TagInput.tsx',
         'Text.tsx',
         'Toast.tsx',
@@ -888,19 +912,22 @@ describe('design-system rules', () => {
       if (file === 'faces.ts') continue;
       expect({ file, hex: text.match(/#[0-9a-fA-F]{3,8}\b/g) }).toEqual({ file, hex: null });
     }
+    for (const { file, text } of screenFiles) {
+      expect({ file, hex: text.match(/#[0-9a-fA-F]{3,8}\b/g) }).toEqual({ file, hex: null });
+    }
     const faces = sources.find((s) => s.file === 'faces.ts')!.text;
     expect(faces.split('\n')[0]).toMatch(/illustration/i);
   });
 
   it('takes sizes, radii, widths, opacities and durations from the tokens', () => {
     const rawStyleNumber = /\b(fontSize|lineHeight|borderRadius|borderWidth|opacity|duration|elevation)\s*:\s*[\d.]/;
-    for (const { file, text } of [...sources, signIn]) {
+    for (const { file, text } of [...sources, signIn, ...screenFiles]) {
       expect({ file, hit: text.match(rawStyleNumber)?.[0] }).toEqual({ file, hit: undefined });
     }
   });
 
   it('never switches off the phone font size setting', () => {
-    for (const { file, text } of sources) {
+    for (const { file, text } of [...sources, ...screenFiles]) {
       expect({ file, off: /allowFontScaling=\{\s*false\s*\}/.test(text) }).toEqual({ file, off: false });
     }
   });
