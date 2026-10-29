@@ -1,4 +1,4 @@
-import { contrastRatio } from '../../src/domain/contrast';
+import { blendHex, contrastRatio } from '../../src/domain/contrast';
 import { tokens, type Palette } from '../../src/theme/tokens';
 
 const MIN_CONTRAST = 4.5;
@@ -64,6 +64,30 @@ describe('contrastRatio', () => {
   });
 });
 
+describe('blendHex', () => {
+  it('is the foreground at 1 and the background at 0', () => {
+    expect(blendHex('#336699', '#FFFFFF', 1)).toBe('#336699');
+    expect(blendHex('#336699', '#FFFFFF', 0)).toBe('#FFFFFF');
+  });
+
+  it('mixes each channel in proportion, as a six-digit upper-case hex', () => {
+    // Half of white over black is mid grey: 127.5 rounds up to 128 (0x80).
+    expect(blendHex('#FFFFFF', '#000000', 0.5)).toBe('#808080');
+    // Red over white at 25%: red channel stays 255, green and blue fall to 75% of 255 (191 = 0xBF).
+    expect(blendHex('#FF0000', '#FFFFFF', 0.25)).toBe('#FFBFBF');
+  });
+
+  it('accepts three-digit hex', () => {
+    expect(blendHex('#f00', '#fff', 0.25)).toBe('#FFBFBF');
+  });
+
+  it('throws on a value that is not a hex colour, or an amount outside 0 to 1', () => {
+    expect(() => blendHex('red', '#FFFFFF', 0.5)).toThrow(/hex/i);
+    expect(() => blendHex('#FF0000', '#FFFFFF', 1.5)).toThrow(/amount/i);
+    expect(() => blendHex('#FF0000', '#FFFFFF', -0.1)).toThrow(/amount/i);
+  });
+});
+
 describe.each([
   ['dark', darkSpec],
   ['light', lightSpec],
@@ -118,7 +142,7 @@ describe('non-colour tokens', () => {
 
   it('has border widths, a disabled opacity and the other shared motion values', () => {
     expect(tokens.border).toEqual({ hair: 1, strong: 2 });
-    expect(tokens.opacity).toEqual({ disabled: 0.45, hidden: 0, scrim: 0.6 });
+    expect(tokens.opacity).toEqual({ disabled: 0.45, hidden: 0, scrim: 0.6, tint: 0.2 });
     expect(tokens.motion.pressScale).toBe(0.97);
     expect(tokens.motion.toast).toBe(5000);
   });

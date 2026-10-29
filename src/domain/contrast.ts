@@ -36,3 +36,15 @@ export function contrastRatio(fg: string, bg: string): number {
   const darker = Math.min(a, b);
   return (lighter + 0.05) / (darker + 0.05);
 }
+
+/**
+ * `fg` laid over `bg` at `amount` (0 to 1) as one solid colour, `#RRGGBB`. Used for a soft wash of
+ * a palette colour, whose contrast with text can then be checked like any other pair.
+ */
+export function blendHex(fg: string, bg: string, amount: number): string {
+  if (!(amount >= 0 && amount <= 1)) throw new Error(`Invalid blend amount: ${amount} (expected 0 to 1)`);
+  const front = parseHex(fg);
+  const back = parseHex(bg);
+  const channels = front.map((value, i) => Math.round(value * amount + back[i] * (1 - amount)));
+  return `#${channels.map((value) => value.toString(16).padStart(2, '0')).join('').toUpperCase()}`;
+}
