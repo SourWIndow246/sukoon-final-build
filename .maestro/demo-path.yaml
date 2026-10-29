@@ -22,6 +22,14 @@ name: Demo path - add Papa, red check-in, see it in History
 ---
 - launchApp
 
+# The disclaimer is shown once. If this install has not accepted it yet, accept it; otherwise this
+# step is skipped. (It is not a sign-in bypass: a signed-out app still stops at Sign in.)
+- runFlow:
+    when:
+      visible: "I understand"
+    commands:
+      - tapOn: "I understand"
+
 # --- Family: add Papa, 54 ---------------------------------------------------------------------
 - extendedWaitUntil:
     visible: "Who is not feeling well today?"
@@ -141,6 +149,11 @@ name: Demo path - add Papa, red check-in, see it in History
 # --- History: one red check-in ----------------------------------------------------------------
 # Back out: result -> chat -> Papa's page -> Family (the phone's back key), then the History tab.
 - tapOn: "Back"
+# Wait for the chat (its finished card is not on the result screen) so the second tap is not
+# made while the result screen is still sliding away.
+- extendedWaitUntil:
+    visible: "See the full result"
+    timeout: 10000
 - tapOn: "Back"
 - back
 - extendedWaitUntil:
@@ -151,8 +164,14 @@ name: Demo path - add Papa, red check-in, see it in History
     visible:
       id: "history-row"
     timeout: 10000
-- assertVisible: "Urgent"
-- assertVisible: "Papa"
+# Scoped to the row on purpose. The words "Papa" and "Urgent" are also on the filter chips above the
+# list ("Papa" in the person filter, "Urgent" in the colour filter), so a bare assertVisible on
+# either would pass with a green or yellow row. The row (testID "history-row") has the screen-reader
+# label "<name>, <light word>, <date>, <ago>[, practice check-in]" (HistoryRow.tsx), and Maestro's
+# `text` also matches that accessibility label, so this only passes for a row that is Papa's AND Urgent.
+- assertVisible:
+    id: "history-row"
+    text: "Papa, Urgent,.*"
 # Exactly one row: a second one would be found at index 1.
 - assertNotVisible:
     id: "history-row"

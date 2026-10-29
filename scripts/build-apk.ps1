@@ -60,6 +60,17 @@ $cmakeDir = Get-ChildItem -LiteralPath (Join-Path $sdk 'cmake') -Directory -Erro
   } | Select-Object -First 1
 if (-not $cmakeDir) { throw 'No CMake with ninja 1.12+ in the SDK. Run: sdkmanager "cmake;3.31.6"' }
 
+# The long-path-aware ninja only helps when Windows itself allows paths over 260 characters. This is a
+# read-only check of the registry; the script never changes system settings.
+$longPaths = (Get-ItemProperty -LiteralPath 'HKLM:\SYSTEM\CurrentControlSet\Control\FileSystem' -Name 'LongPathsEnabled' -ErrorAction SilentlyContinue).LongPathsEnabled
+if ($longPaths -ne 1) {
+  throw ('Windows long paths are off (HKLM\SYSTEM\CurrentControlSet\Control\FileSystem\LongPathsEnabled is not 1), ' +
+    'and the native build writes file paths over 260 characters, so it would fail partway through. ' +
+    'Turn it on once, then restart Windows: in an Administrator PowerShell run ' +
+    '"Set-ItemProperty -Path HKLM:\SYSTEM\CurrentControlSet\Control\FileSystem -Name LongPathsEnabled -Value 1" ' +
+    '(or enable the Group Policy "Enable Win32 long paths"). This script does not change that setting.')
+}
+
 # .env must carry the two public Supabase values; without them the app cannot sign in.
 $envFile = Join-Path $root '.env'
 if (-not (Test-Path -LiteralPath $envFile)) { throw '.env is missing. Copy .env.example to .env and fill in the two Supabase values.' }
