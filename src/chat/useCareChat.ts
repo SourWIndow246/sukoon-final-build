@@ -3,6 +3,7 @@
 // screens only draw what this returns.
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { AccessibilityInfo } from 'react-native';
 
 import { useDb } from '../db/DbProvider';
 import { addMessage, type MessageRole } from '../db/checkins';
@@ -44,7 +45,10 @@ export type CareChat = {
   /** The language for the screen's own words: the start language, then whatever the person writes in. */
   lang: Lang;
   messages: ChatMessage[];
-  /** Tap-to-answer choices for the latest question. Empty when the person types, or the chat is over. */
+  /**
+   * Tap-to-answer choices for the latest question. Empty when the person types, when the chat is
+   * over, and while an answer is being sent, so the buttons of a question never outlive its answer.
+   */
   options: string[];
   answered: number;
   expected: number;
@@ -142,6 +146,16 @@ export function useCareChat(memberId: string, engine: CareEngine): CareChat {
     setState((current) => ({ ...current, ...(typeof change === 'function' ? change(current) : change) }));
   }, []);
 
+  /**
+   * Read a new assistant message out to a screen reader. This is an explicit announcement, not a live
+   * region on the bubble: a live region would also speak a restored thread when it opens and could
+   * not tell a new message from a stored one, and it announces unreliably for a view that has only
+   * just been added. Callers use it only for a turn that has been saved and is on the screen.
+   */
+  const announce = useCallback((runId: number, text: string) => {
+    if (run.current.alive && run.current.id === runId) AccessibilityInfo.announceForAccessibility(text);
+  }, []);
+
   const bubble = useCallback(
     (role: MessageRole, text: string): ChatMessage => ({ key: ++keyRef.current, role, text }),
     [],
@@ -175,8 +189,13 @@ export function useCareChat(memberId: string, engine: CareEngine): CareChat {
         error: null,
         resumable: null,
       });
+      // Only a chat with nothing said in it yet is new: read out its opening line. A chat that is
+      // being carried on is not read out again.
+      if (!session.messages.some((message) => message.role === 'user')) {
+        announce(runId, session.messages[session.messages.length - 1].text);
+      }
     },
-    [bubble, setStatus],
+    [announce, bubble, setStatus],
   );
 
   /** One thing at a time: a second call while another is running does nothing and returns `whenBlocked`. */
@@ -265,8 +284,9 @@ export function useCareChat(memberId: string, engine: CareEngine): CareChat {
         turn,
         error: null,
       }));
+      announce(runId, turn.message);
     },
-    [bubble, db, patch],
+    [announce, bubble, db, patch],
   );
 
   const send = useCallback(
@@ -365,7 +385,7 @@ export function useCareChat(memberId: string, engine: CareEngine): CareChat {
     member: state.member,
     lang,
     messages: state.messages,
-    options: turn !== null && turn.result === undefined && !waitingForRetry ? turn.options : [],
+    options: turn !== null && turn.result === undefined && !waitingForRetry && !state.busy ? turn.options : [],
     answered: turn?.answered ?? 0,
     expected: turn?.expected ?? 0,
     result: turn?.result,
