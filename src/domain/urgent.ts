@@ -2,8 +2,9 @@
 // not a clinical decision engine and not the complete safety screen. It deliberately
 // catches only clear danger; generic chest pain or a named disease needs a person
 // (or a model) to judge the context.
-// Ported from sukoon-android (src/policy.mjs); the regexes are unchanged. The one addition:
-// curly apostrophes are read as plain ones before matching.
+// Ported from sukoon-android (src/policy.mjs). The wording is unchanged; what is new is that
+// the text is Unicode-normalised first, curly apostrophes are read as plain ones, and the
+// Hindi words that carry a nasal mark accept either mark.
 
 /**
  * Remove explicit, local denials ("no chest pain", "chest pain nahi hai") so they
@@ -41,7 +42,7 @@ const URGENT_FRAGMENTS: RegExp[] = [
   /severe\s+(?:shortness of breath|breathlessness)/,
   /saans nahi/, // "no breath" (Hinglish)
   /saans nahin/,
-  /सांस नहीं/, // "no breath" (Hindi)
+  /सा[\u0901\u0902]स नही[\u0901\u0902]/, // "no breath" (Hindi)
 
   // Chest pain, only when it persists or comes with other warning signs
   /persistent chest pain/,
@@ -65,7 +66,7 @@ const URGENT_FRAGMENTS: RegExp[] = [
   // Bleeding that will not stop, or heavy bleeding
   /bleeding[^.!?]*(?:won't stop|will not stop|doesn't stop|cannot stop|can't stop)/,
   /(?:heavy|uncontrollable)\s+bleeding/,
-  /खून[^.!?]*(?:रुक नहीं|नहीं रुक)/, // "blood will not stop" (Hindi)
+  /खून[^.!?]*(?:रुक नही[\u0901\u0902]|नही[\u0901\u0902] रुक)/, // "blood will not stop" (Hindi)
 
   // Sudden severe symptoms
   /worst headache/,
@@ -81,15 +82,16 @@ const URGENT = new RegExp(URGENT_FRAGMENTS.map((fragment) => fragment.source).jo
  * but a denial next to a real danger does ("no fever but I cannot breathe").
  */
 export function hasUrgentWords(text: string): boolean {
-  // Phone keyboards type curly apostrophes (U+2019, sometimes U+2018). The patterns use a
-  // plain one, so "can’t breathe" would slip through without this.
-  const plain = text.replace(/[‘’]/g, "'");
+  // Compose combining marks into one standard form, so the same word typed two ways compares equal.
+  // Phone keyboards also type curly apostrophes (U+2019, sometimes U+2018) where the patterns
+  // below use a plain one, so "can't breathe" typed that way would slip through without this.
+  const plain = text.normalize('NFC').replace(/[\u2018\u2019]/g, "'");
   const symptoms = positiveSymptomText(plain)
     // "not unconscious", "never having a seizure", "not struggling to breathe"
     .replace(/\b(?:not|never)\s+(?:unconscious|having a seizure|struggling to breathe)\b/gi, ' ')
     // "behosh nahi hai" (Hinglish): not unconscious
     .replace(/\bbehosh\s+(?:nahi|nahin)(?:\s+(?:hai|hoon))?\b/gi, ' ')
     // "बेहोश नहीं" (Hindi): not unconscious
-    .replace(/बेहोश\s+नहीं/g, ' ');
+    .replace(/बेहोश\s+नही[\u0901\u0902]/g, ' ');
   return URGENT.test(symptoms);
 }

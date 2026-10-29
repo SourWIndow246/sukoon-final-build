@@ -302,9 +302,9 @@ describe('PracticeEngine emergencies', () => {
   it('urgent words in the complaint are red at once, and the complaint is still returned', async () => {
     const engine = new PracticeEngine();
     await engine.start(ctx());
-    const turn = await engine.reply('Papa can’t breathe');
+    const turn = await engine.reply('Papa can\u2019t breathe');
     expect(turn.result?.light).toBe('red');
-    expect(turn.complaint).toBe('Papa can’t breathe');
+    expect(turn.complaint).toBe('Papa can\u2019t breathe');
     expect(turn.answered).toBe(0);
     expect(turn.message).toBe(closingMessage('red', 'English'));
   });
@@ -323,6 +323,103 @@ describe('PracticeEngine emergencies', () => {
     const final = last(turns);
     expect(final.result?.light).toBe('red');
     expect(final.answered).toBe(7);
+  });
+
+  // People type the answer to the yes / no emergency question in many shapes. Any reply that
+  // starts with a yes word is yes, with or without punctuation after it (including the Hindi
+  // full stop), because wrongly carrying on is the dangerous mistake.
+  it.each([
+    'Yes.',
+    'yes!',
+    'YES',
+    'Yes please',
+    'yes, chest pain',
+    '(yes)',
+    '...yes',
+    '  yes  ',
+    'haan.',
+    'Haan, seene mein dard',
+    'haan ji',
+    'ha',
+    'han',
+    'ji',
+    'हा\u0901।',
+    'हा\u0902।',
+    'हा\u0901, दर्द है',
+    'हा\u0902 जी',
+    'जी',
+  ])('typing "%s" to question 1 means yes: red', async (answer) => {
+    const engine = new PracticeEngine();
+    await engine.start(ctx());
+    await engine.reply('chest feels odd');
+    const turn = await engine.reply(answer);
+    expect(turn.result?.light).toBe('red');
+    expect(turn.answered).toBe(1);
+  });
+
+  // The other direction: a reply that starts with a clear no, or is only a word that merely
+  // begins with the same letters as a yes word, must not become yes.
+  it.each([
+    'No',
+    'no.',
+    'No, none of these',
+    'None of these',
+    'nahi',
+    'Nahi hai',
+    'nahin',
+    'inmein se kuch nahi',
+    'Inmein se kuch nahi',
+    'Not sure',
+    'Pata nahi',
+    'नही\u0902',
+    'नही\u0902।',
+    'इनमें से कुछ नही\u0902',
+    'पता नही\u0902',
+    'yesterday it hurt',
+    'hanging on',
+    'hai nahi',
+    'nahi ji',
+    'no, ji',
+    'नही\u0902 जी',
+  ])('typing "%s" to question 1 is not yes: the interview carries on', async (answer) => {
+    const engine = new PracticeEngine();
+    await engine.start(ctx());
+    await engine.reply('chest feels odd');
+    const turn = await engine.reply(answer);
+    expect(turn.result).toBeUndefined();
+    expect(turn.answered).toBe(1);
+  });
+
+  // Mixed or unclear: these start with a yes word, so they err towards red.
+  it.each(['haan nahi', 'ha ha no', 'yes? no', 'ji nahi'])(
+    'an unclear reply that starts with a yes word errs towards red: %s',
+    async (answer) => {
+      const engine = new PracticeEngine();
+      await engine.start(ctx());
+      await engine.reply('chest feels odd');
+      expect((await engine.reply(answer)).result?.light).toBe('red');
+    },
+  );
+
+  it.each([
+    ['candrabindu (the standard spelling)', 'सा\u0901स नहीं आ रही'],
+    ['anusvara', 'सा\u0902स नहीं आ रही'],
+  ])('Hindi "no breath" spelled with %s at question 4 is red at once, in Hindi', async (_name, reply) => {
+    const engine = new PracticeEngine();
+    await engine.start(ctx());
+    await engine.reply('stomach ache');
+    await engine.reply(opt(0, 0));
+    await engine.reply('since last night');
+    const third = await engine.reply('lower belly');
+    expect(third.answered).toBe(3); // question 4 is now being asked
+    expect(third.result).toBeUndefined();
+
+    const turn = await engine.reply(reply);
+    expect(turn.result?.light).toBe('red');
+    expect(turn.result?.practice).toBe(true);
+    expect(turn.result?.heading).toBe('अभी डॉक्टर की मदद लें');
+    expect(turn.answered).toBe(3);
+    expect(turn.message).toBe(closingMessage('red', 'Hindi'));
   });
 });
 

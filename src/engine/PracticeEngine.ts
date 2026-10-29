@@ -18,8 +18,20 @@ import type { CareContext, CareEngine, EngineTurn } from './CareEngine';
 const EMERGENCY_QUESTION = 0;
 /** Its option "Yes · one of these". */
 const YES_OPTION = 1;
-/** Someone who simply types "yes" to that question means the same thing. */
-const BARE_YES = new Set(['yes', 'haan', 'हाँ', 'हां']);
+/**
+ * Someone who types a yes word to that question means yes, however they punctuate it: "Yes.",
+ * "haan ji", "हाँ।", "yes, chest pain". Only the first word counts. A reply that starts with
+ * "no" or "nahi" is never yes. A mixed one such as "haan nahi" does count as yes, because
+ * carrying on after a possible yes is the dangerous mistake. Hindi spells हाँ with either nasal mark.
+ */
+const YES_WORDS = new Set(['yes', 'haan', 'han', 'ha', 'ji', 'हा\u0901', 'हा\u0902', 'जी']);
+/** What ends a word: spaces and punctuation, including the Hindi full stop (danda). */
+const WORD_END = /[\s,.;:!?()"'\u2018\u2019\u201C\u201D\u2013\u2014\u2026\u00B7\u0964\u0965-]+/;
+
+function startsWithYes(reply: string): boolean {
+  const first = reply.normalize('NFC').toLowerCase().split(WORD_END).find((word) => word !== '');
+  return first !== undefined && YES_WORDS.has(first);
+}
 
 /** Points for each option of the questions that score; every other question scores 0. */
 const OPTION_POINTS: Record<number, readonly number[]> = {
@@ -95,7 +107,7 @@ export class PracticeEngine implements CareEngine {
     const option = findOptionIndex(asked, reply);
     session.answered += 1;
 
-    if (asked === EMERGENCY_QUESTION && (option === YES_OPTION || BARE_YES.has(reply.toLowerCase()))) {
+    if (asked === EMERGENCY_QUESTION && (option === YES_OPTION || startsWithYes(reply))) {
       return this.finish(session, 'red');
     }
 
