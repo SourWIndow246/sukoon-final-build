@@ -1,0 +1,270 @@
+// The words the care chat says that are not questions: the opening line, the closing line,
+// and the practice result for each traffic light, in English, Hindi and Hinglish.
+//
+// The red result and the Hindi / Hinglish wording are ported from sukoon-android
+// (src/careCopy.mjs). A result is guidance only: it names no illness, quotes no
+// probability and gives no medicine dose.
+
+import { pick } from './language';
+import { timeAgo } from './timeAgo';
+import type { Lang, Light, Member, TriageSuggestion } from './types';
+
+/** A complaint longer than this is cut and ends with "…" in the opening line. */
+const MAX_COMPLAINT_CHARS = 80;
+
+/** What the opening line needs to know about the person's last check-in. */
+export type PreviousCheckin = { endedAt: string; complaint: string };
+
+/** One line, at most MAX_COMPLAINT_CHARS characters, ending in "…" when it was cut. */
+function shortComplaint(complaint: string): string {
+  const oneLine = complaint.replace(/\s+/g, ' ').trim();
+  const chars = Array.from(oneLine); // by character, so an emoji is never cut in half
+  if (chars.length <= MAX_COMPLAINT_CHARS) return oneLine;
+  return `${chars.slice(0, MAX_COMPLAINT_CHARS).join('').trimEnd()}…`;
+}
+
+/**
+ * The first thing the chat says. Time-aware: with a usable previous check-in it recalls what
+ * the person said and how long ago, otherwise it simply asks what is wrong today.
+ */
+export function openingMessage(name: string, previous: PreviousCheckin | undefined, now: Date, lang: Lang): string {
+  const endedAt = previous ? new Date(previous.endedAt) : undefined;
+  const complaint = previous ? shortComplaint(previous.complaint) : '';
+
+  if (previous && endedAt && !Number.isNaN(endedAt.getTime()) && complaint !== '') {
+    const ago = timeAgo(endedAt, now, lang);
+    return pick(
+      lang,
+      `${name}, ${ago} you told me: "${complaint}". How is that now, and what is troubling you today?`,
+      `${name}, ${ago} आपने बताया था: "${complaint}"। वह अब कैसी है, और आज क्या तकलीफ़ है?`,
+      `${name}, ${ago} aapne bataya tha: "${complaint}". Woh ab kaisi hai, aur aaj kya takleef hai?`,
+    );
+  }
+
+  return pick(
+    lang,
+    `Let's talk. What is troubling ${name} today?`,
+    `आइए बात करें। ${name} को आज क्या तकलीफ़ है?`,
+    `Aaiye baat karein. ${name} ko aaj kya takleef hai?`,
+  );
+}
+
+/** The line that comes with the result, after the last question or an emergency. */
+export function closingMessage(light: Light, lang: Lang): string {
+  if (light === 'red') {
+    return pick(
+      lang,
+      'This may be urgent. Please read what to do right now.',
+      'यह ज़रूरी हो सकता है। अभी क्या करना है, कृपया पढ़ें।',
+      'Yeh zaroori ho sakta hai. Abhi kya karna hai, kripya padhein.',
+    );
+  }
+  return pick(
+    lang,
+    'Thank you. Here is what to do next.',
+    'धन्यवाद। अब आगे क्या करना है, यह देखिए।',
+    'Dhanyavaad. Ab aage kya karna hai, yeh dekhiye.',
+  );
+}
+
+/** Red: get help now. Used for a clear emergency and for answers that add up to red. */
+export function emergencyResult(lang: Lang): TriageSuggestion {
+  return {
+    light: 'red',
+    heading: pick(lang, 'Get urgent medical help', 'अभी डॉक्टर की मदद लें', 'Abhi doctor ki madad lein'),
+    reasons: [
+      pick(
+        lang,
+        'From what you have told me, this may need urgent help. Please do not wait.',
+        'आपकी बात से लगता है कि तुरंत मदद की ज़रूरत हो सकती है। इंतज़ार न करें।',
+        'Aapki baat se lagta hai ki turant madad ki zaroorat ho sakti hai. Intezaar na karein.',
+      ),
+    ],
+    doNow: pick(
+      lang,
+      [
+        'Call 112 in India, or your local emergency number.',
+        'Ask someone to stay with you and help you reach emergency care.',
+        'Take your medication list and medical records if readily available.',
+      ],
+      [
+        'भारत में 112 पर कॉल करें। दूसरे देश में वहाँ के मदद के नंबर पर कॉल करें।',
+        'किसी को अपने पास बुलाएँ और अस्पताल पहुँचने में मदद लें।',
+        'दवाओं की सूची और रिपोर्ट पास हों तो साथ ले जाएँ।',
+      ],
+      [
+        'Bharat mein 112 par call karein. Doosre desh mein wahan ke madad ke number par call karein.',
+        'Kisi ko apne paas bulayein aur hospital pahunchne mein madad lein.',
+        'Dawaon ki list aur report paas hon toh saath le jayein.',
+      ],
+    ),
+    watchFor: [
+      pick(
+        lang,
+        'Do not wait for symptoms to get worse before seeking help.',
+        'तकलीफ़ बढ़ने का इंतज़ार न करें।',
+        'Takleef badhne ka intezaar na karein.',
+      ),
+    ],
+    howToWatch: [],
+    doctor: pick(lang, 'Emergency department', 'अस्पताल की इमरजेंसी', 'Hospital ki emergency'),
+    practice: true,
+  };
+}
+
+/** The kind of doctor to see: a children's doctor for a child. */
+function doctorFor(lang: Lang, member: Pick<Member, 'kind'>): string {
+  if (member.kind === 'Child') {
+    return pick(lang, "Children's doctor", 'बच्चों के डॉक्टर', 'Bachchon ke doctor');
+  }
+  return pick(lang, 'Doctor', 'डॉक्टर', 'Doctor');
+}
+
+/** Says plainly that this result came from the practice conversation. */
+function practiceNote(lang: Lang): string {
+  return pick(
+    lang,
+    'This is a practice conversation, so this result is only a sample. It is not a medical assessment.',
+    'यह एक अभ्यास बातचीत है, इसलिए यह नतीजा सिर्फ़ एक नमूना है। यह डॉक्टर जैसी जाँच नहीं है।',
+    'Yeh ek practice baatcheet hai, isliye yeh nateeja sirf ek namoona hai. Yeh doctor jaisi jaanch nahi hai.',
+  );
+}
+
+/** Advice shared by green and yellow: keep drinking as usual, and ask before any medicine. */
+function fluidsAdvice(lang: Lang): string {
+  return pick(
+    lang,
+    'Drink your usual fluids, unless your doctor has asked you to limit them.',
+    'पहले की तरह पानी पिएँ, जब तक डॉक्टर ने कम पानी पीने को न कहा हो।',
+    'Pehle ki tarah paani piyein, jab tak doctor ne kam paani peene ko na kaha ho.',
+  );
+}
+
+function medicineAdvice(lang: Lang): string {
+  return pick(
+    lang,
+    'Ask a doctor or pharmacist before starting any medicine.',
+    'कोई दवा शुरू करने से पहले डॉक्टर या दवा देने वाले से पूछें।',
+    'Koi dawa shuru karne se pehle doctor ya dawa dene wale se poochhein.',
+  );
+}
+
+function urgentSigns(lang: Lang): string {
+  return pick(
+    lang,
+    'Get help right away for trouble breathing, chest pain, fainting or sudden weakness.',
+    'साँस लेने में दिक्कत, सीने में दर्द, बेहोशी या अचानक कमज़ोरी हो तो तुरंत मदद लें।',
+    'Saans lene mein dikkat, seene mein dard, behoshi ya achanak kamzori ho toh turant madad lein.',
+  );
+}
+
+/** Green: look after them at home and know what would change that. */
+function greenResult(lang: Lang, member: Pick<Member, 'kind'>): TriageSuggestion {
+  return {
+    light: 'green',
+    heading: pick(lang, 'Some care at home', 'घर पर थोड़ी देखभाल', 'Ghar par thodi dekhbhal'),
+    reasons: [
+      pick(
+        lang,
+        'From your answers, nothing here points to an urgent problem right now.',
+        'आपके जवाबों से अभी कोई ज़रूरी परेशानी नहीं लग रही।',
+        'Aapke jawabon se abhi koi zaroori pareshani nahi lag rahi.',
+      ),
+      practiceNote(lang),
+    ],
+    doNow: [
+      pick(
+        lang,
+        'Rest and notice any changes in how you feel.',
+        'आराम करें और ध्यान रखें कि तकलीफ़ बदल तो नहीं रही।',
+        'Aaram karein aur dhyan rakhein ki takleef badal toh nahi rahi.',
+      ),
+      fluidsAdvice(lang),
+      medicineAdvice(lang),
+    ],
+    watchFor: [
+      urgentSigns(lang),
+      pick(
+        lang,
+        'Speak to a doctor if symptoms stay, get worse, or worry you.',
+        'तकलीफ़ बनी रहे, बढ़े या चिंता हो तो डॉक्टर से बात करें।',
+        'Takleef bani rahe, badhe ya chinta ho toh doctor se baat karein.',
+      ),
+    ],
+    howToWatch: [],
+    doctor: doctorFor(lang, member),
+    practice: true,
+  };
+}
+
+/** Yellow: keep watching, here is how, and see a doctor within a day if it does not settle. */
+function yellowResult(lang: Lang, member: Pick<Member, 'kind'>): TriageSuggestion {
+  return {
+    light: 'yellow',
+    heading: pick(
+      lang,
+      'Keep an eye on it and speak to a doctor',
+      'ध्यान रखें और डॉक्टर से बात करें',
+      'Dhyan rakhein aur doctor se baat karein',
+    ),
+    reasons: [
+      pick(
+        lang,
+        'Some of your answers mean this is worth watching closely, though nothing points to an emergency right now.',
+        'आपके कुछ जवाबों से लगता है कि इस पर ध्यान रखना ज़रूरी है, हालाँकि अभी कोई इमरजेंसी नहीं लग रही।',
+        'Aapke kuch jawabon se lagta hai ki is par dhyan rakhna zaroori hai, haalaanki abhi koi emergency nahi lag rahi.',
+      ),
+      practiceNote(lang),
+    ],
+    doNow: [
+      pick(
+        lang,
+        'Speak to a doctor about the symptoms.',
+        'अपनी परेशानी के बारे में डॉक्टर से बात करें।',
+        'Apni pareshani ke baare mein doctor se baat karein.',
+      ),
+      fluidsAdvice(lang),
+      medicineAdvice(lang),
+    ],
+    watchFor: [
+      pick(
+        lang,
+        'See a doctor within 24 hours if the symptoms are not getting better, get worse, or new ones appear.',
+        'अगर तकलीफ़ कम न हो, बढ़े या कोई नई परेशानी आए, तो 24 घंटे के अंदर डॉक्टर को दिखाएँ।',
+        'Agar takleef kam na ho, badhe ya koi nayi pareshani aaye, toh 24 ghante ke andar doctor ko dikhayein.',
+      ),
+      urgentSigns(lang),
+    ],
+    howToWatch: [
+      pick(
+        lang,
+        'Check the temperature every 4 hours and note it down.',
+        'हर 4 घंटे में बुखार नापें और लिख लें।',
+        'Har 4 ghante mein bukhar naapein aur likh lein.',
+      ),
+      pick(
+        lang,
+        'Note how much they drink and how often they pass urine.',
+        'लिख लें कि वे कितना पानी पीते हैं और कितनी बार पेशाब करते हैं।',
+        'Likh lein ki woh kitna paani peete hain aur kitni baar peshab karte hain.',
+      ),
+      pick(
+        lang,
+        'Note whether the symptoms are getting better, staying the same or getting worse.',
+        'देखें कि तकलीफ़ कम हो रही है, वैसी ही है या बढ़ रही है।',
+        'Dekhein ki takleef kam ho rahi hai, waisi hi hai ya badh rahi hai.',
+      ),
+    ],
+    doctor: doctorFor(lang, member),
+    practice: true,
+  };
+}
+
+/**
+ * The result of a practice conversation for a light. Always `practice: true`.
+ * Red is the emergency result; green and yellow use the person's age group for the doctor.
+ */
+export function practiceResult(light: Light, lang: Lang, member: Pick<Member, 'kind'>): TriageSuggestion {
+  if (light === 'red') return emergencyResult(lang);
+  return light === 'yellow' ? yellowResult(lang, member) : greenResult(lang, member);
+}

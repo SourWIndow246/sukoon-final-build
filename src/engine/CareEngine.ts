@@ -1,0 +1,55 @@
+// The one interface the care chat talks to. Phase 1 plugs in `PracticeEngine`; phase 2 plugs in
+// a server-backed engine behind the same interface, with the same screens and storage.
+
+import type { Lang, Light, Member, TriageSuggestion } from '../domain/types';
+
+/** The person's most recent finished check-in, used to make the opening line time-aware. */
+export type LastCheckin = {
+  /** ISO 8601 timestamp of when that check-in ended. */
+  endedAt: string;
+  light: Light;
+  /** What the person said was wrong, in their own words. */
+  complaint: string;
+};
+
+/** Everything an engine needs to begin one check-in. */
+export type CareContext = {
+  /** Who is unwell. */
+  member: Member;
+  lastCheckin?: LastCheckin;
+  /** The current time. Engines read the time from here, never from a clock. */
+  now: Date;
+  /** The language to start in; each later reply can change it. */
+  lang: Lang;
+};
+
+/** One thing the assistant says, and where the interview has got to. */
+export type EngineTurn = {
+  message: string;
+  /** Tap-to-answer choices for `message`. Empty means the person types a free answer. */
+  options: string[];
+  /** Questions answered so far. The complaint is not a question and is not counted. */
+  answered: number;
+  /** How many questions the engine asks before it gives a result. */
+  expected: number;
+  /** The person's first reply, returned once, on the turn that follows it. */
+  complaint?: string;
+  /** Present on the last turn only. The check-in is over once a turn carries a result. */
+  result?: TriageSuggestion;
+};
+
+/**
+ * One engine instance runs one check-in: create a new one for each. The conversation goes
+ *
+ * 1. `start()` returns the opening line (no options, nothing answered).
+ * 2. The first `reply()` is the complaint. The turn it returns carries `complaint` and the
+ *    first question.
+ * 3. Each later `reply()` answers the question just asked and returns the next, until a turn
+ *    carries `result`.
+ *
+ * After a turn carries a result, `reply()` returns that same turn again.
+ */
+export interface CareEngine {
+  start(ctx: CareContext): Promise<EngineTurn>;
+  reply(text: string): Promise<EngineTurn>;
+}
