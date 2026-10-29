@@ -14,13 +14,21 @@ import { ChatNotice } from './ChatNotice';
 import { Composer } from './Composer';
 import { FinishedCard } from './FinishedCard';
 import { PRACTICE_RESULT, listeningLabel, listeningSub, progressLabel } from './chatCopy';
-import type { CareChat } from './useCareChat';
+import type { CareChat, ChatMessage } from './useCareChat';
 
 type ChatThreadProps = {
   chat: CareChat;
   onOpenResult: (checkinId: string) => void;
   onStartNew: () => void;
 };
+
+/** The key of the latest thing Sukoon said, which is the question the buttons are for. */
+function lastAssistantKey(messages: ChatMessage[]): number {
+  for (let index = messages.length - 1; index >= 0; index--) {
+    if (messages[index].role === 'assistant') return messages[index].key;
+  }
+  return -1;
+}
 
 /**
  * The chat itself: the light box and progress line pinned at the top, the conversation that scrolls
@@ -68,9 +76,10 @@ export function ChatThread({ chat, onOpenResult, onStartNew }: ChatThreadProps) 
           />
         ))}
         {options.length > 0 ? (
-          // A new key for each question, so its buttons stagger in again.
+          // Keyed by the question they answer: they stagger in once for each question, and not
+          // again when the person's own bubble is added to the thread beneath it.
           <AnswerButtons
-            key={messages.length}
+            key={lastAssistantKey(messages)}
             options={options}
             disabled={busy}
             onPick={(option) => void chat.send(option)}

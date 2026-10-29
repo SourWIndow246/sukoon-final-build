@@ -127,6 +127,14 @@ export async function setComplaint(db: Db, id: string, text: string): Promise<vo
   await db.run('UPDATE checkins SET complaint = ? WHERE id = ?', [text, id]);
 }
 
+/**
+ * Date an open check-in from now, for one that is being picked up again. A check-in that already
+ * has a result keeps the time it started.
+ */
+export async function restartCheckin(db: Db, id: string, deps: CheckinDeps = defaultDeps): Promise<void> {
+  await db.run('UPDATE checkins SET started_at = ? WHERE id = ? AND ended_at IS NULL', [deps.now(), id]);
+}
+
 /** Close the check-in and store its result. */
 export async function finishCheckin(
   db: Db,

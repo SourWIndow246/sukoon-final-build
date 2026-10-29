@@ -6,6 +6,7 @@ import {
   finishCheckin,
   lastFinishedFor,
   messagesFor,
+  restartCheckin,
   setComplaint,
   startCheckin,
   unfinishedFor,
@@ -113,8 +114,8 @@ export async function resumeCheckin(
 
 /**
  * Open the chat for a member. A practice check-in left open with something said in it is offered
- * back to the person. One with nothing said yet is simply carried on, so opening and closing the
- * chat never piles up empty check-ins. Anything else starts a new check-in.
+ * back to the person. One with nothing said yet is simply carried on, dated from now, so opening
+ * and closing the chat never piles up empty check-ins. Anything else starts a new check-in.
  */
 export async function openCheckin(db: Db, memberId: string, engine: CareEngine): Promise<Opening> {
   const member = await getMember(db, memberId);
@@ -130,5 +131,9 @@ export async function openCheckin(db: Db, memberId: string, engine: CareEngine):
   const stored = await messagesFor(db, unfinished.id);
   const offer: ResumeOffer = { member, checkin: unfinished, stored, startLanguage };
   if (stored.some((message) => message.role === 'user')) return { kind: 'ask', offer };
+
+  // Nothing was said, so this is a new check-in in all but its row: date it from now, or History
+  // would show it as started whenever the chat was first opened.
+  await restartCheckin(db, unfinished.id);
   return { kind: 'ready', session: await resumeCheckin(db, offer, engine) };
 }

@@ -2,6 +2,7 @@
 // it says and when it ends are set by the test, and a real in-memory database, so "saved" means
 // the rows are really there. The screen on top of it is tested in tests/screens/careChat.test.tsx.
 
+import { AccessibilityInfo } from 'react-native';
 import { act, renderHook, waitFor } from '@testing-library/react-native';
 
 import { useCareChat } from '../../src/chat/useCareChat';
@@ -304,6 +305,238 @@ describe('sending', () => {
       await pending;
     });
     expect(result.current.busy).toBe(false);
+  });
+});
+
+describe('the answer buttons while an answer is being sent', () => {
+  it('takes the options of the last question away until the reply is in', async () => {
+    const engine = fakeEngine(firstQuestion);
+    const { result } = await openChat(engine);
+    await act(async () => {
+      await result.current.send('stomach ache');
+    });
+    expect(result.current.options).toEqual(['Mild', 'Severe']);
+
+    let release: (turn: EngineTurn) => void = () => undefined;
+    engine.reply.mockImplementationOnce(() => new Promise<EngineTurn>((resolve) => (release = resolve)));
+    let pending: Promise<boolean> = Promise.resolve(false);
+    await act(async () => {
+      pending = result.current.send('Mild');
+    });
+
+    await waitFor(() => expect(result.current.busy).toBe(true));
+    expect(result.current.options).toEqual([]);
+    expect(result.current.messages.map((m) => m.text)).toContain('Mild');
+
+    await act(async () => {
+      release(secondQuestion);
+      await pending;
+    });
+    expect(result.current.busy).toBe(false);
+    expect(result.current.options).toEqual(['Yes', 'No']);
+  });
+
+  it('brings the same options back when the answer could not be saved', async () => {
+    const engine = fakeEngine(firstQuestion);
+    const { result } = await openChat(engine);
+    await act(async () => {
+      await result.current.send('stomach ache');
+    });
+    const real = db.run.bind(db);
+    jest.spyOn(db, 'run').mockImplementation(async (sql, args) => {
+      if (/INSERT INTO messages/.test(sql)) throw new Error('disk full');
+      return real(sql, args);
+    });
+
+    await act(async () => {
+      await result.current.send('Mild');
+    });
+
+    expect(result.current.error).toBe('save');
+    expect(result.current.options).toEqual(['Mild', 'Severe']);
+  });
+});
+
+describe('announcing new assistant turns to a screen reader', () => {
+  let announce: jest.SpyInstance;
+
+  beforeEach(() => {
+    announce = jest.spyOn(AccessibilityInfo, 'announceForAccessibility').mockImplementation(() => undefined);
+    // React Native's own mock is already a jest.fn, which spyOn hands back with the calls of earlier tests.
+    announce.mockClear();
+  });
+
+  const announced = () => announce.mock.calls.map((call) => call[0]);
+
+  it('reads out the opening line of a fresh chat, once', async () => {
+    await openChat(fakeEngine());
+
+    expect(announced()).toEqual([opening.message]);
+  });
+
+  it('reads out each reply as it arrives, and never what the person said', async () => {
+    const { result } = await openChat(fakeEngine(firstQuestion, secondQuestion, closing));
+
+    for (const text of ['stomach ache', 'Mild', 'No']) {
+      await act(async () => {
+        await result.current.send(text);
+      });
+    }
+
+    expect(announced()).toEqual([opening.message, firstQuestion.message, secondQuestion.message, closing.message]);
+  });
+
+  it('says nothing for a message that is not sent', async () => {
+    const { result } = await openChat(fakeEngine(firstQuestion));
+    announce.mockClear();
+
+    await act(async () => {
+      await result.current.send('   ');
+    });
+
+    expect(announce).not.toHaveBeenCalled();
+  });
+
+  it('says nothing for an answer that could not be saved', async () => {
+    const { result } = await openChat(fakeEngine(firstQuestion));
+    announce.mockClear();
+    const real = db.run.bind(db);
+    jest.spyOn(db, 'run').mockImplementation(async (sql, args) => {
+      if (/INSERT INTO messages/.test(sql)) throw new Error('disk full');
+      return real(sql, args);
+    });
+
+    await act(async () => {
+      await result.current.send('stomach ache');
+    });
+
+    expect(announce).not.toHaveBeenCalled();
+  });
+
+  it('reads a reply out only once it is saved, and then only once', async () => {
+    const { result } = await openChat(fakeEngine(firstQuestion));
+    announce.mockClear();
+    jest.spyOn(db, 'tx').mockRejectedValueOnce(new Error('disk full'));
+
+    await act(async () => {
+      await result.current.send('stomach ache');
+    });
+    expect(result.current.error).toBe('reply');
+    expect(announce).not.toHaveBeenCalled();
+
+    await act(async () => {
+      await result.current.retry();
+    });
+    expect(announced()).toEqual([firstQuestion.message]);
+  });
+
+  it('reads a reply out once when the engine failed first and the retry worked', async () => {
+    const engine = fakeEngine(firstQuestion);
+    engine.reply.mockRejectedValueOnce(new Error('network down'));
+    const { result } = await openChat(engine);
+    announce.mockClear();
+
+    await act(async () => {
+      await result.current.send('stomach ache');
+    });
+    expect(announce).not.toHaveBeenCalled();
+
+    await act(async () => {
+      await result.current.retry();
+    });
+    expect(announced()).toEqual([firstQuestion.message]);
+  });
+
+  it('says nothing when the person has gone and the reply arrives later', async () => {
+    let release: (turn: EngineTurn) => void = () => undefined;
+    const engine = fakeEngine();
+    engine.reply.mockImplementationOnce(() => new Promise<EngineTurn>((resolve) => (release = resolve)));
+    const { result, unmount } = await openChat(engine);
+    announce.mockClear();
+    let pending: Promise<boolean> = Promise.resolve(false);
+    await act(async () => {
+      pending = result.current.send('stomach ache');
+    });
+    await unmount();
+
+    await act(async () => {
+      release(firstQuestion);
+      await pending;
+    });
+
+    expect(announce).not.toHaveBeenCalled();
+  });
+
+  it('reads out the opening of the next check-in', async () => {
+    const { result } = await openChat(fakeEngine(firstQuestion, secondQuestion, closing));
+    for (const text of ['stomach ache', 'Mild', 'No']) {
+      await act(async () => {
+        await result.current.send(text);
+      });
+    }
+    announce.mockClear();
+
+    await act(async () => {
+      await result.current.startNew(fakeEngine());
+    });
+
+    expect(announced()).toEqual([opening.message]);
+  });
+
+  it('says nothing while it is only asking whether to continue', async () => {
+    await leaveOpen('left-open', [['stomach ache', firstQuestion.message]]);
+
+    await openChat(fakeEngine());
+
+    expect(announce).not.toHaveBeenCalled();
+  });
+
+  it('does not read out the stored messages when the person continues', async () => {
+    await leaveOpen('left-open', [
+      ['stomach ache', firstQuestion.message],
+      ['Mild', secondQuestion.message],
+    ]);
+    const { result } = await openChat(fakeEngine(firstQuestion, secondQuestion));
+
+    await act(async () => {
+      await result.current.continueLast();
+    });
+
+    expect(result.current.status).toBe('chatting');
+    expect(announce).not.toHaveBeenCalled();
+  });
+
+  it('reads out a reply that comes after continuing', async () => {
+    await leaveOpen('left-open', [['stomach ache', firstQuestion.message]]);
+    const { result } = await openChat(fakeEngine(firstQuestion, secondQuestion));
+    await act(async () => {
+      await result.current.continueLast();
+    });
+
+    await act(async () => {
+      await result.current.send('Mild');
+    });
+
+    expect(announced()).toEqual([secondQuestion.message]);
+  });
+
+  it('reads out the opening when the person starts fresh', async () => {
+    await leaveOpen('left-open', [['stomach ache', firstQuestion.message]]);
+    const { result } = await openChat(fakeEngine());
+
+    await act(async () => {
+      await result.current.startFresh();
+    });
+
+    expect(announced()).toEqual([opening.message]);
+  });
+
+  it('reads out the opening of an empty check-in that is carried on', async () => {
+    await leaveOpen('barely-started', []);
+
+    await openChat(fakeEngine());
+
+    expect(announced()).toEqual([opening.message]);
   });
 });
 
@@ -681,6 +914,33 @@ describe('coming back to an unfinished check-in', () => {
       await result.current.send('stomach ache');
     });
     expect(engine.reply).toHaveBeenCalledWith('stomach ache');
+  });
+
+  it('dates a carried-on empty check-in from now, not from when it was first opened', async () => {
+    await startCheckin(db, 'papa', true, { newId: () => 'old-empty', now: () => '2026-01-01T09:00:00.000Z' });
+    await addMessage(db, 'old-empty', { role: 'assistant', text: opening.message });
+    const before = Date.now();
+
+    const { result } = await openChat(fakeEngine());
+
+    expect(result.current.checkinId).toBe('old-empty');
+    const checkin = await getCheckin(db, 'old-empty');
+    expect(Date.parse(checkin?.startedAt as string)).toBeGreaterThanOrEqual(before);
+    expect(await listCheckins(db)).toHaveLength(1);
+  });
+
+  it('leaves the date of a check-in with something said in it alone', async () => {
+    await startCheckin(db, 'papa', true, { newId: () => 'old-chat', now: () => '2026-01-01T09:00:00.000Z' });
+    await addMessage(db, 'old-chat', { role: 'assistant', text: opening.message });
+    await addMessage(db, 'old-chat', { role: 'user', text: 'stomach ache' });
+    await addMessage(db, 'old-chat', { role: 'assistant', text: firstQuestion.message });
+    const { result } = await openChat(fakeEngine(firstQuestion));
+
+    await act(async () => {
+      await result.current.continueLast();
+    });
+
+    expect((await getCheckin(db, 'old-chat'))?.startedAt).toBe('2026-01-01T09:00:00.000Z');
   });
 
   it('adds the opening line when an empty check-in was left without one', async () => {

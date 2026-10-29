@@ -6,6 +6,7 @@ import {
   lastFinishedFor,
   listCheckins,
   messagesFor,
+  restartCheckin,
   setComplaint,
   startCheckin,
   unfinishedFor,
@@ -83,6 +84,59 @@ describe('setComplaint', () => {
     await setComplaint(db, id, 'Chest feels tight since morning');
 
     expect((await getCheckin(db, id))?.complaint).toBe('Chest feels tight since morning');
+  });
+});
+
+describe('restartCheckin', () => {
+  it('dates an open check-in from now, keeping everything else about it', async () => {
+    const id = await startCheckin(db, 'papa', true, deps(T1));
+    await addMessage(db, id, { role: 'assistant', text: 'Hello' }, deps(T1));
+
+    await restartCheckin(db, id, deps(T3));
+
+    expect(await getCheckin(db, id)).toEqual({
+      id,
+      memberId: 'papa',
+      startedAt: T3,
+      endedAt: null,
+      complaint: '',
+      light: null,
+      triageSuggestion: null,
+      practice: true,
+    });
+    expect((await messagesFor(db, id)).map((m) => m.text)).toEqual(['Hello']);
+  });
+
+  it('makes it the newest open check-in', async () => {
+    const old = await startCheckin(db, 'papa', true, deps(T1));
+    await startCheckin(db, 'papa', true, { newId: ids('d'), now: clockOf(T2) });
+
+    await restartCheckin(db, old, deps(T3));
+
+    expect((await unfinishedFor(db, 'papa'))?.id).toBe(old);
+  });
+
+  it('leaves a finished check-in as it was', async () => {
+    const id = await startCheckin(db, 'papa', true, deps(T1));
+    await finishCheckin(db, id, suggestion('green'), deps(T2));
+
+    await restartCheckin(db, id, deps(T4));
+
+    expect((await getCheckin(db, id))?.startedAt).toBe(T1);
+  });
+
+  it('does nothing for a check-in that does not exist', async () => {
+    await expect(restartCheckin(db, 'nope', deps(T1))).resolves.toBeUndefined();
+    expect(await listCheckins(db)).toEqual([]);
+  });
+
+  it('reads the clock itself when none is injected', async () => {
+    const id = await startCheckin(db, 'papa', true, deps(T1));
+    const before = Date.now();
+
+    await restartCheckin(db, id);
+
+    expect(Date.parse((await getCheckin(db, id))?.startedAt as string)).toBeGreaterThanOrEqual(before);
   });
 });
 

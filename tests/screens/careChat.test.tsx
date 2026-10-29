@@ -4,7 +4,7 @@
 
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { ScrollView, StyleSheet, Text as NativeText } from 'react-native';
+import { AccessibilityInfo, ScrollView, StyleSheet, Text as NativeText } from 'react-native';
 import { useLocalSearchParams } from 'expo-router';
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react-native';
 
@@ -25,6 +25,21 @@ jest.mock('../../src/db/DbProvider', () => jest.requireActual('./currentDb').dbP
 jest.mock('expo-crypto', () => ({
   randomUUID: () => (jest.requireActual('node:crypto') as typeof import('node:crypto')).randomUUID(),
 }));
+
+// Counts each time a set of answer buttons is put on the screen, not each time it is drawn.
+const mockButtonSets: string[] = [];
+jest.mock('../../src/chat/AnswerButtons', () => {
+  const { useEffect } = jest.requireActual('react') as typeof import('react');
+  const actual = jest.requireActual('../../src/chat/AnswerButtons') as typeof import('../../src/chat/AnswerButtons');
+  return {
+    AnswerButtons: (props: import('react').ComponentProps<typeof actual.AnswerButtons>) => {
+      useEffect(() => {
+        mockButtonSets.push(props.options.join('|'));
+      }, []);
+      return actual.AnswerButtons(props);
+    },
+  };
+});
 
 let db: OpenDb;
 
@@ -115,6 +130,7 @@ async function doublePress(label: string) {
 const userBubbles = () => screen.queryAllByLabelText(/^You: /);
 
 beforeEach(async () => {
+  mockButtonSets.length = 0;
   db = await freshDb();
   await saveMember(db, papa);
   await saveMember(db, dadi);
@@ -352,6 +368,105 @@ describe('Care chat: the conversation', () => {
     });
 
     expect(scrollToEnd).toHaveBeenCalled();
+  });
+});
+
+describe('Care chat: the answer buttons come in once for each question', () => {
+  const optionsOf = (index: number) => english[index].options.join('|');
+
+  it('does not rebuild them when an answer is tapped, and builds each question\'s once', async () => {
+    await openPapa();
+
+    await runToGreen();
+
+    // Questions 1, 4, 5, 6, 7 and 8 have buttons; the others are typed.
+    expect(mockButtonSets).toEqual([0, 3, 4, 5, 6, 7].map(optionsOf));
+  });
+
+  it('takes the buttons away the moment an answer is sent, until the next question is in', async () => {
+    await openPapa();
+    await say('a mild cold');
+    await screen.findByText(questionText(0));
+    await tap('None of these');
+    await screen.findByText(questionText(1));
+    await say('two days ago');
+    await screen.findByText(questionText(2));
+    await say('in the throat');
+    await screen.findByText(questionText(3));
+    expect(screen.getByTestId('answer-buttons')).toBeOnTheScreen();
+
+    const reply = PracticeEngine.prototype.reply;
+    let release: () => void = () => undefined;
+    const gate = new Promise<void>((resolve) => (release = resolve));
+    jest.spyOn(PracticeEngine.prototype, 'reply').mockImplementationOnce(async function (this: PracticeEngine, text) {
+      await gate;
+      return reply.call(this, text);
+    });
+    await tap('Mild · usual activities okay');
+
+    // The answer is on the screen and Sukoon has not replied yet: nothing left to tap.
+    expect(await screen.findByLabelText('You: Mild · usual activities okay')).toBeOnTheScreen();
+    expect(screen.queryByTestId('answer-buttons')).not.toBeOnTheScreen();
+    expect(screen.queryByRole('button', { name: 'Improving' })).not.toBeOnTheScreen();
+
+    await act(async () => {
+      release();
+    });
+    await screen.findByText(questionText(4));
+    expect(screen.getByRole('button', { name: 'Improving' })).toBeOnTheScreen();
+  });
+});
+
+describe('Care chat: reading new messages out to a screen reader', () => {
+  let announce: jest.SpyInstance;
+
+  beforeEach(() => {
+    announce = jest.spyOn(AccessibilityInfo, 'announceForAccessibility').mockImplementation(() => undefined);
+    // React Native's own mock is already a jest.fn, which spyOn hands back with the calls of earlier tests.
+    announce.mockClear();
+  });
+
+  const announced = () => announce.mock.calls.map((call) => call[0]);
+
+  it('reads out the opening line, and then each new question as it arrives', async () => {
+    await openPapa();
+    expect(announced()).toEqual([OPENING]);
+
+    await say('stomach ache');
+    await screen.findByText(questionText(0));
+    await tap('None of these');
+    await screen.findByText(questionText(1));
+
+    expect(announced()).toEqual([OPENING, questionText(0), questionText(1)]);
+  });
+
+  it('reads out the closing line when the chat ends', async () => {
+    await openPapa();
+    await say('he cannot breathe');
+    await screen.findByRole('button', { name: 'See the full result' });
+
+    const closing = announced()[announced().length - 1];
+    expect(closing).toBe('This may be urgent. Please read what to do right now.');
+  });
+
+  it('does not read the stored conversation out again when the person continues', async () => {
+    const first = await openPapa();
+    await say('stomach ache');
+    await screen.findByText(questionText(0));
+    await tap('None of these');
+    await screen.findByText(questionText(1));
+    await first.unmount();
+    announce.mockClear();
+
+    await openChat('papa');
+    await tap('Continue');
+    await screen.findByText(questionText(1));
+
+    expect(announce).not.toHaveBeenCalled();
+
+    await say('since yesterday');
+    await screen.findByText(questionText(2));
+    expect(announced()).toEqual([questionText(2)]);
   });
 });
 
