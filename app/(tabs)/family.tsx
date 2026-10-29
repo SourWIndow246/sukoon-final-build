@@ -122,7 +122,10 @@ export default function Family() {
     }
     setRemoving(false);
     setSheetOpen(false);
-    await load();
+    // Drop them from what is showing, rather than reading the list again and risking a stale grid.
+    setData((current) =>
+      current && { ...current, members: current.members.filter((member) => member.id !== target.id) },
+    );
     toast.show(`${target.name} removed`);
   }
 
