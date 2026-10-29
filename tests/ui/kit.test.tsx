@@ -1038,7 +1038,7 @@ describe('design-system rules', () => {
       ]),
     );
     expect(exportFiles.map((f) => f.file)).toEqual(
-      expect.arrayContaining(['src/export/exportMemberReport.ts', PRINTED_PAGE]),
+      expect.arrayContaining(['src/export/exportMemberReport.ts', 'src/export/reportFiles.ts', PRINTED_PAGE]),
     );
   });
 

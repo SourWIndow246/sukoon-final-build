@@ -4,7 +4,7 @@
 
 import { Text as NativeText } from 'react-native';
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react-native';
-import { useLocalSearchParams } from 'expo-router';
+import { useLocalSearchParams, useRouter } from 'expo-router';
 import { testRouter } from 'expo-router/testing-library';
 import * as Print from 'expo-print';
 import * as Sharing from 'expo-sharing';
@@ -17,12 +17,14 @@ import { formatDate } from '../../src/domain/dateText';
 import type { Light } from '../../src/domain/types';
 import { tokens } from '../../src/theme/tokens';
 import { member, suggestion } from '../db/fixtures';
+import { makeReportFile, resetFiles } from '../export/fakeFileSystem';
 import { closeDb, freshDb } from './currentDb';
 import { renderScreens, tabRoutes } from './harness';
 
 jest.mock('../../src/db/DbProvider', () => jest.requireActual('./currentDb').dbProviderMock);
 jest.mock('expo-print', () => ({ printToFileAsync: jest.fn() }));
 jest.mock('expo-sharing', () => ({ shareAsync: jest.fn() }));
+jest.mock('expo-file-system', () => jest.requireActual('../export/fakeFileSystem').fileSystemMock);
 
 const printToFile = Print.printToFileAsync as jest.Mock;
 const share = Sharing.shareAsync as jest.Mock;
@@ -56,7 +58,16 @@ async function manyFor(memberId: string, count: number, first = 1) {
 // The stand-ins show what they were opened with, so a test can see it arrived whole.
 function ResultStandIn() {
   const { checkinId } = useLocalSearchParams<{ checkinId: string }>();
-  return <NativeText>{`Result for ${checkinId}`}</NativeText>;
+  const router = useRouter();
+  return (
+    <>
+      <NativeText>{`Result for ${checkinId}`}</NativeText>
+      {/* The same link the real result screen's "Export for your doctor" follows (ResultView). */}
+      <NativeText accessibilityRole="button" onPress={() => router.push('/(tabs)/history?memberId=papa')}>
+        Export for your doctor, from the result
+      </NativeText>
+    </>
+  );
 }
 function ChatStandIn() {
   const { memberId } = useLocalSearchParams<{ memberId: string }>();
@@ -86,7 +97,8 @@ beforeEach(async () => {
   db = await freshDb();
   await saveMember(db, member({ id: 'papa', name: 'Papa', face: 2, createdAt: '2026-01-01T00:00:00.000Z' }));
   await saveMember(db, member({ id: 'dadi', name: 'Dadi', face: 7, createdAt: '2026-01-02T00:00:00.000Z' }));
-  printToFile.mockReset().mockResolvedValue({ uri: 'file:///cache/Print/report.pdf', numberOfPages: 1 });
+  resetFiles();
+  printToFile.mockReset().mockImplementation(async () => makeReportFile());
   share.mockReset().mockResolvedValue(undefined);
 });
 
@@ -199,6 +211,62 @@ describe('History: choosing a person', () => {
 
     await waitFor(() => expect(screen.getByRole('button', { name: 'Dadi' })).toBeSelected());
     expect(rowLabels()).toHaveLength(1);
+  });
+
+  it('selects the person again when a second link names the same person after the filter was changed by hand', async () => {
+    await openHistory('/history?memberId=papa');
+    await screen.findAllByTestId('history-row');
+    await fireEvent.press(screen.getByRole('button', { name: 'Everyone' }));
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Papa' })).not.toBeSelected());
+    expect(screen.queryByRole('button', { name: 'Export for your doctor' })).not.toBeOnTheScreen();
+
+    await act(async () => testRouter.navigate('/history?memberId=papa'));
+
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Papa' })).toBeSelected());
+    expect(screen.getByRole('button', { name: 'Everyone' })).not.toBeSelected();
+    expect(await screen.findByRole('button', { name: 'Export for your doctor' })).toBeOnTheScreen();
+    await waitFor(() => expect(rowLabels()).toHaveLength(2));
+  });
+
+  it('does the same when the link is a params change on the open tab', async () => {
+    await openHistory('/history?memberId=papa');
+    await screen.findAllByTestId('history-row');
+    await fireEvent.press(screen.getByRole('button', { name: 'Dadi' }));
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Dadi' })).toBeSelected());
+
+    await act(async () => testRouter.setParams({ memberId: 'papa' }));
+
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Papa' })).toBeSelected());
+    expect(await screen.findByRole('button', { name: 'Export for your doctor' })).toBeOnTheScreen();
+  });
+
+  it("selects the person again when the result screen's Export link comes back to a History they had widened", async () => {
+    await openHistory('/history?memberId=papa');
+    await screen.findAllByTestId('history-row');
+    await fireEvent.press(screen.getByRole('button', { name: 'Everyone' }));
+    await waitFor(() => expect(rowLabels()).toHaveLength(3));
+    await fireEvent.press(screen.getAllByTestId('history-row')[0]);
+    await screen.findByText(/^Result for /);
+
+    await fireEvent.press(screen.getByText('Export for your doctor, from the result'));
+
+    await waitFor(() => expect(screen).toHavePathname('/history'));
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Papa' })).toBeSelected());
+    expect(await screen.findByRole('button', { name: 'Export for your doctor' })).toBeOnTheScreen();
+  });
+
+  it('leaves the filter alone when nothing new has linked here: going elsewhere and back keeps the hand-picked person', async () => {
+    await openHistory('/history?memberId=papa');
+    await screen.findAllByTestId('history-row');
+    await fireEvent.press(screen.getByRole('button', { name: 'Dadi' }));
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Dadi' })).toBeSelected());
+
+    await fireEvent.press(screen.getByRole('tab', { name: 'Family' }));
+    await screen.findByRole('header', { name: 'Who is not feeling well today?' });
+    await fireEvent.press(screen.getByRole('tab', { name: 'History' }));
+
+    await waitFor(() => expect(rowLabels()).toHaveLength(1));
+    expect(screen.getByRole('button', { name: 'Dadi' })).toBeSelected();
   });
 
   it('falls back to Everyone for someone who is no longer on this phone', async () => {
@@ -448,7 +516,7 @@ describe('History: Export for your doctor', () => {
     expect(html).toContain('Papa');
     expect(html).toContain('Answer for c-papa-1');
     expect(html).not.toContain('c-dadi-2');
-    expect(share).toHaveBeenCalledWith('file:///cache/Print/report.pdf', {
+    expect(share).toHaveBeenCalledWith('file:///cache/Print/report-1.pdf', {
       mimeType: 'application/pdf',
       dialogTitle: 'Share with your doctor',
     });

@@ -7,12 +7,15 @@ import * as Sharing from 'expo-sharing';
 import { addMessage, finishCheckin, startCheckin } from '../../src/db/checkins';
 import type { OpenDb } from '../../src/db/Db';
 import { saveMember } from '../../src/db/members';
+import { getSetting, setSetting } from '../../src/db/settings';
 import { exportMemberReport } from '../../src/export/exportMemberReport';
 import { member, suggestion } from '../db/fixtures';
 import { closeDb, freshDb } from '../screens/currentDb';
+import { deleted, files, makeReportFile, resetFiles, stuck, touched } from './fakeFileSystem';
 
 jest.mock('expo-print', () => ({ printToFileAsync: jest.fn() }));
 jest.mock('expo-sharing', () => ({ shareAsync: jest.fn() }));
+jest.mock('expo-file-system', () => jest.requireActual('./fakeFileSystem').fileSystemMock);
 
 const printToFile = Print.printToFileAsync as jest.Mock;
 const share = Sharing.shareAsync as jest.Mock;
@@ -43,7 +46,9 @@ beforeEach(async () => {
   db = await freshDb();
   await saveMember(db, member({ id: 'mother', name: 'Sunita Devi', age: 64, conditions: ['Diabetes'] }));
   await saveMember(db, member({ id: 'father', name: 'Mohan Lal', age: 67 }));
-  printToFile.mockReset().mockResolvedValue({ uri: 'file:///cache/Print/report.pdf', numberOfPages: 1 });
+  resetFiles();
+  // expo-print writes a new PDF into the print cache each time.
+  printToFile.mockReset().mockImplementation(async () => makeReportFile());
   share.mockReset().mockResolvedValue(undefined);
 });
 
@@ -59,7 +64,7 @@ describe('exportMemberReport', () => {
     expect(printToFile).toHaveBeenCalledTimes(1);
     expect(printToFile).toHaveBeenCalledWith({ html: expect.stringContaining('Sunita Devi') });
     expect(share).toHaveBeenCalledTimes(1);
-    expect(share).toHaveBeenCalledWith('file:///cache/Print/report.pdf', {
+    expect(share).toHaveBeenCalledWith('file:///cache/Print/report-1.pdf', {
       mimeType: 'application/pdf',
       dialogTitle: 'Share with your doctor',
     });
@@ -146,3 +151,111 @@ describe('exportMemberReport', () => {
     jest.restoreAllMocks();
   });
 });
+
+describe('exportMemberReport: the PDF does not pile up on the phone', () => {
+  const FIRST = 'file:///cache/Print/report-1.pdf';
+  const SECOND = 'file:///cache/Print/report-2.pdf';
+  const THIRD = 'file:///cache/Print/report-3.pdf';
+  const savedReports = async () => JSON.parse((await getSetting(db, 'reportFiles')) ?? '[]') as string[];
+
+  it('leaves the new file where it is for the share sheet, and remembers it', async () => {
+    await exportMemberReport(db, 'mother', now);
+
+    expect([...files]).toEqual([FIRST]);
+    expect(deleted).toEqual([]);
+    expect(await savedReports()).toEqual([FIRST]);
+  });
+
+  it('deletes the earlier report at the start of the next export, and keeps the new one', async () => {
+    await exportMemberReport(db, 'mother', now);
+    await exportMemberReport(db, 'father', now);
+
+    expect([...files]).toEqual([SECOND]);
+    expect(deleted).toEqual([FIRST]);
+    expect(await savedReports()).toEqual([SECOND]);
+  });
+
+  it('deletes the earlier report before making the new one, so the share is never raced', async () => {
+    await exportMemberReport(db, 'mother', now);
+    let deletedByThen: string[] = [];
+    printToFile.mockImplementationOnce(async () => {
+      deletedByThen = [...deleted];
+      return makeReportFile();
+    });
+
+    await exportMemberReport(db, 'mother', now);
+
+    expect(deletedByThen).toEqual([FIRST]);
+    expect(share).toHaveBeenLastCalledWith(SECOND, expect.anything());
+    expect(files.has(SECOND)).toBe(true);
+  });
+
+  it('keeps only the newest report however many are made', async () => {
+    for (let n = 0; n < 3; n++) await exportMemberReport(db, 'mother', now);
+
+    expect([...files]).toEqual([THIRD]);
+    expect(deleted).toEqual([FIRST, SECOND]);
+  });
+
+  it('still makes and shares the PDF when an earlier one cannot be deleted, and tries again next time', async () => {
+    await exportMemberReport(db, 'mother', now);
+    stuck.add(FIRST);
+
+    expect(await exportMemberReport(db, 'mother', now)).toBe(true);
+
+    expect(share).toHaveBeenCalledTimes(2);
+    expect(files.has(FIRST)).toBe(true);
+    expect(files.has(SECOND)).toBe(true);
+    // The one that would not go is still on the list, with the new one.
+    expect(await savedReports()).toEqual([FIRST, SECOND]);
+
+    stuck.delete(FIRST);
+    await exportMemberReport(db, 'mother', now);
+
+    expect([...files]).toEqual([THIRD]);
+    expect(await savedReports()).toEqual([THIRD]);
+  });
+
+  it('is not troubled by an earlier report that is already gone', async () => {
+    await exportMemberReport(db, 'mother', now);
+    files.clear(); // the phone cleared its cache
+
+    expect(await exportMemberReport(db, 'mother', now)).toBe(true);
+
+    expect(deleted).toEqual([]);
+    expect(await savedReports()).toEqual([SECOND]);
+  });
+
+  it('never deletes a file it did not make, even one beside its own', async () => {
+    const theirs = ['file:///cache/Print/someone-elses.pdf', 'file:///cache/Print/report-9.pdf', 'file:///cache/other.pdf'];
+    for (const uri of theirs) files.add(uri);
+
+    await exportMemberReport(db, 'mother', now);
+    await exportMemberReport(db, 'mother', now);
+    await exportMemberReport(db, 'mother', now);
+
+    for (const uri of theirs) expect(files.has(uri)).toBe(true);
+    expect(touched.every((uri) => /report-[123]\.pdf$/.test(uri) && !theirs.includes(uri))).toBe(true);
+  });
+
+  it('carries on past a saved list that has been damaged', async () => {
+    await setSetting(db, 'reportFiles', 'this is not json');
+
+    expect(await exportMemberReport(db, 'mother', now)).toBe(true);
+
+    expect(await savedReports()).toEqual([FIRST]);
+  });
+
+  it('deletes the new file, and says it failed, if it cannot remember where it put it', async () => {
+    const run = jest.spyOn(db, 'run').mockRejectedValue(new Error('disk full'));
+
+    expect(await exportMemberReport(db, 'mother', now)).toBe(false);
+
+    expect(run).toHaveBeenCalled();
+    expect(files.size).toBe(0);
+    expect(deleted).toEqual([FIRST]);
+    expect(share).not.toHaveBeenCalled();
+    jest.restoreAllMocks();
+  });
+});
+
