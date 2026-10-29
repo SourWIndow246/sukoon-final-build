@@ -28,9 +28,17 @@ const YES_WORDS = new Set(['yes', 'haan', 'han', 'ha', 'ji', 'हा\u0901', '�
 /** What ends a word: spaces and punctuation, including the Hindi full stop (danda). */
 const WORD_END = /[\s,.;:!?()"'\u2018\u2019\u201C\u201D\u2013\u2014\u2026\u00B7\u0964\u0965-]+/;
 
+/**
+ * "ji" / "जी" is a polite word that goes with either answer: "ji haan" is yes, but "ji nahi" and
+ * "जी नहीं" are the ordinary polite no. So it counts as yes unless the next word is a no word.
+ */
+const POLITE_WORDS = new Set(['ji', 'जी']);
+const NO_WORDS = new Set(['no', 'nahi', 'nahin', 'nai', 'not', 'never', 'नही', 'नही\u0901', 'नही\u0902']);
+
 function startsWithYes(reply: string): boolean {
-  const first = reply.normalize('NFC').toLowerCase().split(WORD_END).find((word) => word !== '');
-  return first !== undefined && YES_WORDS.has(first);
+  const [first, second] = reply.normalize('NFC').toLowerCase().split(WORD_END).filter((word) => word !== '');
+  if (first === undefined || !YES_WORDS.has(first)) return false;
+  return !(POLITE_WORDS.has(first) && second !== undefined && NO_WORDS.has(second));
 }
 
 /** Points for each option of the questions that score; every other question scores 0. */

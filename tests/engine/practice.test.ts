@@ -343,6 +343,10 @@ describe('PracticeEngine emergencies', () => {
     'ha',
     'han',
     'ji',
+    'ji haan',
+    'ji, saans phool rahi hai',
+    'जी हा\u0901',
+    'जी हा\u0902',
     'हा\u0901।',
     'हा\u0902।',
     'हा\u0901, दर्द है',
@@ -379,6 +383,14 @@ describe('PracticeEngine emergencies', () => {
     'hanging on',
     'hai nahi',
     'nahi ji',
+    'ji nahi',
+    'Ji nahin.',
+    'ji, nahi',
+    'ji nai',
+    'जी नही\u0902',
+    'जी नही\u0902।',
+    'जी नही\u0902 जी',
+    'जी नही',
     'no, ji',
     'नही\u0902 जी',
   ])('typing "%s" to question 1 is not yes: the interview carries on', async (answer) => {
@@ -390,8 +402,9 @@ describe('PracticeEngine emergencies', () => {
     expect(turn.answered).toBe(1);
   });
 
-  // Mixed or unclear: these start with a yes word, so they err towards red.
-  it.each(['haan nahi', 'ha ha no', 'yes? no', 'ji nahi'])(
+  // Mixed or unclear: these start with an unambiguous yes word, so they err towards red.
+  // (A leading "ji" is different: "ji nahi" is the ordinary polite no, see the lists above.)
+  it.each(['haan nahi', 'ha ha no', 'yes? no', 'haan ji nahi'])(
     'an unclear reply that starts with a yes word errs towards red: %s',
     async (answer) => {
       const engine = new PracticeEngine();
