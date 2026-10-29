@@ -10,10 +10,17 @@ assessment. This is a preview build, not a store build: it is signed with the de
 ### Prerequisites
 
 - Node.js and npm (developed on Node 26 and npm 11).
-- JDK 17 and the Android SDK with platform `android-37.0`, build-tools `37.0.0` and NDK
-  `27.1.12297006`. `scripts/build-apk.ps1` looks for them in a tools folder (`java\jdk-17*`,
+- JDK 17 and the Android SDK with platform `android-37.0`, build-tools `37.0.0`, NDK
+  `27.1.12297006` and CMake `3.31.6` (`sdkmanager "platforms;android-37.0" "build-tools;37.0.0"
+  "cmake;3.31.6"`). `scripts/build-apk.ps1` looks for them in a tools folder (`java\jdk-17*`,
   `android-sdk`, `gradle-cache`) given by `-Tools <folder>` or `$env:SUKOON_TOOLS`, and falls back to
   `C:\D\sukoon\.tools`.
+- Windows long paths turned on: `HKLM\SYSTEM\CurrentControlSet\Control\FileSystem\LongPathsEnabled`
+  must be `1`. The native build writes file paths over 260 characters, and the old ninja that comes
+  with CMake 3.22.1 cannot open them; CMake 3.31.6 carries ninja 1.12, which can, but only when
+  Windows allows it. The build script checks this and stops with instructions if it is off; it never
+  changes the setting. To turn it on once (Administrator PowerShell, then restart Windows):
+  `Set-ItemProperty -Path HKLM:\SYSTEM\CurrentControlSet\Control\FileSystem -Name LongPathsEnabled -Value 1`.
 - A `.env` file in the repo root (it is gitignored; see `.env.example`) with the two public
   Supabase client values. They are baked into the app when it is built:
 
@@ -85,4 +92,4 @@ maestro test .maestro/demo-path.yaml
 ```
 
 Do not clear the app's data between runs (that signs the account out). To run it again, remove Papa
-first (press and hold his face on the Family tab, then Remove).
+first: on the Family tab press and hold his face, tap "Remove", then tap "Yes, remove" to confirm.
