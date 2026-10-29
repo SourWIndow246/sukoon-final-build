@@ -371,6 +371,29 @@ describe('Chip', () => {
     expect(JSON.stringify(other.children)).not.toContain('RNSVGSvgView');
   });
 
+  it('is only a label, not a button a screen reader offers, when it has nothing to do', async () => {
+    await renderUi(<Chip label="Diabetes" />);
+
+    expect(screen.getByText('Diabetes')).toBeOnTheScreen();
+    expect(screen.queryByRole('button')).not.toBeOnTheScreen();
+  });
+
+  it('is a chip in size and selection when it is only a label, but filled so it does not look like a choice', async () => {
+    await renderUi(
+      <>
+        <Chip label="Plain" />
+        <Chip label="Picked" selected />
+      </>,
+    );
+    const plain = screen.getByText('Plain').parent!;
+    const picked = screen.getByText('Picked').parent!;
+
+    expect(plain).toHaveStyle({ minHeight: tokens.touch, backgroundColor: tokens.color.dark.raised });
+    expect(picked).toHaveStyle({ backgroundColor: tokens.color.dark.primary });
+    // The tick still marks a selected label, so selection is not colour alone.
+    expect(JSON.stringify(picked.children)).toContain('RNSVGSvgView');
+  });
+
   describe('press feedback', () => {
     beforeEach(() => jest.useFakeTimers());
     afterEach(() => jest.useRealTimers());
@@ -882,8 +905,13 @@ describe('design-system rules', () => {
   const memberFiles = readdirSync(memberDir)
     .filter((file) => /\.(ts|tsx)$/.test(file))
     .map((file) => ({ file: `src/member/${file}`, text: readFileSync(join(memberDir, file), 'utf8') }));
-  // The tab screens, the paywall and the member editor are built from the kit too, so the same
-  // rules apply to them.
+  // So are the sections of the member dashboard, in their own folder.
+  const dashboardDir = join(__dirname, '../../src/member/dashboard');
+  const dashboardFiles = readdirSync(dashboardDir)
+    .filter((file) => /\.(ts|tsx)$/.test(file))
+    .map((file) => ({ file: `src/member/dashboard/${file}`, text: readFileSync(join(dashboardDir, file), 'utf8') }));
+  // The tab screens, the paywall, the member editor and the member dashboard are built from the
+  // kit too, so the same rules apply to them.
   const screenFiles = [
     'app/(tabs)/_layout.tsx',
     'app/(tabs)/home.tsx',
@@ -893,9 +921,10 @@ describe('design-system rules', () => {
     'app/(tabs)/settings.tsx',
     'app/paywall.tsx',
     'app/member/edit.tsx',
+    'app/member/[id].tsx',
   ]
     .map((file) => ({ file, text: readFileSync(join(__dirname, '../..', file), 'utf8') }))
-    .concat(memberFiles);
+    .concat(memberFiles, dashboardFiles);
 
   it('checks every file of the member editor', () => {
     expect(memberFiles.map((f) => f.file)).toEqual(
@@ -910,6 +939,22 @@ describe('design-system rules', () => {
     );
   });
 
+  it('checks every file of the member dashboard', () => {
+    expect(dashboardFiles.map((f) => f.file)).toEqual(
+      expect.arrayContaining([
+        'src/member/dashboard/CareChatHero.tsx',
+        'src/member/dashboard/CheckinList.tsx',
+        'src/member/dashboard/DashboardHeader.tsx',
+        'src/member/dashboard/FamilyHistoryBanner.tsx',
+        'src/member/dashboard/HealthGlance.tsx',
+        'src/member/dashboard/MemberDashboard.tsx',
+        'src/member/dashboard/familyHistory.ts',
+        'src/member/dashboard/format.ts',
+        'src/member/dashboard/loadDashboard.ts',
+      ]),
+    );
+  });
+
   it('has the kit files', () => {
     expect(sources.map((s) => s.file).sort()).toEqual(
       expect.arrayContaining([
@@ -918,6 +963,7 @@ describe('design-system rules', () => {
         'Chip.tsx',
         'FaceAvatar.tsx',
         'FaceTile.tsx',
+        'Rise.tsx',
         'Screen.tsx',
         'Sheet.tsx',
         'TabBar.tsx',
@@ -925,6 +971,7 @@ describe('design-system rules', () => {
         'Text.tsx',
         'Toast.tsx',
         'faces.ts',
+        'useFocusLoad.ts',
       ]),
     );
   });

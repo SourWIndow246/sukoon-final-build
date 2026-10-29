@@ -75,8 +75,11 @@ export type Tokens = {
   touch: number;
   /** Border widths in dp. */
   border: { hair: number; strong: number };
-  /** Opacity steps. `hidden` is for an input kept in the layout but not drawn. */
-  opacity: { disabled: number; hidden: number; scrim: number };
+  /**
+   * Opacity steps. `hidden` is for an input kept in the layout but not drawn. `tint` is how much
+   * of a lamp colour is mixed into a surface for a soft wash behind readable text.
+   */
+  opacity: { disabled: number; hidden: number; scrim: number; tint: number };
 };
 
 const dark: Palette = {
@@ -152,5 +155,5 @@ export const tokens: Tokens = {
   },
   touch: 48,
   border: { hair: 1, strong: 2 },
-  opacity: { disabled: 0.45, hidden: 0, scrim: 0.6 },
+  opacity: { disabled: 0.45, hidden: 0, scrim: 0.6, tint: 0.2 },
 };

@@ -1,4 +1,4 @@
-import { Pressable, StyleSheet } from 'react-native';
+import { Pressable, StyleSheet, View } from 'react-native';
 import Animated from 'react-native-reanimated';
 import { Check } from 'lucide-react-native';
 
@@ -10,18 +10,39 @@ import { Text } from './Text';
 type ChipProps = {
   label: string;
   selected?: boolean;
-  onPress: () => void;
+  /** Leave off for a chip that only shows something: it is then a label, not a button. */
+  onPress?: () => void;
 };
 
 const AnimatedPressable = Animated.createAnimatedComponent(Pressable);
 
 const ICON_SIZE = tokens.space[3];
 
-/** A pill for choosing one thing. Selected chips fill and gain a tick, so colour is not the only cue. */
+/**
+ * A pill for choosing one thing, or, without `onPress`, for showing one. Selected chips fill and
+ * gain a tick, so colour is not the only cue.
+ */
 export function Chip({ label, selected = false, onPress }: ChipProps) {
   const { c } = useTheme();
   const press = usePressScale(false);
   const labelColor = selected ? c.onPrimary : c.text;
+  // A label that cannot be pressed is filled, not outlined, so it does not look like a choice.
+  const idle =
+    onPress === undefined
+      ? { backgroundColor: c.raised, borderColor: c.line }
+      : { backgroundColor: c.surface, borderColor: c.textMuted };
+  const look = selected ? { backgroundColor: c.primary, borderColor: c.primary } : idle;
+
+  const content = (
+    <>
+      {selected ? <Check color={labelColor} size={ICON_SIZE} /> : null}
+      <Text variant="label" style={{ color: labelColor }}>
+        {label}
+      </Text>
+    </>
+  );
+
+  if (onPress === undefined) return <View style={[styles.chip, look]}>{content}</View>;
 
   return (
     <AnimatedPressable
@@ -31,18 +52,9 @@ export function Chip({ label, selected = false, onPress }: ChipProps) {
       onPress={onPress}
       onPressIn={press.onPressIn}
       onPressOut={press.onPressOut}
-      style={[
-        styles.chip,
-        selected
-          ? { backgroundColor: c.primary, borderColor: c.primary }
-          : { backgroundColor: c.surface, borderColor: c.textMuted },
-        press.style,
-      ]}
+      style={[styles.chip, look, press.style]}
     >
-      {selected ? <Check color={labelColor} size={ICON_SIZE} /> : null}
-      <Text variant="label" style={{ color: labelColor }}>
-        {label}
-      </Text>
+      {content}
     </AnimatedPressable>
   );
 }
