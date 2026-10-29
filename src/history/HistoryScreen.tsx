@@ -20,9 +20,14 @@ import { loadHistory } from './loadHistory';
 import { MemberFilter } from './MemberFilter';
 import { UnlockRow } from './UnlockRow';
 
-type HistoryScreenProps = {
-  /** Whose check-ins to start on, from the link that opened this tab. Everyone when there is none. */
+/** A link to this tab. A new object means a new link, even one that names the same person as before. */
+export type HistoryLink = {
+  /** Whose check-ins the link is for. Everyone when it names no one. */
   memberId: string | undefined;
+};
+
+type HistoryScreenProps = {
+  link: HistoryLink;
 };
 
 /**
@@ -30,18 +35,20 @@ type HistoryScreenProps = {
  * plan sees the newest ten; with one person chosen, their PDF can be made for a doctor. The list is
  * read again each time the tab comes back into view.
  */
-export function HistoryScreen({ memberId: linkedMemberId }: HistoryScreenProps) {
+export function HistoryScreen({ link }: HistoryScreenProps) {
   const db = useDb();
   const toast = useToast();
 
-  const [memberId, setMemberId] = useState<string | undefined>(linkedMemberId);
+  const [memberId, setMemberId] = useState<string | undefined>(link.memberId);
   const [light, setLight] = useState<Light | undefined>(undefined);
   const [exporting, setExporting] = useState(false);
   const exportRunning = useRef(false);
 
-  // The tab stays open between visits, so a new link (the result screen's "Export for your
-  // doctor") has to move it to that person.
-  useEffect(() => setMemberId(linkedMemberId), [linkedMemberId]);
+  // The tab stays open between visits, so each new link (the result screen's "Export for your
+  // doctor") has to move it to that person. It goes by the link, not by the member id in it: a
+  // second link naming the same person must still bring the filter back to them after the person
+  // has changed it by hand.
+  useEffect(() => setMemberId(link.memberId), [link]);
 
   const { data, error, reload } = useFocusLoad(
     () => loadHistory(db, { memberId, light }),

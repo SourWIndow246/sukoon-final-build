@@ -17,6 +17,7 @@ import Layout from '../../app/_layout';
 import Index from '../../app/index';
 import SignIn from '../../app/sign-in';
 import { secureStorage } from '../../src/auth/secureStorage';
+import { deleted, files, resetFiles } from '../export/fakeFileSystem';
 
 const mockAuth = {
   signInWithOtp: jest.fn(),
@@ -38,12 +39,18 @@ jest.mock('../../src/auth/consent', () => ({
   ...jest.requireActual('../../src/auth/consent'),
   hasConsented: () => mockHasConsented(),
 }));
-// An empty database: Settings reads its choices from it and finds none saved yet.
+jest.mock('expo-file-system', () => jest.requireActual('../export/fakeFileSystem').fileSystemMock);
+// A nearly empty database: Settings reads its choices from it and finds none saved yet. The one
+// thing it can have saved is the list of report PDFs Sukoon made (`mockReports`).
+let mockReports: string[] = [];
+const mockRun = jest.fn();
 jest.mock('../../src/db/open', () => ({
   openDb: jest.fn(async () => ({
-    run: jest.fn(),
+    run: mockRun,
     all: jest.fn(async () => []),
-    first: jest.fn(async () => null),
+    first: jest.fn(async (_sql: string, args?: unknown[]) =>
+      args?.[0] === 'reportFiles' ? { value: JSON.stringify(mockReports) } : null,
+    ),
     tx: jest.fn(),
     close: jest.fn().mockResolvedValue(undefined),
   })),
@@ -66,6 +73,8 @@ let consoleError: jest.SpyInstance;
 
 beforeEach(() => {
   jest.clearAllMocks();
+  resetFiles();
+  mockReports = [];
   process.env.EXPO_PUBLIC_SUPABASE_URL = 'https://example.supabase.co';
   process.env.EXPO_PUBLIC_SUPABASE_ANON_KEY = 'anon-key';
   mockHasConsented.mockResolvedValue(true);
@@ -106,6 +115,23 @@ describe('Settings: Sign out, with the real route guard', () => {
     // The tabs, and the Settings screen with them, are gone, and nothing in them read a database that is closed.
     expect(screen.queryByRole('header', { name: 'Settings' })).not.toBeOnTheScreen();
     expect(screen.queryByRole('tab', { name: 'Settings' })).not.toBeOnTheScreen();
+    expect(consoleError).not.toHaveBeenCalled();
+  });
+
+  it('deletes the report PDF it made on the way out, so the next account never inherits it', async () => {
+    const report = 'file:///cache/Print/report-1.pdf';
+    files.add(report);
+    mockReports = [report];
+    await openSettings();
+
+    await fireEvent.press(screen.getByRole('button', { name: 'Sign out' }));
+    await fireEvent.press(await screen.findByRole('button', { name: 'Yes, sign out' }));
+
+    await waitFor(() => expect(screen).toHavePathname('/sign-in'));
+    expect(deleted).toEqual([report]);
+    expect(files.has(report)).toBe(false);
+    // The list was emptied too, in the database that was still open.
+    expect(mockRun).toHaveBeenCalledWith(expect.stringContaining('INSERT INTO settings'), ['reportFiles', '[]']);
     expect(consoleError).not.toHaveBeenCalled();
   });
 

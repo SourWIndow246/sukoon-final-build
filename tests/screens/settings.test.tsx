@@ -11,10 +11,12 @@ import { readStartLanguage } from '../../src/chat/careSession';
 import type { OpenDb } from '../../src/db/Db';
 import { getSetting, setSetting } from '../../src/db/settings';
 import { tokens } from '../../src/theme/tokens';
+import { deleted, files, resetFiles, stuck } from '../export/fakeFileSystem';
 import { closeDb, freshDb } from './currentDb';
 import { renderScreens, tabRoutes } from './harness';
 
 jest.mock('../../src/db/DbProvider', () => jest.requireActual('./currentDb').dbProviderMock);
+jest.mock('expo-file-system', () => jest.requireActual('../export/fakeFileSystem').fileSystemMock);
 
 const mockSignOut = jest.fn();
 jest.mock('../../src/auth/SessionProvider', () => ({
@@ -37,6 +39,7 @@ async function openSettings() {
 
 beforeEach(async () => {
   db = await freshDb();
+  resetFiles();
   mockSignOut.mockReset().mockResolvedValue(undefined);
 });
 
@@ -308,5 +311,74 @@ describe('Settings: Sign out', () => {
 
     expect(await screen.findByText("Couldn't sign out. Please try again.")).toBeOnTheScreen();
     expect(screen).toHavePathname('/settings');
+  });
+  describe('and the report PDF it made', () => {
+    const REPORT = 'file:///cache/Print/report-1.pdf';
+
+    /** The phone has a report Sukoon made earlier, and Sukoon has it on its list. */
+    async function haveMadeAReport() {
+      files.add(REPORT);
+      await setSetting(db, 'reportFiles', JSON.stringify([REPORT]));
+    }
+
+    async function confirmSignOut() {
+      await openSettings();
+      await fireEvent.press(screen.getByRole('button', { name: 'Sign out' }));
+      await fireEvent.press(await screen.findByRole('button', { name: 'Yes, sign out' }));
+    }
+
+    it('deletes it before the session ends, so the next account never inherits it', async () => {
+      await haveMadeAReport();
+      let deletedWhenSigningOut: string[] = [];
+      mockSignOut.mockImplementation(async () => {
+        deletedWhenSigningOut = [...deleted];
+      });
+
+      await confirmSignOut();
+
+      await waitFor(() => expect(mockSignOut).toHaveBeenCalledTimes(1));
+      expect(deletedWhenSigningOut).toEqual([REPORT]);
+      expect(files.has(REPORT)).toBe(false);
+      expect(await getSetting(db, 'reportFiles')).toBe('[]');
+    });
+
+    it('leaves a file that is not its own alone', async () => {
+      await haveMadeAReport();
+      files.add('file:///cache/Print/not-ours.pdf');
+
+      await confirmSignOut();
+
+      await waitFor(() => expect(mockSignOut).toHaveBeenCalledTimes(1));
+      expect([...files]).toEqual(['file:///cache/Print/not-ours.pdf']);
+    });
+
+    it('still signs out when the file cannot be deleted', async () => {
+      await haveMadeAReport();
+      stuck.add(REPORT);
+
+      await confirmSignOut();
+
+      await waitFor(() => expect(mockSignOut).toHaveBeenCalledTimes(1));
+      expect(files.has(REPORT)).toBe(true);
+    });
+
+    it('signs out as usual when no report was ever made', async () => {
+      await confirmSignOut();
+
+      await waitFor(() => expect(mockSignOut).toHaveBeenCalledTimes(1));
+      expect(deleted).toEqual([]);
+    });
+
+    it('does not delete anything when the person says no', async () => {
+      await haveMadeAReport();
+      await openSettings();
+      await fireEvent.press(screen.getByRole('button', { name: 'Sign out' }));
+
+      await fireEvent.press(await screen.findByRole('button', { name: 'No, stay signed in' }));
+
+      await waitFor(() => expect(screen.queryByRole('button', { name: 'Yes, sign out' })).not.toBeOnTheScreen());
+      expect(files.has(REPORT)).toBe(true);
+      expect(mockSignOut).not.toHaveBeenCalled();
+    });
   });
 });

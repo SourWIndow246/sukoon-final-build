@@ -9,6 +9,7 @@ import { listCheckins, messagesFor } from '../db/checkins';
 import type { Db } from '../db/Db';
 import { getMember } from '../db/members';
 import { memberReportHtml, type ReportCheckin } from './pdf';
+import { deleteReportFile, deleteSavedReports, rememberReport } from './reportFiles';
 
 /** What the share sheet is called, so the person knows who this is for. */
 export const SHARE_TITLE = 'Share with your doctor';
@@ -21,8 +22,13 @@ export const EXPORT_FAILED = "Couldn't make the PDF. Please try again.";
  * History shows does not apply here), and open the share sheet for it. Resolves true once the
  * sheet is open, and false if the person is not on this phone or anything went wrong, so the
  * screen can say so. It never throws.
+ *
+ * The PDF is plain text on a phone whose database is encrypted, so earlier reports are deleted
+ * first (see reportFiles.ts). The one made now stays, so the share sheet is never raced; it goes
+ * at the next export or at sign-out.
  */
 export async function exportMemberReport(db: Db, memberId: string, now: Date = new Date()): Promise<boolean> {
+  await deleteSavedReports(db);
   try {
     const member = await getMember(db, memberId);
     if (member === null) return false;
@@ -40,6 +46,13 @@ export async function exportMemberReport(db: Db, memberId: string, now: Date = n
     }
 
     const { uri } = await Print.printToFileAsync({ html: memberReportHtml(member, entries, now) });
+    try {
+      await rememberReport(db, uri);
+    } catch {
+      // Nothing would know to delete it later, so it must not be left behind.
+      deleteReportFile(uri);
+      return false;
+    }
     await Sharing.shareAsync(uri, { mimeType: 'application/pdf', dialogTitle: SHARE_TITLE });
     return true;
   } catch {
