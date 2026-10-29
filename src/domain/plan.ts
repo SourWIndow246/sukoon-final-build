@@ -1,0 +1,15 @@
+// Free-plan member limit. Plus is a local demo toggle and never charges.
+
+/** The free plan holds 5 members in total, in any mix of adults and children. */
+export const FREE_MEMBER_LIMIT = 5;
+
+/** Whether one more member may be added, given how many there are now. */
+export function canAddMember(count: number, plus: boolean): boolean {
+  return plus || count < FREE_MEMBER_LIMIT;
+}
+
+/** How many more members can be added, or null when there is no limit (Plus). */
+export function placesLeft(count: number, plus: boolean): number | null {
+  if (plus) return null;
+  return Math.max(0, FREE_MEMBER_LIMIT - count);
+}
