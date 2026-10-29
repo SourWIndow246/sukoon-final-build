@@ -1,11 +1,6 @@
-import { Screen } from '../../src/ui/Screen';
-import { Text } from '../../src/ui/Text';
+import { SettingsScreen } from '../../src/settings/SettingsScreen';
 
-// A placeholder until this tab is built.
-export default function Settings() {
-  return (
-    <Screen title="Settings" edges={['top', 'left', 'right']}>
-      <Text muted>Coming in the next step</Text>
-    </Screen>
-  );
+// The Settings tab. Everything it does lives in src/settings.
+export default function SettingsRoute() {
+  return <SettingsScreen />;
 }

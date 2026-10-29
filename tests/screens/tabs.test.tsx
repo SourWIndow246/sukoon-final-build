@@ -7,6 +7,10 @@ import { closeDb, freshDb } from './currentDb';
 import { renderScreens, tabRoutes } from './harness';
 
 jest.mock('../../src/db/DbProvider', () => jest.requireActual('./currentDb').dbProviderMock);
+// Settings asks the session to sign out; nobody signs out here, so a signed-in stand-in will do.
+jest.mock('../../src/auth/SessionProvider', () => ({
+  useSession: () => ({ userId: 'user-1', loading: false, signOut: jest.fn() }),
+}));
 
 beforeEach(async () => {
   await freshDb();

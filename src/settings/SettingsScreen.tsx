@@ -1,0 +1,65 @@
+import { StyleSheet, View } from 'react-native';
+
+import { readStartLanguage } from '../chat/careSession';
+import type { Db } from '../db/Db';
+import { useDb } from '../db/DbProvider';
+import { getSetting } from '../db/settings';
+import { isPlusSetting } from '../domain/plan';
+import type { Lang } from '../domain/types';
+import { tokens } from '../theme/tokens';
+import { Button } from '../ui/Button';
+import { Screen } from '../ui/Screen';
+import { Text } from '../ui/Text';
+import { useFocusLoad } from '../ui/useFocusLoad';
+import { AboutSection } from './AboutSection';
+import { AppearanceSection } from './AppearanceSection';
+import { LanguageSection } from './LanguageSection';
+import { PlanSection } from './PlanSection';
+import { LOAD_FAILED, SETTINGS_TITLE } from './settingsCopy';
+import { SignOutSection } from './SignOutSection';
+
+type SavedSettings = { language: Lang; plus: boolean };
+
+async function loadSettings(db: Db): Promise<SavedSettings> {
+  const language = await readStartLanguage(db);
+  const plus = isPlusSetting(await getSetting(db, 'plus'));
+  return { language, plus };
+}
+
+/**
+ * Settings: how the app looks, which language new chats start in, the demo plan, what Sukoon is, and
+ * sign out. The language and plan are read again each time the tab comes back into view, so Plus
+ * switched on in the paywall shows on return. The look is the theme's own, so it needs no reading.
+ */
+export function SettingsScreen() {
+  const db = useDb();
+  const { data, error, reload } = useFocusLoad(() => loadSettings(db), [db]);
+
+  return (
+    <Screen scroll title={SETTINGS_TITLE} edges={['top', 'left', 'right']}>
+      <View style={styles.page}>
+        <AppearanceSection />
+        {data === null ? (
+          error ? (
+            <View style={styles.problem}>
+              <Text>{LOAD_FAILED}</Text>
+              <Button label="Try again" variant="secondary" onPress={reload} />
+            </View>
+          ) : null
+        ) : (
+          <>
+            <LanguageSection language={data.language} onSaved={reload} />
+            <PlanSection plus={data.plus} onChanged={reload} />
+          </>
+        )}
+        <AboutSection />
+        <SignOutSection />
+      </View>
+    </Screen>
+  );
+}
+
+const styles = StyleSheet.create({
+  page: { gap: tokens.space[4] },
+  problem: { gap: tokens.space[3] },
+});
