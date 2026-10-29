@@ -953,6 +953,8 @@ describe('design-system rules', () => {
     'app/chat/[memberId].tsx',
     'app/result/[checkinId].tsx',
     'src/actions/emergency.ts',
+    'src/theme/ThemeProvider.tsx',
+    'src/theme/ThemeSync.tsx',
   ]
     .map((file) => ({ file, text: readFileSync(join(__dirname, '../..', file), 'utf8') }))
     .concat(memberFiles, dashboardFiles, chatFiles, resultFiles, historyFiles, settingsFiles, exportFiles);

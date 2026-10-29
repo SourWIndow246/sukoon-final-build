@@ -2,7 +2,13 @@ import type { ReactNode } from 'react';
 import { act, renderHook } from '@testing-library/react-native';
 
 import { tokens } from '../../src/theme/tokens';
-import { ThemeProvider, useTheme, type ThemeMode } from '../../src/theme/ThemeProvider';
+import {
+  DEFAULT_THEME_MODE,
+  ThemeProvider,
+  isThemeMode,
+  useTheme,
+  type ThemeMode,
+} from '../../src/theme/ThemeProvider';
 
 // react-native's useColorScheme only re-renders on native appearance events, which never
 // fire under Jest, so the phone's setting is driven through a mock instead.
@@ -95,3 +101,92 @@ describe('ThemeProvider', () => {
     spy.mockRestore();
   });
 });
+
+describe('ThemeProvider: setMode and restoreMode', () => {
+  it('keeps the same setMode and restoreMode across renders, whatever happens to the callback prop', async () => {
+    // A new arrow function on every render, as a screen would pass it.
+    function Wrapper({ children }: { children: ReactNode }) {
+      return <ThemeProvider onModeChange={() => {}}>{children}</ThemeProvider>;
+    }
+    const { result, rerender } = await renderHook(() => useTheme(), { wrapper: Wrapper });
+    const { setMode, restoreMode } = result.current;
+
+    await rerender({});
+    expect(result.current.setMode).toBe(setMode);
+    expect(result.current.restoreMode).toBe(restoreMode);
+
+    await act(async () => {
+      result.current.setMode('light');
+    });
+    expect(result.current.mode).toBe('light');
+    expect(result.current.setMode).toBe(setMode);
+    expect(result.current.restoreMode).toBe(restoreMode);
+  });
+
+  it('reports a change to the newest onModeChange, even through a setMode taken before it changed', async () => {
+    const first = jest.fn();
+    const second = jest.fn();
+    let handler = first;
+    function Wrapper({ children }: { children: ReactNode }) {
+      const forThisRender = handler; // read while rendering, so each render holds its own function
+      return <ThemeProvider onModeChange={(m) => forThisRender(m)}>{children}</ThemeProvider>;
+    }
+    const { result, rerender } = await renderHook(() => useTheme(), { wrapper: Wrapper });
+    const oldSetMode = result.current.setMode;
+
+    handler = second;
+    await rerender({});
+    await act(async () => {
+      oldSetMode('light');
+    });
+
+    expect(first).not.toHaveBeenCalled();
+    expect(second).toHaveBeenCalledTimes(1);
+    expect(second).toHaveBeenCalledWith('light');
+  });
+
+  it('restoreMode puts a saved choice in place without reporting it as a change', async () => {
+    const onModeChange = jest.fn();
+    const { result } = await renderHook(() => useTheme(), { wrapper: wrapperWith({ onModeChange }) });
+
+    await act(async () => {
+      result.current.restoreMode('light');
+    });
+
+    expect(result.current.mode).toBe('light');
+    expect(result.current.preference).toBe('light');
+    expect(result.current.c).toEqual(tokens.color.light);
+    expect(onModeChange).not.toHaveBeenCalled();
+  });
+
+  it('restoreMode can bring back "system" too, and follows the phone', async () => {
+    mockUseColorScheme.mockReturnValue('light');
+    const onModeChange = jest.fn();
+    const { result } = await renderHook(() => useTheme(), { wrapper: wrapperWith({ onModeChange }) });
+
+    await act(async () => {
+      result.current.restoreMode('system');
+    });
+
+    expect(result.current.preference).toBe('system');
+    expect(result.current.mode).toBe('light');
+    expect(onModeChange).not.toHaveBeenCalled();
+  });
+});
+
+describe('reading a saved choice', () => {
+  it('knows the three modes and nothing else', () => {
+    expect(isThemeMode('dark')).toBe(true);
+    expect(isThemeMode('light')).toBe(true);
+    expect(isThemeMode('system')).toBe(true);
+    expect(isThemeMode('Dark')).toBe(false);
+    expect(isThemeMode('')).toBe(false);
+    expect(isThemeMode(null)).toBe(false);
+    expect(isThemeMode(undefined)).toBe(false);
+  });
+
+  it('starts on dark', () => {
+    expect(DEFAULT_THEME_MODE).toBe('dark');
+  });
+});
+
