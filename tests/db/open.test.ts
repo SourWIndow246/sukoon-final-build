@@ -4,7 +4,7 @@
 // keying the connection before anything else, migrating, and the Db adapter. expo-sqlite
 // is replaced by a stand-in over Node's SQLite that records every statement it is given.
 
-import { getMember, saveMember } from '../../src/db/members';
+import { getMember, removeMember, saveMember } from '../../src/db/members';
 import { openDb } from '../../src/db/open';
 import { member } from './fixtures';
 
@@ -53,13 +53,19 @@ jest.mock('expo-sqlite', () => ({
       },
       getAllAsync: async (sql: string, params: unknown[]) => rows(sql, params),
       getFirstAsync: async (sql: string, params: unknown[]) => rows(sql, params)[0] ?? null,
+      // Same shape as expo-sqlite's: BEGIN is inside the try, so a BEGIN that fails because
+      // another transaction is open rolls that transaction back.
       withTransactionAsync: async (task: () => Promise<void>) => {
-        sqlite.exec('BEGIN');
         try {
+          sqlite.exec('BEGIN');
           await task();
           sqlite.exec('COMMIT');
         } catch (error) {
-          sqlite.exec('ROLLBACK');
+          try {
+            sqlite.exec('ROLLBACK');
+          } catch {
+            // already rolled back
+          }
           throw error;
         }
       },
@@ -178,6 +184,43 @@ describe('the Db it returns', () => {
       }),
     ).rejects.toThrow('stop');
     expect(await db.all('SELECT id FROM members')).toHaveLength(1);
+    await db.close();
+  });
+
+  it('queues transactions started together instead of letting them undo each other', async () => {
+    const db = await openDb(USER);
+    await saveMember(db, member({ id: 'dad' }));
+    await saveMember(db, member({ id: 'kid', parentIds: ['dad'] }));
+
+    await Promise.all([
+      removeMember(db, 'dad'),
+      saveMember(db, member({ id: 'cousin', parentIds: ['aunt'] })),
+      saveMember(db, member({ id: 'niece', parentIds: ['aunt', 'cousin'] })),
+    ]);
+
+    expect(await getMember(db, 'dad')).toBeNull();
+    expect((await getMember(db, 'kid'))?.parentIds).toEqual([]);
+    expect((await getMember(db, 'cousin'))?.parentIds).toEqual(['aunt']);
+    expect((await getMember(db, 'niece'))?.parentIds).toEqual(['aunt', 'cousin']);
+    await db.close();
+  });
+
+  it('a failed transaction only undoes itself and does not block the next one', async () => {
+    const db = await openDb(USER);
+
+    const failing = db.tx(async () => {
+      await db.run("INSERT INTO settings (key, value) VALUES ('plus', 'true')");
+      await Promise.resolve();
+      throw new Error('boom');
+    });
+    const saving = saveMember(db, member({ id: 'kid', parentIds: ['mum'] }));
+    await expect(failing).rejects.toThrow('boom');
+    await saving;
+    await saveMember(db, member({ id: 'later' })); // the queue still runs after the failure
+
+    expect((await getMember(db, 'kid'))?.parentIds).toEqual(['mum']);
+    expect(await getMember(db, 'later')).not.toBeNull();
+    expect(await db.all('SELECT key FROM settings')).toEqual([]);
     await db.close();
   });
 

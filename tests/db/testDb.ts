@@ -9,6 +9,8 @@ import type { OpenDb } from '../../src/db/Db';
 export function createTestDb(): OpenDb {
   const sqlite = new DatabaseSync(':memory:');
   const bind = (args: unknown[]) => args as SQLInputValue[];
+  // Transactions take turns, as in src/db/open.ts.
+  let lastTx: Promise<unknown> = Promise.resolve();
 
   return {
     async run(sql, args = []) {
@@ -25,15 +27,25 @@ export function createTestDb(): OpenDb {
       const row = sqlite.prepare(sql).get(...bind(args));
       return row === undefined ? null : ({ ...row } as T);
     },
-    async tx(fn) {
-      sqlite.exec('BEGIN');
-      try {
-        await fn();
-        sqlite.exec('COMMIT');
-      } catch (error) {
-        sqlite.exec('ROLLBACK');
-        throw error;
-      }
+    tx(fn) {
+      // Same shape as expo-sqlite's withTransactionAsync: BEGIN is inside the try.
+      const run = async () => {
+        try {
+          sqlite.exec('BEGIN');
+          await fn();
+          sqlite.exec('COMMIT');
+        } catch (error) {
+          try {
+            sqlite.exec('ROLLBACK');
+          } catch {
+            // already rolled back
+          }
+          throw error;
+        }
+      };
+      const result = lastTx.then(run);
+      lastTx = result.catch(() => undefined); // a failed transaction must not block the next
+      return result;
     },
     async close() {
       sqlite.close();
