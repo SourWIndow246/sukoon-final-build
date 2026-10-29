@@ -1,4 +1,4 @@
-import { useEffect, type ReactNode } from 'react';
+import { useEffect, type ReactElement, type ReactNode } from 'react';
 import { StyleSheet } from 'react-native';
 import { NotoSansDevanagari_400Regular } from '@expo-google-fonts/noto-sans-devanagari/400Regular';
 import { NotoSansDevanagari_700Bold } from '@expo-google-fonts/noto-sans-devanagari/700Bold';
@@ -12,6 +12,7 @@ import * as SplashScreen from 'expo-splash-screen';
 import { StatusBar } from 'expo-status-bar';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 
+import { RouteGuard } from '../src/auth/RouteGuard';
 import { SessionProvider, useSession } from '../src/auth/SessionProvider';
 import { DbProvider } from '../src/db/DbProvider';
 import { ThemeProvider, useTheme } from '../src/theme/ThemeProvider';
@@ -37,13 +38,21 @@ function AccountDb({ children }: { children: ReactNode }) {
   return <DbProvider userId={userId}>{children}</DbProvider>;
 }
 
+/** Wraps every screen of the root navigator so none that needs an account shows without one. */
+function guardScreen({ route, children }: { route: { name: string }; children: ReactElement }) {
+  return <RouteGuard routeName={route.name}>{children}</RouteGuard>;
+}
+
 function ThemedRoot() {
   const { c, mode } = useTheme();
   return (
     <GestureHandlerRootView style={[styles.root, { backgroundColor: c.bg }]}>
       <StatusBar style={mode === 'dark' ? 'light' : 'dark'} />
       <AccountDb>
-        <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: c.bg } }} />
+        <Stack
+          screenOptions={{ headerShown: false, contentStyle: { backgroundColor: c.bg } }}
+          screenLayout={guardScreen}
+        />
       </AccountDb>
     </GestureHandlerRootView>
   );
