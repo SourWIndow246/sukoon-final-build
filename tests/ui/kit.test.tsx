@@ -925,6 +925,11 @@ describe('design-system rules', () => {
   const historyFiles = readdirSync(historyDir)
     .filter((file) => /\.(ts|tsx)$/.test(file))
     .map((file) => ({ file: `src/history/${file}`, text: readFileSync(join(historyDir, file), 'utf8') }));
+  // And Settings' sections.
+  const settingsDir = join(__dirname, '../../src/settings');
+  const settingsFiles = readdirSync(settingsDir)
+    .filter((file) => /\.(ts|tsx)$/.test(file))
+    .map((file) => ({ file: `src/settings/${file}`, text: readFileSync(join(settingsDir, file), 'utf8') }));
   const exportDir = join(__dirname, '../../src/export');
   const exportFiles = readdirSync(exportDir)
     .filter((file) => /\.(ts|tsx)$/.test(file))
@@ -934,7 +939,7 @@ describe('design-system rules', () => {
   // (and only that rule), and the test after that one holds it to print neutrals.
   const PRINTED_PAGE = 'src/export/pdf.ts';
   // The tab screens, the paywall, the member editor, the member dashboard, the care chat, the
-  // result and History are built from the kit too, so the same rules apply to them.
+  // result, History and Settings are built from the kit too, so the same rules apply to them.
   const screenFiles = [
     'app/(tabs)/_layout.tsx',
     'app/(tabs)/home.tsx',
@@ -950,7 +955,7 @@ describe('design-system rules', () => {
     'src/actions/emergency.ts',
   ]
     .map((file) => ({ file, text: readFileSync(join(__dirname, '../..', file), 'utf8') }))
-    .concat(memberFiles, dashboardFiles, chatFiles, resultFiles, historyFiles, exportFiles);
+    .concat(memberFiles, dashboardFiles, chatFiles, resultFiles, historyFiles, settingsFiles, exportFiles);
 
   it('checks every file of the member editor', () => {
     expect(memberFiles.map((f) => f.file)).toEqual(
@@ -1032,6 +1037,23 @@ describe('design-system rules', () => {
     );
     expect(exportFiles.map((f) => f.file)).toEqual(
       expect.arrayContaining(['src/export/exportMemberReport.ts', PRINTED_PAGE]),
+    );
+  });
+
+  it('checks every file of Settings', () => {
+    expect(settingsFiles.map((f) => f.file)).toEqual(
+      expect.arrayContaining([
+        'src/settings/AboutSection.tsx',
+        'src/settings/AppearanceSection.tsx',
+        'src/settings/ChoiceRow.tsx',
+        'src/settings/ConfirmSheet.tsx',
+        'src/settings/LanguageSection.tsx',
+        'src/settings/PlanSection.tsx',
+        'src/settings/Section.tsx',
+        'src/settings/SettingsScreen.tsx',
+        'src/settings/SignOutSection.tsx',
+        'src/settings/settingsCopy.ts',
+      ]),
     );
   });
 
