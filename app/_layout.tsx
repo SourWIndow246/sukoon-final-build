@@ -1,4 +1,4 @@
-import { useEffect } from 'react';
+import { useEffect, type ReactNode } from 'react';
 import { StyleSheet } from 'react-native';
 import { NotoSansDevanagari_400Regular } from '@expo-google-fonts/noto-sans-devanagari/400Regular';
 import { NotoSansDevanagari_700Bold } from '@expo-google-fonts/noto-sans-devanagari/700Bold';
@@ -12,6 +12,8 @@ import * as SplashScreen from 'expo-splash-screen';
 import { StatusBar } from 'expo-status-bar';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 
+import { SessionProvider, useSession } from '../src/auth/SessionProvider';
+import { DbProvider } from '../src/db/DbProvider';
 import { ThemeProvider, useTheme } from '../src/theme/ThemeProvider';
 import { tokens } from '../src/theme/tokens';
 
@@ -29,12 +31,20 @@ const fonts = {
   [family.devanagariBold]: NotoSansDevanagari_700Bold,
 };
 
+/** Opens the database of whoever is signed in; every screen below can then call useDb(). */
+function AccountDb({ children }: { children: ReactNode }) {
+  const { userId } = useSession();
+  return <DbProvider userId={userId}>{children}</DbProvider>;
+}
+
 function ThemedRoot() {
   const { c, mode } = useTheme();
   return (
     <GestureHandlerRootView style={[styles.root, { backgroundColor: c.bg }]}>
       <StatusBar style={mode === 'dark' ? 'light' : 'dark'} />
-      <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: c.bg } }} />
+      <AccountDb>
+        <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: c.bg } }} />
+      </AccountDb>
     </GestureHandlerRootView>
   );
 }
@@ -52,7 +62,9 @@ export default function RootLayout() {
 
   return (
     <ThemeProvider>
-      <ThemedRoot />
+      <SessionProvider>
+        <ThemedRoot />
+      </SessionProvider>
     </ThemeProvider>
   );
 }
