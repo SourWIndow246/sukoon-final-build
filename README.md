@@ -1,2 +1,88 @@
 # sukoon-final-build
 Sukoon production app
+
+## Run / build / demo
+
+Stage 1 is an Android-only Expo (SDK 58) app. Health data stays on the phone; only the email
+sign-in talks to the network (Supabase). The care chat is a practice conversation, not a medical
+assessment. This is a preview build, not a store build: it is signed with the debug key.
+
+### Prerequisites
+
+- Node.js and npm (developed on Node 26 and npm 11).
+- JDK 17 and the Android SDK with platform `android-37.0`, build-tools `37.0.0` and NDK
+  `27.1.12297006`. `scripts/build-apk.ps1` looks for them in a tools folder (`java\jdk-17*`,
+  `android-sdk`, `gradle-cache`) given by `-Tools <folder>` or `$env:SUKOON_TOOLS`, and falls back to
+  `C:\D\sukoon\.tools`.
+- A `.env` file in the repo root (it is gitignored; see `.env.example`) with the two public
+  Supabase client values. They are baked into the app when it is built:
+
+  ```
+  EXPO_PUBLIC_SUPABASE_URL=...
+  EXPO_PUBLIC_SUPABASE_ANON_KEY=...
+  ```
+
+  Never put a server key in this file.
+- To run the end-to-end flow: the [Maestro](https://maestro.mobile.dev) CLI and an Android emulator
+  or phone (see "Demo path" below). Maestro is not installed by this repo.
+
+### Install and test
+
+```
+npm install
+npm test            # Jest unit tests
+npm run typecheck   # tsc --noEmit
+```
+
+### Build the APK
+
+```
+powershell -ExecutionPolicy Bypass -File scripts\build-apk.ps1
+```
+
+The script generates the native project when `android\` is missing (`-Prebuild` regenerates it),
+runs a release Gradle build for `arm64-v8a` (phones) and `x86_64` (emulator), checks that the
+Supabase address ended up inside the JS bundle, and writes:
+
+- `releases\Sukoon-stage1-preview.apk`
+- `releases\Sukoon-stage1-preview.apk.sha256` (`<hash>  <filename>`, checkable with `sha256sum -c`)
+
+The first build downloads Gradle and the Android dependencies and takes a while. The APK is not
+committed (`releases/*.apk` is gitignored); the `.sha256` file is.
+
+### Install on a phone or emulator
+
+With the phone connected and USB debugging on (or an emulator running):
+
+```
+adb install -r releases\Sukoon-stage1-preview.apk
+```
+
+Or copy the APK to the phone, open it, and allow "Install unknown apps" for your file manager when
+Android asks. Check the file first: in the `releases` folder, `sha256sum -c Sukoon-stage1-preview.apk.sha256`
+(or `Get-FileHash` on Windows, compared with the hash in the `.sha256` file).
+
+### First launch and the one-time sign-in
+
+1. Read the disclaimer and tap "I understand".
+2. Enter your email and tap "Send code". Sukoon emails you a 6-digit code (no password).
+3. Enter the code and tap "Sign in".
+
+The session is saved securely on the phone, so this is needed once. Your family's records live in
+a database on the phone that belongs to that account (`sukoon-<userId>.db`).
+
+### Demo path
+
+`.maestro/demo-path.yaml` runs the whole demo: add Papa (54), open his page, start a care chat,
+answer the eight questions with "Severe" and "Getting worse", see the red result ("Go to hospital
+now"), open the full result ("Call 112"), and check that History shows one urgent (red) check-in.
+
+The app has no sign-in bypass, so the flow starts from a signed-in app whose family is empty:
+install the APK, sign in once by hand as above, then run:
+
+```
+maestro test .maestro/demo-path.yaml
+```
+
+Do not clear the app's data between runs (that signs the account out). To run it again, remove Papa
+first (press and hold his face on the Family tab, then Remove).

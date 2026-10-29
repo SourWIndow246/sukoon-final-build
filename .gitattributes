@@ -1,0 +1,2 @@
+# The checksum file is read by sha256sum, so keep LF line endings on every platform.
+*.sha256 text eol=lf
