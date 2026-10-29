@@ -43,17 +43,16 @@ describe('tab shell', () => {
   });
 
   it.each([
-    ['History', '/history'],
-    ['Settings', '/settings'],
-  ])('opens the %s tab with its heading and a calm placeholder line', async (tab, pathname) => {
+    ['History', '/history', 'Your health story.'],
+    ['Settings', '/settings', 'Settings'],
+  ])('opens the %s tab with its heading', async (tab, pathname, heading) => {
     await renderScreens(tabRoutes, '/family');
     await screen.findByRole('header', { name: 'Who is not feeling well today?' });
 
     await fireEvent.press(screen.getByRole('tab', { name: tab }));
 
     await waitFor(() => expect(screen).toHavePathname(pathname));
-    expect(screen.getByRole('header', { name: tab })).toBeOnTheScreen();
-    expect(screen.getByText('Coming in the next step')).toBeOnTheScreen();
+    expect(await screen.findByRole('header', { name: heading })).toBeOnTheScreen();
     expect(screen.getByRole('tab', { name: tab })).toBeSelected();
   });
 
