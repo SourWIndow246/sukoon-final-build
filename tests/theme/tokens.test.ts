@@ -86,6 +86,11 @@ describe.each([
     ['onPrimary', 'primary'],
     ['textMuted', 'bg'],
     ['textMuted', 'surface'],
+    // Chips and cards sit on `raised`, and secondary buttons and links use `accent` as text.
+    ['textMuted', 'raised'],
+    ['accent', 'bg'],
+    ['accent', 'surface'],
+    ['accent', 'raised'],
   ] as const)('%s on %s is at least 4.5:1', (fg, bg) => {
     expect(contrastRatio(palette[fg], palette[bg])).toBeGreaterThanOrEqual(MIN_CONTRAST);
   });
@@ -109,6 +114,18 @@ describe('non-colour tokens', () => {
     expect(tokens.space).toEqual([4, 8, 12, 16, 24, 32]);
     expect(tokens.touch).toBe(48);
     expect(tokens.motion).toMatchObject({ fast: 150, base: 250, slow: 450, meter: 1200 });
+  });
+
+  it('has border widths, a disabled opacity and the other shared motion values', () => {
+    expect(tokens.border).toEqual({ hair: 1, strong: 2 });
+    expect(tokens.opacity).toEqual({ disabled: 0.45, hidden: 0, scrim: 0.6 });
+    expect(tokens.motion.pressScale).toBe(0.97);
+    expect(tokens.motion.toast).toBe(5000);
+  });
+
+  it('keeps the disabled look visible enough to read', () => {
+    expect(tokens.opacity.disabled).toBeGreaterThan(0.3);
+    expect(tokens.opacity.disabled).toBeLessThan(1);
   });
 
   it('has a gentler arrive spring than press spring', () => {

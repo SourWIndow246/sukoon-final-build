@@ -17,6 +17,7 @@ import { SessionProvider, useSession } from '../src/auth/SessionProvider';
 import { DbProvider } from '../src/db/DbProvider';
 import { ThemeProvider, useTheme } from '../src/theme/ThemeProvider';
 import { tokens } from '../src/theme/tokens';
+import { ToastProvider } from '../src/ui/Toast';
 
 // Keep the splash screen up until the fonts are ready so text never flashes in a fallback face.
 SplashScreen.preventAutoHideAsync();
@@ -71,9 +72,11 @@ export default function RootLayout() {
 
   return (
     <ThemeProvider>
-      <SessionProvider>
-        <ThemedRoot />
-      </SessionProvider>
+      <ToastProvider>
+        <SessionProvider>
+          <ThemedRoot />
+        </SessionProvider>
+      </ToastProvider>
     </ThemeProvider>
   );
 }

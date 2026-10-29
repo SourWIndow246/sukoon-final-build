@@ -64,9 +64,17 @@ export type Tokens = {
     meter: number;
     arrive: SpringConfig;
     press: SpringConfig;
+    /** Scale a pressed button or chip springs down to. */
+    pressScale: number;
+    /** How long a toast stays up, in ms; long enough to read slowly. */
+    toast: number;
   };
   /** Minimum touch target in dp. */
   touch: number;
+  /** Border widths in dp. */
+  border: { hair: number; strong: number };
+  /** Opacity steps. `hidden` is for an input kept in the layout but not drawn. */
+  opacity: { disabled: number; hidden: number; scrim: number };
 };
 
 const dark: Palette = {
@@ -136,6 +144,10 @@ export const tokens: Tokens = {
     arrive: { damping: 20, stiffness: 120, mass: 1 },
     // Quicker spring for press feedback.
     press: { damping: 26, stiffness: 420, mass: 1 },
+    pressScale: 0.97,
+    toast: 5000,
   },
   touch: 48,
+  border: { hair: 1, strong: 2 },
+  opacity: { disabled: 0.45, hidden: 0, scrim: 0.6 },
 };
