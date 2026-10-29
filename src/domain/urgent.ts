@@ -2,7 +2,8 @@
 // not a clinical decision engine and not the complete safety screen. It deliberately
 // catches only clear danger; generic chest pain or a named disease needs a person
 // (or a model) to judge the context.
-// Ported from sukoon-android (src/policy.mjs); behaviour and regexes are unchanged.
+// Ported from sukoon-android (src/policy.mjs); the regexes are unchanged. The one addition:
+// curly apostrophes are read as plain ones before matching.
 
 /**
  * Remove explicit, local denials ("no chest pain", "chest pain nahi hai") so they
@@ -80,7 +81,10 @@ const URGENT = new RegExp(URGENT_FRAGMENTS.map((fragment) => fragment.source).jo
  * but a denial next to a real danger does ("no fever but I cannot breathe").
  */
 export function hasUrgentWords(text: string): boolean {
-  const symptoms = positiveSymptomText(text)
+  // Phone keyboards type curly apostrophes (U+2019, sometimes U+2018). The patterns use a
+  // plain one, so "can’t breathe" would slip through without this.
+  const plain = text.replace(/[‘’]/g, "'");
+  const symptoms = positiveSymptomText(plain)
     // "not unconscious", "never having a seizure", "not struggling to breathe"
     .replace(/\b(?:not|never)\s+(?:unconscious|having a seizure|struggling to breathe)\b/gi, ' ')
     // "behosh nahi hai" (Hinglish): not unconscious
