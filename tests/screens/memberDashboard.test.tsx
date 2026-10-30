@@ -572,3 +572,51 @@ describe('When the page cannot be read', () => {
     expect(screen.queryByText("We couldn't refresh this page.")).not.toBeOnTheScreen();
   });
 });
+
+describe('Health at a glance: gender', () => {
+  it('shows the chosen gender', async () => {
+    await openDashboard();
+    expect(screen.getByLabelText('Gender: Male')).toBeOnTheScreen();
+  });
+
+  it('shows a dash when no gender was chosen, heard as "not recorded"', async () => {
+    await saveMember(db, member({ id: 'nogender', name: 'Papa', age: 54, gender: 'Unspecified' }));
+    await openDashboard('nogender');
+
+    expect(screen.getByLabelText('Gender: not recorded')).toBeOnTheScreen();
+    expect(screen.queryByText('Unspecified')).not.toBeOnTheScreen();
+  });
+});
+
+// Final review M4: this pushed page has no tab bar, and older people on gesture navigation could not
+// find the way out. A plain "Back" now sits at the very top.
+describe('Back', () => {
+  it('is a visible "Back" button at the top of the page, at least 48 dp tall', async () => {
+    await openDashboard();
+
+    const back = screen.getByRole('button', { name: 'Back' });
+    expect(within(back).getByText('Back')).toBeOnTheScreen();
+    expect(StyleSheet.flatten(back.props.style).minHeight).toBeGreaterThanOrEqual(tokens.touch);
+    const tree = JSON.stringify(screen.toJSON());
+    expect(tree.indexOf('"testID":"dashboard-back"')).toBeGreaterThan(-1);
+    expect(tree.indexOf('"testID":"dashboard-back"')).toBeLessThan(tree.indexOf('"testID":"section-header"'));
+  });
+
+  it('goes back to the Family screen', async () => {
+    await renderScreens(routes, '/family');
+    await fireEvent.press(await screen.findByRole('button', { name: /^Papa/ }));
+    await screen.findByRole('header', { name: 'Health at a glance' });
+
+    await fireEvent.press(screen.getByRole('button', { name: 'Back' }));
+
+    await waitFor(() => expect(screen).toHavePathname('/family'));
+  });
+
+  it('goes to the Family screen when the page was opened with nothing underneath', async () => {
+    await openDashboard();
+
+    await fireEvent.press(screen.getByRole('button', { name: 'Back' }));
+
+    await waitFor(() => expect(screen).toHavePathname('/family'));
+  });
+});

@@ -154,7 +154,7 @@ export function toMember(
     id: existing?.id ?? f.id ?? deps.newId(),
     name: (f.name ?? '').trim(),
     age,
-    gender: f.gender ?? 'Other',
+    gender: f.gender ?? 'Unspecified',
     kind,
     face: f.face ?? 0,
     relation: (f.relation ?? '').trim(),

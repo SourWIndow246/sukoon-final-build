@@ -52,7 +52,9 @@ export default function MemberPage() {
     );
   }
 
-  return <MemberDashboard data={data} refreshFailed={error} refreshing={loading} onRetry={reload} />;
+  return (
+    <MemberDashboard data={data} refreshFailed={error} refreshing={loading} onRetry={reload} onBack={close} />
+  );
 }
 
 const styles = StyleSheet.create({

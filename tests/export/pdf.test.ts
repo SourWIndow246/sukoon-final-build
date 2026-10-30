@@ -262,3 +262,16 @@ describe('memberReportHtml: everything a person typed is escaped', () => {
     expect(scripts.length).toBeGreaterThanOrEqual(8);
   });
 });
+
+describe('gender in the profile', () => {
+  it('prints the chosen gender', () => {
+    expect(memberReportHtml(mother, [], generatedAt)).toMatch(/<th>Gender<\/th><td>Female<\/td>/);
+  });
+
+  it('prints a dash when no gender was chosen, never a guess', () => {
+    const page = memberReportHtml(member({ id: 'papa', name: 'Papa', age: 54, gender: 'Unspecified' }), [], generatedAt);
+    expect(page).toMatch(/<th>Gender<\/th><td>—<\/td>/);
+    expect(page).not.toContain('Unspecified');
+    expect(page).not.toMatch(/<th>Gender<\/th><td>Other<\/td>/);
+  });
+});

@@ -209,3 +209,12 @@ describe('removeMember', () => {
     expect((await getMember(db, 'dad'))?.parentIds).toEqual(['gran']);
   });
 });
+
+describe('gender as stored', () => {
+  it('reads back every stored value unchanged, Unspecified included', async () => {
+    for (const gender of ['Female', 'Male', 'Other', 'Unspecified'] as const) {
+      await saveMember(db, member({ id: `m-${gender}`, gender }));
+      expect((await getMember(db, `m-${gender}`))?.gender).toBe(gender);
+    }
+  });
+});
