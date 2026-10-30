@@ -163,7 +163,9 @@ describe('PracticeEngine interview', () => {
   // [severity, trend, intake] option indexes -> score -> light.
   it.each([
     ['all mild', 0, 0, 0, 'green'],
-    ['improving, same or not sure', 0, 3, 0, 'green'],
+    ['improving or the same', 0, 1, 0, 'green'],
+    ['not sure of the trend (1)', 0, 3, 0, 'yellow'],
+    ['not sure of drinking and urine (1)', 0, 0, 3, 'yellow'],
     ['moderate (1)', 1, 0, 0, 'yellow'],
     ['severe (2)', 2, 0, 0, 'yellow'],
     ['getting worse (1)', 0, 2, 0, 'yellow'],
@@ -724,7 +726,6 @@ describe('PracticeEngine emergency question (C1)', () => {
     ['English', 'hanging on'],
     ['Hinglish', 'thoda sa'],
     ['Hinglish', 'shayad'],
-    ['Hinglish', 'Nahi hai'],
     ['Hinglish', 'hai nahi'],
     ['Hinglish', 'hai na'],
     ['Hindi', 'शायद'],
@@ -1018,5 +1019,120 @@ describe('PracticeEngine replay (resume)', () => {
 
     // The two engines carry on identically from here.
     expect(await replayed.reply('a mild fever')).toEqual(await first.reply('a mild fever'));
+  });
+});
+
+// Controller ruling R1b (corrects R1): at the emergency question, a reply that starts with a no word
+// and has no yes word is a clear no, even when it names a sign ("no chest pain"). It is red only
+// when a contrast word ("but", "lekin", "par", "magar") is followed by a sign, or the backstop fires.
+describe('PracticeEngine emergency question: a leading no (R1b)', () => {
+  /** A fresh engine with the complaint given; question 1 is being asked. */
+  async function atQuestion1() {
+    const engine = new PracticeEngine();
+    await engine.start(ctx());
+    await engine.reply('unwell');
+    return engine;
+  }
+
+  it.each([
+    ['English', 'no chest pain'],
+    ['English', 'No, no breathing problem'],
+    ['English', 'no, breathing is fine'],
+    ['English', 'none, no weakness'],
+    ['Hinglish', 'nahi hai'],
+    ['Hinglish', 'Nahi hai'],
+    ['Hinglish', 'nahi, saans theek hai'],
+    ['Hinglish', 'koi problem nahi'],
+    ['Hinglish', 'nahi, seene mein dard nahi'],
+    ['Hinglish', 'nhi koi dikkat nahi'],
+    ['Hindi', 'नही\u0902 है'],
+    ['Hindi', 'नही\u0902, सा\u0901स ठीक है'],
+    ['Hindi', 'कोई तकलीफ\u093C नही\u0902'],
+    ['Hindi', 'नही\u0902, सीने मे\u0902 दर्द नही\u0902'],
+  ])('(%s) %j is a clear no: it carries on, and calm answers end green', async (_lang, answer) => {
+    const engine = await atQuestion1();
+    const turn = await engine.reply(answer);
+    expect(turn.result).toBeUndefined();
+    expect(turn.answered).toBe(1);
+
+    const turns = await interview(new PracticeEngine(), ctx(), 'unwell', [answer, ...MILD.slice(1)]);
+    expect(last(turns).result?.light).toBe('green');
+  });
+
+  it.each([
+    ['English', 'no, but chest pain since morning'],
+    ['English', 'no but I feel weak on one side now'],
+    ['Hinglish', 'nahi, lekin seene mein dard hai'],
+    ['Hinglish', 'nahi par saans phool rahi hai'],
+    ['Hinglish', 'nahi magar kamzori hai'],
+    ['Hindi', 'नही\u0902, लेकिन सीने मे\u0902 दर्द है'],
+    ['Hindi', 'नही\u0902 पर सा\u0902स फूल रही है'],
+    ['Hindi', 'नही\u0902, मगर कमज\u093Cोरी है'],
+  ])('(%s) %j names a sign after "but": red at once', async (_lang, answer) => {
+    const engine = await atQuestion1();
+    const turn = await engine.reply(answer);
+    expect(turn.result?.light).toBe('red');
+  });
+
+  it.each([
+    ['English', 'no, but I cant breathe'],
+    ['Hinglish', 'nahi... saans nahi aa rahi'],
+    ['Hindi', 'नही\u0902, सा\u0901स नही\u0902 आ रही'],
+  ])('(%s) %j: the backstop still overrides a leading no', async (_lang, answer) => {
+    const engine = await atQuestion1();
+    const turn = await engine.reply(answer);
+    expect(turn.result?.light).toBe('red');
+    expect(turn.answered).toBe(0); // the backstop ends it before the answer is counted
+  });
+
+  it.each(['nahi, haan', 'no yes', 'नही\u0902, हा\u0901'])('%j has a yes word as well: red', async (answer) => {
+    const engine = await atQuestion1();
+    expect((await engine.reply(answer)).result?.light).toBe('red');
+  });
+
+  // "kuch" and "koi" mean "some" / "any": only with a real no word are they a no.
+  it.each(['kuch seene mein dard hai', 'koi saans ki dikkat hai', 'कुछ सीने मे\u0902 दर्द है'])(
+    '%j starts with kuch / koi but has no no word: it names a sign, so red',
+    async (answer) => {
+      const engine = await atQuestion1();
+      expect((await engine.reply(answer)).result?.light).toBe('red');
+    },
+  );
+
+  // "Don't know" after a leading no is "Not sure", not a no: it carries on, but never ends green.
+  it.each(['nahi pata', 'no idea', 'not sure', 'नही\u0902 पता'])('%j is read as "Not sure": the result is at least yellow', async (answer) => {
+    const engine = await atQuestion1();
+    const turn = await engine.reply(answer);
+    expect(turn.result).toBeUndefined();
+    expect(turn.answered).toBe(1);
+
+    const turns = await interview(new PracticeEngine(), ctx(), 'unwell', [answer, ...MILD.slice(1)]);
+    expect(last(turns).result?.light).toBe('yellow');
+  });
+});
+
+// Controller ruling R2b: a tapped "Not sure" at a scored question scores 1, so it never ends green.
+describe('PracticeEngine scored questions: a tapped "Not sure" (R2b)', () => {
+  const LANGS: Lang[] = ['English', 'Hinglish', 'Hindi'];
+
+  it.each(LANGS)('"Not sure" at question 5 (%s), all else mild, ends yellow', async (lang) => {
+    const answers = MILD.map((a, q) => (q === 4 ? opt(4, 3, lang) : a));
+    const turns = await interview(new PracticeEngine(), ctx(), 'unwell', answers);
+    expect(last(turns).result?.light).toBe('yellow');
+  });
+
+  it.each(LANGS)('"Not sure" at question 7 (%s), all else mild, ends yellow', async (lang) => {
+    const answers = MILD.map((a, q) => (q === 6 ? opt(6, 3, lang) : a));
+    const turns = await interview(new PracticeEngine(), ctx(), 'unwell', answers);
+    expect(last(turns).result?.light).toBe('yellow');
+  });
+
+  it('"Not sure" at both, with Moderate, adds up to red (1 + 1 + 1)', async () => {
+    const turns = await interview(new PracticeEngine(), ctx(), 'unwell', scored(1, 3, 3));
+    expect(last(turns).result?.light).toBe('red');
+  });
+
+  it('question 4 offers no "Not sure"; its options still score 0, 1, 2', () => {
+    expect(questionBanks.English[3].options).toHaveLength(3);
   });
 });
