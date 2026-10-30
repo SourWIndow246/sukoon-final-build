@@ -1,4 +1,5 @@
-import { hasUrgentWords, positiveSymptomText } from '../../src/domain/urgent';
+import { hasUrgentWords, normaliseForMatching, positiveSymptomText } from '../../src/domain/urgent';
+import { CALM_PROBES, URGENT_PROBES } from './urgentProbes';
 
 describe('hasUrgentWords', () => {
   it.each([
@@ -131,5 +132,61 @@ describe('positiveSymptomText', () => {
 
   it('does not treat uncertainty or unknown history as a denial', () => {
     expect(positiveSymptomText('not sure about chest pain')).toBe('not sure about chest pain');
+  });
+});
+
+describe('normaliseForMatching', () => {
+  it('composes Unicode (NFC), so the same word typed two ways compares equal', () => {
+    expect(normaliseForMatching('सा\u0901स'.normalize('NFD'))).toBe('सा\u0901स'.normalize('NFC'));
+    expect(normaliseForMatching('प\u095C')).toBe('प\u0921\u093C');
+  });
+
+  it('removes zero-width characters', () => {
+    expect(normaliseForMatching('can\u200Bt b\u200Creathe\u200D\uFEFF')).toBe('cant breathe');
+  });
+
+  it('reads curly and modifier apostrophes as a plain one', () => {
+    expect(normaliseForMatching('can\u2019t can\u2018t can\u02BCt')).toBe("can't can't can't");
+  });
+
+  it('collapses every run of white space, of any kind, to one space', () => {
+    expect(normaliseForMatching('saans  nahi\n\taa\u00A0rahi')).toBe('saans nahi aa rahi');
+  });
+
+  it('lower-cases', () => {
+    expect(normaliseForMatching('I CANNOT Breathe')).toBe('i cannot breathe');
+  });
+});
+
+// Final review C3: every phrase it found the backstop missing, and the same danger said in the
+// other two languages. The table lives in urgentProbes.ts so the engine's tests use it too.
+describe('hasUrgentWords: the final-review probe table', () => {
+  it.each(URGENT_PROBES.map((p) => [p.group, p.lang, p.text]))('%s (%s): %j is urgent', (_group, _lang, text) => {
+    expect(hasUrgentWords(text)).toBe(true);
+  });
+
+  it.each(CALM_PROBES.map((p) => [p.group, p.lang, p.text]))('%s (%s): %j is not urgent', (_group, _lang, text) => {
+    expect(hasUrgentWords(text)).toBe(false);
+  });
+
+  it('covers every danger group in English, Hinglish and Hindi', () => {
+    const groupOf = (group: string) => (group.startsWith('breathing') || group === 'not breathing' ? 'breathing' : group);
+    const langs = new Map<string, Set<string>>();
+    for (const { group, lang } of URGENT_PROBES) {
+      const key = groupOf(group);
+      langs.set(key, (langs.get(key) ?? new Set()).add(lang));
+    }
+    expect([...langs.keys()].sort()).toEqual(
+      ['bleeding', 'blue lips', 'breathing', 'choking', 'collapse', 'poison', 'seizure', 'self-harm', 'snake bite'],
+    );
+    for (const [group, seen] of langs) {
+      expect({ group, langs: [...seen].sort() }).toEqual({ group, langs: ['English', 'Hindi', 'Hinglish'] });
+    }
+  });
+
+  it('still flags a real danger after a denial in the same message', () => {
+    expect(hasUrgentWords('saans nahi phool rahi, par khoon nahi ruk raha')).toBe(true);
+    expect(hasUrgentWords('no breathing problem but he fainted')).toBe(true);
+    expect(hasUrgentWords('सा\u0901स नही\u0902 फूल रही, पर बेहोश हो गए')).toBe(true);
   });
 });
