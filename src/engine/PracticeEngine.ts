@@ -49,8 +49,9 @@ function wordsOf(reply: string): string[] {
     .filter((word) => word !== '');
 }
 
-// How a typed reply to the emergency question is read (final review C1). Only a clear no carries
-// on with no penalty; a yes word or a named warning sign is yes; anything else is unclear.
+// How a typed reply to the emergency question is read (final review C1, rulings R1 and R1b). Only a
+// clear no carries on with no penalty: only no words, or a leading no with no yes word. A yes word or
+// a named warning sign is yes; anything else is unclear.
 
 /** Words that say no. नही\u0902 is accepted with either nasal mark or none. */
 const NO_WORDS = new Set(['no', 'nope', 'nahi', 'nahin', 'nhi', 'nai', 'na', 'naa', 'none', 'नही\u0902', 'नही\u0901', 'नही', 'ना']);
@@ -109,22 +110,44 @@ const SIGN_STEMS = [
   'ख\u093Cून',
 ];
 
+/**
+ * "kuch" / "koi" (कुछ / कोई) mean "some" / "any": a reply that starts with one is a no only when a
+ * real no word follows ("koi problem nahi"), never on its own ("kuch seene mein dard hai").
+ */
+const SOMETIMES_NO = new Set(['kuch', 'koi', 'कुछ', 'कोई']);
+/** Words that turn a no around: "no, but chest pain since morning". */
+const CONTRAST_WORDS = new Set(['but', 'lekin', 'par', 'magar', 'लेकिन', 'पर', 'मगर']);
+/** Words that say "I don't know": "nahi pata", "no idea". */
+const UNSURE_WORDS = new Set(['pata', 'पता', 'sure', 'idea', 'maloom', 'malum', 'मालूम']);
+
 /** How a typed reply to the emergency question reads. */
-type EmergencyReading = 'no' | 'yes' | 'unclear';
+type EmergencyReading = 'no' | 'yes' | 'not sure' | 'unclear';
 
 function readEmergencyReply(reply: string): EmergencyReading {
   const words = wordsOf(reply);
   const isNo = (word: string) => NO_WORDS.has(word);
   const sitsWithNo = (word: string) => isNo(word) || BESIDE_NO.has(word);
+  const namesSign = (word: string) => SIGN_WORDS.has(word) || SIGN_STEMS.some((stem) => word.startsWith(stem));
+  const hasYesWord = words.some((word) => YES_WORDS.has(word));
 
   // A clear no: every word belongs with a no, and at least one of them really is no.
   if (words.length > 0 && words.every(sitsWithNo) && words.some(isNo)) return 'no';
 
-  // "ji" / "जी" at the start is yes unless a no word follows it, as in "ji nahi".
+  // A leading no with no yes word is a no, even when it names a sign: "no chest pain", "nahi hai"
+  // (ruling R1b). It is turned around when a "but" is followed by a sign, and "nahi pata" / "no
+  // idea" is "Not sure". The backstop has already caught real danger ("nahi, saans nahi aa rahi").
   const [first, second] = words;
+  const leadingNo =
+    first !== undefined && !hasYesWord && (isNo(first) || (SOMETIMES_NO.has(first) && words.some(isNo)));
+  if (leadingNo) {
+    const contrast = words.findIndex((word) => CONTRAST_WORDS.has(word));
+    if (contrast !== -1 && words.slice(contrast + 1).some(namesSign)) return 'yes';
+    return words.some((word) => UNSURE_WORDS.has(word)) ? 'not sure' : 'no';
+  }
+
+  // "ji" / "जी" at the start is yes unless a no word follows it, as in "ji nahi".
   const politeYes = first !== undefined && POLITE_WORDS.has(first) && (second === undefined || !sitsWithNo(second));
-  const namesASign = words.some((word) => SIGN_WORDS.has(word) || SIGN_STEMS.some((stem) => word.startsWith(stem)));
-  if (politeYes || namesASign || words.some((word) => YES_WORDS.has(word))) return 'yes';
+  if (politeYes || hasYesWord || words.some(namesSign)) return 'yes';
 
   return 'unclear';
 }
@@ -133,10 +156,12 @@ function readEmergencyReply(reply: string): EmergencyReading {
 const OPTION_POINTS: Record<number, readonly number[]> = {
   // Question 4, how bad: Mild, Moderate, Severe
   3: [0, 1, 2],
-  // Question 5, trend: Improving, Staying the same, Getting worse, Not sure
-  4: [0, 0, 1, 0],
-  // Question 7, drinking / eating / urine: All as usual, Drinking or eating less, Much less urine, Not sure
-  6: [0, 1, 2, 0],
+  // Question 5, trend: Improving, Staying the same, Getting worse, Not sure. "Not sure" scores 1
+  // (ruling R2b), so a check-in never ends green on it.
+  4: [0, 0, 1, 1],
+  // Question 7, drinking / eating / urine: All as usual, Drinking or eating less, Much less urine,
+  // Not sure (1, as above)
+  6: [0, 1, 2, 1],
 };
 
 /** The "I will describe them / it" option of questions 6 and 8, by question. */
@@ -247,12 +272,13 @@ export class PracticeEngine implements CareEngine {
   }
 
   /**
-   * Question 1. A tap, or a clear no typed, carries on with no penalty. "Yes", a yes word or a named
-   * warning sign is red at once. Anything else is asked again once; unclear twice counts as "Not
-   * sure", which carries on but keeps the result from being green.
+   * Question 1. A tap on "None of these", or a clear no typed (a leading no included), carries on
+   * with no penalty. "Yes", a yes word or a named warning sign (not one denied after a leading no)
+   * is red at once. "Not sure", typed or tapped, carries on but keeps the result from being green.
+   * Anything else is asked again once; unclear twice counts as "Not sure".
    */
   private takeEmergencyAnswer(session: Session, reply: string, option: number): EngineTurn {
-    let reading: EmergencyReading | 'not sure';
+    let reading: EmergencyReading;
     if (option === NONE_OPTION) reading = 'no';
     else if (option === YES_OPTION) reading = 'yes';
     else if (option === NOT_SURE_OPTION) reading = 'not sure';
