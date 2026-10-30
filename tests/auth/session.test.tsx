@@ -220,13 +220,29 @@ describe('verify', () => {
     expect(view.result.current.userId).toBe('user-3');
   });
 
-  it('turns away a code that is not six digits, without calling Supabase', async () => {
+  it.each(['12345', '12345678901'])(
+    'turns away a code of the wrong length (%s), without calling Supabase',
+    async (code) => {
+      const view = await mountSession();
+
+      await expect(view.result.current.verify('papa@home.in', code)).rejects.toThrow(
+        'Enter the full code from your email.',
+      );
+      expect(mockAuth.verifyOtp).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each(['12345678', '1234567890'])('checks a longer code (%s) as the project sends it', async (code) => {
+    mockAuth.verifyOtp.mockResolvedValue({
+      data: { session: { user: { id: 'user-8' } }, user: { id: 'user-8' } },
+      error: null,
+    });
     const view = await mountSession();
 
-    await expect(view.result.current.verify('papa@home.in', '12345')).rejects.toThrow(
-      'Enter the 6-digit code from your email.',
-    );
-    expect(mockAuth.verifyOtp).not.toHaveBeenCalled();
+    await act(() => view.result.current.verify('papa@home.in', code));
+
+    expect(mockAuth.verifyOtp).toHaveBeenCalledWith({ email: 'papa@home.in', token: code, type: 'email' });
+    expect(view.result.current.userId).toBe('user-8');
   });
 
   it.each([

@@ -15,7 +15,7 @@ export type SessionState = {
   userId: string | null;
   /** True until the saved session has been looked up; decide nothing from `userId` before then. */
   loading: boolean;
-  /** Email a 6-digit code to the address (creating the account the first time). */
+  /** Email a sign-in code to the address (creating the account the first time). */
   sendCode(email: string): Promise<void>;
   /** Check the code from the email and sign in. */
   verify(email: string, code: string): Promise<void>;
@@ -26,7 +26,7 @@ export type SessionState = {
 const NO_SIGNAL = "Couldn't reach the server. Check your internet and try again.";
 const TOO_MANY = 'Too many tries. Please wait a minute, then try again.';
 const BAD_EMAIL = "That email doesn't look right. Check it and try again.";
-const BAD_CODE = 'Enter the 6-digit code from your email.';
+const BAD_CODE = 'Enter the full code from your email.';
 const WRONG_CODE = "That code didn't work. Check it, or ask for a new one.";
 const SEND_FAILED = "Couldn't send the code. Please try again.";
 const VERIFY_FAILED = "Couldn't sign you in. Please try again.";

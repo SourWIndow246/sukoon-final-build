@@ -1,4 +1,4 @@
-// The sign-in screen: email, then the 6-digit code. Errors appear in plain words beside the
+// The sign-in screen: email, then the code from the email (6 to 10 digits; the project sends 8). Errors appear in plain words beside the
 // field they belong to. The session is replaced by a stand-in; the real one is tested elsewhere.
 
 import { act, render, screen, userEvent } from '@testing-library/react-native';
@@ -107,8 +107,19 @@ describe('sign-in: email step', () => {
 
     expect(mockSendCode).toHaveBeenCalledWith('  Papa@Home.In ');
     expect(screen.getByText(/papa@home\.in/)).toBeOnTheScreen();
-    expect(screen.getByLabelText('6-digit code')).toBeOnTheScreen();
+    expect(screen.getByLabelText('Code from your email')).toBeOnTheScreen();
     expect(screen.queryByLabelText('Email address')).not.toBeOnTheScreen();
+  });
+
+  it('never promises a code of a fixed length', async () => {
+    const user = await renderSignIn();
+    expect(screen.getByText(/we will send you a code/i)).toBeOnTheScreen();
+    expect(screen.queryByText(/d-digit/)).not.toBeOnTheScreen();
+
+    await reachCodeStep(user);
+    expect(screen.getByText(/We sent a code to/)).toBeOnTheScreen();
+    expect(screen.queryByText(/d-digit/)).not.toBeOnTheScreen();
+    expect(screen.queryByLabelText(/d-digit/)).not.toBeOnTheScreen();
   });
 
   it('shows what went wrong beside the field, and stays on the email step', async () => {
@@ -145,24 +156,47 @@ describe('sign-in: email step', () => {
 });
 
 describe('sign-in: code step', () => {
-  it('shows six boxes and cannot sign in until all six digits are in', async () => {
+  it('cannot sign in until at least six digits are in', async () => {
     const user = await renderSignIn();
     await reachCodeStep(user);
 
     expect(screen.getByRole('button', { name: 'Sign in' })).toBeDisabled();
-    await user.type(screen.getByLabelText('6-digit code'), '12345');
+    await user.type(screen.getByLabelText('Code from your email'), '12345');
     expect(screen.getByRole('button', { name: 'Sign in' })).toBeDisabled();
-    await user.type(screen.getByLabelText('6-digit code'), '6');
+    await user.type(screen.getByLabelText('Code from your email'), '6');
     expect(screen.getByRole('button', { name: 'Sign in' })).toBeEnabled();
   });
 
-  it('keeps only digits, at most six, whatever is typed or pasted', async () => {
+  it('is one visible number field, not a fixed row of boxes', async () => {
     const user = await renderSignIn();
     await reachCodeStep(user);
 
-    await user.type(screen.getByLabelText('6-digit code'), '12 34a56789');
+    const field = screen.getByLabelText('Code from your email');
+    expect(field).toHaveProp('keyboardType', 'number-pad');
+    expect(field).toHaveProp('maxLength', 10);
+    expect(field).not.toHaveStyle({ opacity: tokens.opacity.hidden });
+    expect(field).toHaveStyle({ minHeight: tokens.touch + tokens.space[4] }); // larger than a plain field
+  });
 
-    expect(screen.getByLabelText('6-digit code')).toHaveProp('value', '123456');
+  it('lets you type an 8-digit code and press Sign in', async () => {
+    const user = await renderSignIn();
+    await reachCodeStep(user);
+
+    await user.type(screen.getByLabelText('Code from your email'), '12345678');
+    expect(screen.getByLabelText('Code from your email')).toHaveProp('value', '12345678');
+    expect(screen.getByRole('button', { name: 'Sign in' })).toBeEnabled();
+    await user.press(screen.getByRole('button', { name: 'Sign in' }));
+
+    expect(mockVerify).toHaveBeenCalledWith('  Papa@Home.In ', '12345678');
+  });
+
+  it('keeps only digits, at most ten, whatever is typed or pasted', async () => {
+    const user = await renderSignIn();
+    await reachCodeStep(user);
+
+    await user.type(screen.getByLabelText('Code from your email'), '12 34a5678901234');
+
+    expect(screen.getByLabelText('Code from your email')).toHaveProp('value', '1234567890');
   });
 
   it('signs in with the code and the email, then hands back to the gate once the session says so', async () => {
@@ -170,23 +204,23 @@ describe('sign-in: code step', () => {
     const user = await renderSignIn();
     await reachCodeStep(user);
 
-    await user.type(screen.getByLabelText('6-digit code'), '123456');
+    await user.type(screen.getByLabelText('Code from your email'), '123456');
     await user.press(screen.getByRole('button', { name: 'Sign in' }));
 
     expect(mockVerify).toHaveBeenCalledWith('  Papa@Home.In ', '123456');
     expect(screen.getByText('redirected to /')).toBeOnTheScreen();
   });
 
-  it('shows a wrong code beside the boxes, keeps the digits and does not leave', async () => {
+  it('shows a wrong code beside the field, keeps the digits and does not leave', async () => {
     mockVerify.mockRejectedValue(new Error("That code didn't work. Check it, or ask for a new one."));
     const user = await renderSignIn();
     await reachCodeStep(user);
 
-    await user.type(screen.getByLabelText('6-digit code'), '123456');
+    await user.type(screen.getByLabelText('Code from your email'), '123456');
     await user.press(screen.getByRole('button', { name: 'Sign in' }));
 
     expect(screen.getByText("That code didn't work. Check it, or ask for a new one.")).toBeOnTheScreen();
-    expect(screen.getByLabelText('6-digit code')).toHaveProp('value', '123456');
+    expect(screen.getByLabelText('Code from your email')).toHaveProp('value', '123456');
     expect(screen.queryByText(/redirected to/)).not.toBeOnTheScreen();
   });
 
@@ -208,6 +242,6 @@ describe('sign-in: code step', () => {
     await user.press(screen.getByRole('button', { name: 'Use a different email' }));
 
     expect(screen.getByLabelText('Email address')).toHaveProp('value', '  Papa@Home.In ');
-    expect(screen.queryByLabelText('6-digit code')).not.toBeOnTheScreen();
+    expect(screen.queryByLabelText('Code from your email')).not.toBeOnTheScreen();
   });
 });

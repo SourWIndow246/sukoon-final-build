@@ -72,7 +72,7 @@ Android asks. Check the file first: in the `releases` folder, `sha256sum -c Suko
 ### First launch and the one-time sign-in
 
 1. Read the disclaimer and tap "I understand".
-2. Enter your email and tap "Send code". Sukoon emails you a 6-digit code (no password).
+2. Enter your email and tap "Send code". Sukoon emails you a code (6 to 10 digits, no password).
 3. Enter the code and tap "Sign in".
 
 The session is saved securely on the phone, so this is needed once. Your family's records live in
