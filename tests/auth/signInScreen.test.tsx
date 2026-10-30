@@ -90,6 +90,19 @@ describe('sign-in: email step', () => {
     expect(screen.getByRole('button', { name: 'Send code' })).toHaveStyle({ minHeight: tokens.touch });
   });
 
+  it('has a plain, visible email field that takes the focus itself', async () => {
+    await renderSignIn();
+
+    const field = screen.getByLabelText('Email address');
+    expect(screen.getByPlaceholderText('you@example.com')).toBe(field);
+    expect(field).toHaveProp('autoFocus', true);
+    expect(field).toHaveProp('editable', true);
+    expect(field).toHaveProp('keyboardType', 'email-address');
+    expect(field).not.toHaveStyle({ opacity: tokens.opacity.hidden });
+    expect(field).not.toHaveStyle({ position: 'absolute' });
+    expect(field).toHaveStyle({ minHeight: tokens.touch, borderWidth: tokens.border.strong });
+  });
+
   it('stays disabled for something that is not an email and enables for one that is', async () => {
     const user = await renderSignIn();
 
@@ -114,12 +127,13 @@ describe('sign-in: email step', () => {
   it('never promises a code of a fixed length', async () => {
     const user = await renderSignIn();
     expect(screen.getByText(/we will send you a code/i)).toBeOnTheScreen();
-    expect(screen.queryByText(/d-digit/)).not.toBeOnTheScreen();
+    expect(screen.queryByText(/[0-9]-digit/)).not.toBeOnTheScreen();
 
     await reachCodeStep(user);
     expect(screen.getByText(/We sent a code to/)).toBeOnTheScreen();
-    expect(screen.queryByText(/d-digit/)).not.toBeOnTheScreen();
-    expect(screen.queryByLabelText(/d-digit/)).not.toBeOnTheScreen();
+    expect(screen.queryByText(/[0-9]-digit/)).not.toBeOnTheScreen();
+    expect(screen.queryByLabelText(/[0-9]-digit/)).not.toBeOnTheScreen();
+    expect(screen.queryByPlaceholderText(/[0-9]-digit/)).not.toBeOnTheScreen();
   });
 
   it('shows what went wrong beside the field, and stays on the email step', async () => {
@@ -171,11 +185,32 @@ describe('sign-in: code step', () => {
     const user = await renderSignIn();
     await reachCodeStep(user);
 
+    // One plain, visible field that takes the focus itself: no invisible input laid over boxes.
     const field = screen.getByLabelText('Code from your email');
+    expect(screen.getByPlaceholderText('Code from your email')).toBe(field);
     expect(field).toHaveProp('keyboardType', 'number-pad');
     expect(field).toHaveProp('maxLength', 10);
+    expect(field).toHaveProp('autoFocus', true);
+    expect(field).toHaveProp('autoComplete', 'one-time-code');
+    expect(field).toHaveProp('textContentType', 'oneTimeCode');
+    expect(field).toHaveProp('editable', true);
+    expect(field).not.toHaveProp('caretHidden', true);
     expect(field).not.toHaveStyle({ opacity: tokens.opacity.hidden });
-    expect(field).toHaveStyle({ minHeight: tokens.touch + tokens.space[4] }); // larger than a plain field
+    expect(field).not.toHaveStyle({ position: 'absolute' });
+    expect(field).toHaveStyle({ borderWidth: tokens.border.strong });
+    expect(field).toHaveStyle({ minHeight: tokens.touch + tokens.space[4] }); // the whole field is the tap target
+  });
+
+  it('takes the focus when pressed, and typing 8 digits there enables Sign in', async () => {
+    const user = await renderSignIn();
+    await reachCodeStep(user);
+
+    const field = screen.getByLabelText('Code from your email');
+    await user.press(field);
+    await user.type(field, '87654321');
+
+    expect(field).toHaveProp('value', '87654321');
+    expect(screen.getByRole('button', { name: 'Sign in' })).toBeEnabled();
   });
 
   it('lets you type an 8-digit code and press Sign in', async () => {
