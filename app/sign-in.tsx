@@ -144,7 +144,8 @@ export default function SignIn() {
             <Text style={[t.body, { color: c.text }]}>
               We sent a code to {normaliseEmail(email)}. It can take a minute to arrive.
             </Text>
-            {/* One large number field: it grows with the code, whatever its length, and pasting works. */}
+            {/* One large, visible number field that takes the focus itself; the whole field is the
+                tap target, it holds a code of any length, and pasting works. No invisible input. */}
             <TextInput
               accessibilityLabel="Code from your email"
               autoComplete="one-time-code"
@@ -154,13 +155,16 @@ export default function SignIn() {
               maxLength={CODE_MAX_LENGTH}
               onChangeText={editCode}
               onSubmitEditing={isCode(code) ? signIn : undefined}
+              placeholder="Code from your email"
               placeholderTextColor={c.textMuted}
               returnKeyType="done"
               selectionColor={c.accent}
               style={[
-                t.h1,
+                t.h2,
                 styles.field,
                 styles.codeField,
+                // Spaced digits read more easily; the placeholder stays unspaced so it fits.
+                code === '' ? null : styles.codeDigits,
                 { color: c.text, backgroundColor: c.surface, borderColor: error ? c.red : c.accent },
               ]}
               textContentType="oneTimeCode"
@@ -204,7 +208,8 @@ const styles = StyleSheet.create({
     borderWidth: tokens.border.strong,
     borderRadius: tokens.radius.md,
   },
-  codeField: { minHeight: tokens.touch + SECTION, textAlign: 'center', letterSpacing: GAP },
+  codeField: { minHeight: tokens.touch + SECTION, textAlign: 'center' },
+  codeDigits: { letterSpacing: GAP },
   message: { marginTop: PAD },
   button: {
     minHeight: tokens.touch,
