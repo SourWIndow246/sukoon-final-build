@@ -119,30 +119,68 @@ const SOMETIMES_NO = new Set(['kuch', 'koi', 'कुछ', 'कोई']);
 const CONTRAST_WORDS = new Set(['but', 'lekin', 'par', 'magar', 'लेकिन', 'पर', 'मगर']);
 /** Words that say "I don't know": "nahi pata", "no idea". */
 const UNSURE_WORDS = new Set(['pata', 'पता', 'sure', 'idea', 'maloom', 'malum', 'मालूम']);
+/** "na" at the end of a sentence is the tag "isn't it?" ("dard hai na"), not a no (device check N2). */
+const TAG_WORDS = new Set(['na', 'naa', 'ना']);
+/** Words after a sign that say it is fine: "breathing is fine", "saans theek hai". */
+const FINE_WORDS = new Set(['fine', 'ok', 'okay', 'normal', 'theek', 'thik', 'ठीक', 'not', 'never']);
+
+const isNo = (word: string) => NO_WORDS.has(word);
+const sitsWithNo = (word: string) => isNo(word) || BESIDE_NO.has(word);
+const namesSign = (word: string) => SIGN_WORDS.has(word) || SIGN_STEMS.some((stem) => word.startsWith(stem));
+
+/** The words without a last "na" that follows a word not itself part of a no ("ji na" stays a no). */
+function withoutTag(words: string[]): string[] {
+  const tagged = words.length > 1 && TAG_WORDS.has(words[words.length - 1]) && !sitsWithNo(words[words.length - 2]);
+  return tagged ? words.slice(0, -1) : words;
+}
+
+/** The words of a reply, one list for each clause: commas, full stops and the like end a clause. */
+function clausesOf(reply: string): string[][] {
+  return reply
+    .split(/[,.;:!?।\n]+/)
+    .map((clause) => withoutTag(wordsOf(clause)))
+    .filter((words) => words.length > 0);
+}
+
+/**
+ * True when the text names a warning sign that it does not deny in the same clause: "he is
+ * bleeding" does, "no bleeding", "seene mein dard nahi" and "saans theek hai" do not (device check
+ * N1 and N3). A no word up to two words before the sign, or a no or fine word after it, denies it.
+ */
+function namesUndeniedSign(text: string): boolean {
+  return clausesOf(text).some((words) =>
+    words.some((word, index) => {
+      if (!namesSign(word)) return false;
+      const denied =
+        words.slice(Math.max(0, index - 2), index).some(isNo) ||
+        words.slice(index + 1).some((after) => isNo(after) || FINE_WORDS.has(after));
+      return !denied;
+    }),
+  );
+}
 
 /** How a typed reply to the emergency question reads. */
 type EmergencyReading = 'no' | 'yes' | 'not sure' | 'unclear';
 
 function readEmergencyReply(reply: string): EmergencyReading {
-  const words = wordsOf(reply);
-  const isNo = (word: string) => NO_WORDS.has(word);
-  const sitsWithNo = (word: string) => isNo(word) || BESIDE_NO.has(word);
-  const namesSign = (word: string) => SIGN_WORDS.has(word) || SIGN_STEMS.some((stem) => word.startsWith(stem));
+  const words = withoutTag(wordsOf(reply));
   const hasYesWord = words.some((word) => YES_WORDS.has(word));
 
   // A clear no: every word belongs with a no, and at least one of them really is no.
   if (words.length > 0 && words.every(sitsWithNo) && words.some(isNo)) return 'no';
 
-  // A leading no with no yes word is a no, even when it names a sign: "no chest pain", "nahi hai"
-  // (ruling R1b). It is turned around when a "but" is followed by a sign, and "nahi pata" / "no
-  // idea" is "Not sure". The backstop has already caught real danger ("nahi, saans nahi aa rahi").
+  // A leading no with no yes word is a no when it names no sign, or denies the signs it names:
+  // "no chest pain", "nahi hai" (ruling R1b). It is turned around when a "but" is followed by a
+  // sign. "nahi pata" / "no idea", or a sign it does not deny ("no, he is bleeding", device check
+  // N1), is "Not sure". The backstop has already caught real danger ("nahi, saans nahi aa rahi").
   const [first, second] = words;
   const leadingNo =
     first !== undefined && !hasYesWord && (isNo(first) || (SOMETIMES_NO.has(first) && words.some(isNo)));
   if (leadingNo) {
     const contrast = words.findIndex((word) => CONTRAST_WORDS.has(word));
     if (contrast !== -1 && words.slice(contrast + 1).some(namesSign)) return 'yes';
-    return words.some((word) => UNSURE_WORDS.has(word)) ? 'not sure' : 'no';
+    if (words.some((word) => UNSURE_WORDS.has(word))) return 'not sure';
+    return namesUndeniedSign(reply) ? 'not sure' : 'no';
   }
 
   // "ji" / "जी" at the start is yes unless a no word follows it, as in "ji nahi".
@@ -190,8 +228,11 @@ type Session = {
   askedAgain: boolean;
   /** "I will describe them / it" was tapped: the next reply is the description. */
   describing: boolean;
-  /** "Not sure" (or unclear twice) at the emergency question: the result can never be green. */
-  unsureOfEmergency: boolean;
+  /**
+   * The result can never be green: "Not sure" (or unclear twice) at the emergency question, a
+   * leading no beside a sign it does not deny, or a description that names a sign.
+   */
+  neverGreen: boolean;
   /** The turn most recently returned. */
   turn: EngineTurn;
 };
@@ -214,7 +255,7 @@ export class PracticeEngine implements CareEngine {
       score: 0,
       askedAgain: false,
       describing: false,
-      unsureOfEmergency: false,
+      neverGreen: false,
       turn,
     };
     return turn;
@@ -245,9 +286,11 @@ export class PracticeEngine implements CareEngine {
     // Urgent words anywhere end the check-in at once. The reply is not counted as an answer.
     if (hasUrgentWords(reply)) return this.finish(session, 'red', { selfHarm: hasSelfHarmWords(reply) });
 
-    // The description asked for after "I will describe them / it": it has passed the backstop.
+    // The description asked for after "I will describe them / it": it has passed the backstop. A
+    // warning sign it names, and does not deny, keeps the result from being green (device check N3).
     if (session.describing) {
       session.describing = false;
+      if (namesUndeniedSign(reply)) session.neverGreen = true;
       return this.next(session);
     }
 
@@ -273,8 +316,9 @@ export class PracticeEngine implements CareEngine {
 
   /**
    * Question 1. A tap on "None of these", or a clear no typed (a leading no included), carries on
-   * with no penalty. "Yes", a yes word or a named warning sign (not one denied after a leading no)
-   * is red at once. "Not sure", typed or tapped, carries on but keeps the result from being green.
+   * with no penalty. "Yes", a yes word or a named warning sign is red at once; after a leading no, a
+   * sign is red only after "but", and one the reply does not deny keeps the result from being green.
+   * "Not sure", typed or tapped, carries on but keeps the result from being green.
    * Anything else is asked again once; unclear twice counts as "Not sure".
    */
   private takeEmergencyAnswer(session: Session, reply: string, option: number): EngineTurn {
@@ -289,7 +333,7 @@ export class PracticeEngine implements CareEngine {
       return this.finish(session, 'red');
     }
     if (reading === 'unclear' && !session.askedAgain) return this.askAgain(session, pleaseTapLine(session.lang));
-    if (reading !== 'no') session.unsureOfEmergency = true;
+    if (reading !== 'no') session.neverGreen = true;
     return this.next(session);
   }
 
@@ -301,7 +345,7 @@ export class PracticeEngine implements CareEngine {
 
     const infant = session.member.age < 1 ? INFANT_POINT : 0;
     const light = lightFor(session.score + infant);
-    return this.finish(session, light === 'green' && session.unsureOfEmergency ? 'yellow' : light);
+    return this.finish(session, light === 'green' && session.neverGreen ? 'yellow' : light);
   }
 
   /** The turn that asks the next unanswered question, in the current language. */

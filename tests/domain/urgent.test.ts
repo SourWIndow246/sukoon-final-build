@@ -230,3 +230,36 @@ describe('hasUrgentWords: heavy bleeding in any order', () => {
     expect(hasUrgentWords(text)).toBe(true);
   });
 });
+
+// Device check N3: any bleeding in pregnancy is an emergency, not only heavy bleeding.
+describe('hasUrgentWords: bleeding in pregnancy', () => {
+  it.each([
+    'she is 8 months pregnant and bleeding',
+    '8 months pregnant and bleeding',
+    'bleeding during pregnancy',
+    'Pregnant, some bleeding since morning',
+    'pregnant hai aur khoon aa raha hai',
+    'wife pregnant hai, bleeding ho rahi hai',
+    'garbhvati hai aur khoon aa raha hai',
+    'गर्भवती है और खून आ रहा है',
+    'प्रेग्नेंट है, ब्लीडिंग हो रही है',
+  ])('flags %j', (text) => {
+    expect(hasUrgentWords(text)).toBe(true);
+  });
+
+  it.each([
+    'she is pregnant',
+    'pregnant, no bleeding',
+    'she is pregnant and not bleeding',
+    'pregnant hai, khoon nahi aa raha',
+    'गर्भवती है, खून नहीं आ रहा',
+    'pregnant with a mild cough',
+  ])('does not flag %j', (text) => {
+    expect(hasUrgentWords(text)).toBe(false);
+  });
+
+  it('still flags blood that will not stop, with no pregnancy', () => {
+    expect(hasUrgentWords('khoon nahi ruk raha')).toBe(true);
+    expect(hasUrgentWords('खून नहीं रुक रहा')).toBe(true);
+  });
+});

@@ -1136,3 +1136,96 @@ describe('PracticeEngine scored questions: a tapped "Not sure" (R2b)', () => {
     expect(questionBanks.English[3].options).toHaveLength(3);
   });
 });
+
+// Fixes after the device check (N1, N2, N3).
+describe('PracticeEngine emergency question: after the device check', () => {
+  async function atQuestion1() {
+    const engine = new PracticeEngine();
+    await engine.start(ctx());
+    await engine.reply('unwell');
+    return engine;
+  }
+
+  // N2: a trailing "na" / "ना" is the tag "isn't it?", not a no.
+  it.each([
+    'kuch seene mein dard hai na',
+    'seene mein dard hai na',
+    'saans phool rahi hai na',
+    'कुछ सीने में दर्द है ना',
+  ])('%j ends in the tag "na", so it names a sign: red', async (answer) => {
+    const engine = await atQuestion1();
+    expect((await engine.reply(answer)).result?.light).toBe('red');
+  });
+
+  it.each(['na', 'ना', 'ji na', 'na ji', 'nahi na'])('%j is still a clear no', async (answer) => {
+    const turns = await interview(new PracticeEngine(), ctx(), 'unwell', [answer, ...MILD.slice(1)]);
+    expect(turns[2].result).toBeUndefined();
+    expect(last(turns).result?.light).toBe('green');
+  });
+
+  // N1: a leading no followed by a sign it does not deny is not a clear no. It carries on, but the
+  // result can never be green.
+  it.each([
+    ['English', 'no, he is bleeding'],
+    ['English', 'no he feels weak'],
+    ['Hinglish', 'na, seene mein dard hai'],
+    ['Hinglish', 'nahi, khoon aa raha hai'],
+    ['Hindi', 'नहीं, सीने में दर्द है'],
+  ])('(%s) %j names a sign it does not deny: it carries on, at least yellow', async (_lang, answer) => {
+    const engine = await atQuestion1();
+    const turn = await engine.reply(answer);
+    expect(turn.result).toBeUndefined();
+    expect(turn.answered).toBe(1);
+
+    const turns = await interview(new PracticeEngine(), ctx(), 'unwell', [answer, ...MILD.slice(1)]);
+    expect(last(turns).result?.light).toBe('yellow');
+  });
+});
+
+// N3: a description typed after "I will describe them / it" that names a warning sign keeps the
+// result from being green; one that denies the sign does not.
+describe('PracticeEngine descriptions that name a warning sign', () => {
+  async function atQuestion(q: number) {
+    const engine = new PracticeEngine();
+    await engine.start(ctx());
+    await engine.reply('unwell');
+    for (const answer of MILD.slice(0, q)) await engine.reply(answer);
+    return engine;
+  }
+
+  async function describeThenCalm(q: number, description: string) {
+    const engine = await atQuestion(q);
+    await engine.reply(opt(q, 1));
+    let turn = await engine.reply(description);
+    for (const answer of MILD.slice(q + 1)) turn = await engine.reply(answer);
+    return turn;
+  }
+
+  it.each([
+    'some bleeding from the nose',
+    'he feels weak since morning',
+    'thoda khoon aaya tha',
+    'सीने में हल्का दर्द',
+  ])('%j at question 6 or 8: at least yellow', async (description) => {
+    for (const q of [5, 7]) {
+      const turn = await describeThenCalm(q, description);
+      expect({ q, light: turn.result?.light }).toEqual({ q, light: 'yellow' });
+    }
+  });
+
+  it.each(['no bleeding, just a cough', 'a mild cough', 'I take medicine for sugar'])(
+    '%j names no sign: calm answers stay green',
+    async (description) => {
+      for (const q of [5, 7]) {
+        const turn = await describeThenCalm(q, description);
+        expect({ q, light: turn.result?.light }).toEqual({ q, light: 'green' });
+      }
+    },
+  );
+
+  it('8 months pregnant and bleeding, at question 8: red', async () => {
+    const engine = await atQuestion(7);
+    await engine.reply(opt(7, 1));
+    expect((await engine.reply('8 months pregnant and bleeding')).result?.light).toBe('red');
+  });
+});

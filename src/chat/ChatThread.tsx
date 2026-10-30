@@ -1,5 +1,5 @@
-import { useRef } from 'react';
-import { ScrollView, StyleSheet, View, type ScrollViewInstance } from 'react-native';
+import { useEffect, useRef } from 'react';
+import { Keyboard, ScrollView, StyleSheet, View, type ScrollViewInstance } from 'react-native';
 import { useReducedMotion } from 'react-native-reanimated';
 
 import { DISCLAIMER } from '../auth/consent';
@@ -46,6 +46,13 @@ export function ChatThread({ chat, onOpenResult, onStartNew }: ChatThreadProps) 
   // The newest bubble, and whatever sits under it, always comes into view: when something is added,
   // and when the keyboard opens and leaves the thread less room.
   const showNewest = () => scrollRef.current?.scrollToEnd({ animated: !reduced });
+
+  // A question with buttons, or the result, closes the keyboard, which would otherwise cover them
+  // after a typed answer (device check D1). A question answered in words leaves it open.
+  const buttonsFor = options.length > 0 ? lastAssistantKey(messages) : -1;
+  useEffect(() => {
+    if (buttonsFor !== -1 || light !== undefined) Keyboard.dismiss();
+  }, [buttonsFor, light]);
 
   return (
     <>
