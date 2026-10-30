@@ -1,5 +1,5 @@
-import { hasUrgentWords, normaliseForMatching, positiveSymptomText } from '../../src/domain/urgent';
-import { CALM_PROBES, URGENT_PROBES } from './urgentProbes';
+import { hasSelfHarmWords, hasUrgentWords, normaliseForMatching, positiveSymptomText } from '../../src/domain/urgent';
+import { CALM_PROBES, SELF_HARM_PROBES, URGENT_PROBES } from './urgentProbes';
 
 describe('hasUrgentWords', () => {
   it.each([
@@ -188,5 +188,45 @@ describe('hasUrgentWords: the final-review probe table', () => {
     expect(hasUrgentWords('saans nahi phool rahi, par khoon nahi ruk raha')).toBe(true);
     expect(hasUrgentWords('no breathing problem but he fainted')).toBe(true);
     expect(hasUrgentWords('सा\u0901स नही\u0902 फूल रही, पर बेहोश हो गए')).toBe(true);
+  });
+});
+
+describe('hasSelfHarmWords', () => {
+  it.each(SELF_HARM_PROBES.map((p) => [p.lang, p.text]))('reads (%s) %j as self-harm wording, which is also urgent', (_lang, text) => {
+    expect(hasSelfHarmWords(text)).toBe(true);
+    expect(hasUrgentWords(text)).toBe(true);
+  });
+
+  it.each(['self-harm', 'Self harm thoughts', 'I don\u2019t want to live', 'mar jaana chahta hoon', 'jeena nahi chahti'])(
+    'reads %j as self-harm wording',
+    (text) => {
+      expect(hasSelfHarmWords(text)).toBe(true);
+      expect(hasUrgentWords(text)).toBe(true);
+    },
+  );
+
+  it.each(URGENT_PROBES.filter((p) => p.group !== 'self-harm').map((p) => [p.group, p.text]))(
+    'does not read another danger (%s) %j as self-harm',
+    (_group, text) => {
+      expect(hasSelfHarmWords(text)).toBe(false);
+    },
+  );
+
+  it.each(['I have a fever', 'no chest pain', 'she is tired of the cough', ''])('does not read %j as self-harm', (text) => {
+    expect(hasSelfHarmWords(text)).toBe(false);
+  });
+});
+
+// The description typed after "I will describe it" (final review I2) must reach red when it says
+// the bleeding is heavy, however the words are ordered.
+describe('hasUrgentWords: heavy bleeding in any order', () => {
+  it.each([
+    'she is 8 months pregnant and bleeding heavily',
+    'bleeding a lot',
+    'bleeding very heavily',
+    'bahut khoon beh raha hai',
+    'बहुत खून बह रहा है',
+  ])('flags %j', (text) => {
+    expect(hasUrgentWords(text)).toBe(true);
   });
 });

@@ -53,7 +53,7 @@ const BAND_HI = '(?:ब\u0902द|बन्द)';
 /** Not a Devanagari letter or mark, or the start: where a Hindi word begins. */
 const HINDI_START = '(?:^|[^\u0900-\u097F])';
 
-/** Self-harm wording. */
+/** Self-harm wording. It is urgent, and `hasSelfHarmWords` reads it on its own. */
 const SELF_HARM_FRAGMENTS: RegExp[] = [
   /suicid/,
   /self.harm/,
@@ -140,8 +140,10 @@ const URGENT_FRAGMENTS: RegExp[] = [
   // Bleeding that will not stop, or heavy bleeding
   /bleeding[^.!?]*(?:won't stop|wont stop|will not stop|doesn't stop|doesnt stop|does not stop|cannot stop|can't stop|cant stop|can not stop|not stopping|isn't stopping)/,
   /(?:heavy|uncontrollable)\s+bleeding/,
+  /\bbleeding (?:very )?(?:heavily|profusely|a lot)\b/,
   new RegExp(String.raw`${KHOON}[^.!?]*(?:${NAHI} ruk|ruk ${NAHI}|band ${NAHI}|${NAHI} band)`), // Hinglish
   new RegExp(String.raw`\bbahut (?:zyada |jyada )?${KHOON} (?:beh|bah|nikal)`), // "a lot of blood" (Hinglish)
+  /बहुत (?:ज\u093C?्यादा )?ख\u093C?ून (?:बह|निकल)/, // "a lot of blood" (Hindi)
   new RegExp(`ख\u093C?ून[^.!?\u0964]*(?:रुक ${NAHIN_HI}|${NAHIN_HI} रुक|${BAND_HI} ${NAHIN_HI}|${NAHIN_HI} ${BAND_HI})`), // Hindi
 
   // Poison
@@ -169,7 +171,9 @@ const URGENT_FRAGMENTS: RegExp[] = [
   /sudden\s+(?:severe|worst)\s+headache/,
 ];
 
-const URGENT = new RegExp(URGENT_FRAGMENTS.map((fragment) => fragment.source).join('|'), 'i');
+const join = (fragments: RegExp[]) => new RegExp(fragments.map((fragment) => fragment.source).join('|'), 'i');
+const URGENT = join(URGENT_FRAGMENTS);
+const SELF_HARM = join(SELF_HARM_FRAGMENTS);
 
 /**
  * Remove explicit, local denials ("no chest pain", "chest pain nahi hai") so they
@@ -219,4 +223,12 @@ export function hasUrgentWords(text: string): boolean {
     .replace(NOT_BREATHLESS, ' ')
     .replace(NOT_BREATHLESS_HI, ' ');
   return URGENT.test(symptoms);
+}
+
+/**
+ * True when the text talks of ending one's life or of self-harm. Every such text is also urgent;
+ * a red result it triggers adds the Tele-MANAS helpline first.
+ */
+export function hasSelfHarmWords(text: string): boolean {
+  return SELF_HARM.test(normaliseForMatching(text));
 }

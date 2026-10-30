@@ -1,4 +1,13 @@
-import { closingMessage, emergencyResult, openingMessage, practiceResult } from '../../src/domain/careCopy';
+import {
+  closingMessage,
+  emergencyResult,
+  openingMessage,
+  ownWordsLine,
+  pleaseTapBestLine,
+  pleaseTapLine,
+  practiceResult,
+  selfHarmLine,
+} from '../../src/domain/careCopy';
 import type { Light, Lang, TriageSuggestion } from '../../src/domain/types';
 import { member } from '../db/fixtures';
 
@@ -192,6 +201,8 @@ describe('safety wording', () => {
         lines.push(closingMessage(light, lang));
       }
       lines.push(...allText(emergencyResult(lang)));
+      lines.push(...allText(emergencyResult(lang, true)));
+      lines.push(pleaseTapLine(lang), pleaseTapBestLine(lang), ownWordsLine(lang));
     }
     expect(lines.length).toBeGreaterThan(50);
     for (const line of lines) {
@@ -205,5 +216,59 @@ describe('safety wording', () => {
     for (const light of LIGHTS) {
       expect(practiceResult(light, 'English', adult)).not.toHaveProperty('possibilities');
     }
+  });
+});
+
+describe('emergencyResult after self-harm wording', () => {
+  it('puts the Tele-MANAS line first, then the usual red steps, in English', () => {
+    const r = emergencyResult('English', true);
+    expect(r.doNow[0]).toBe('If you are thinking of ending your life, call Tele-MANAS 14416 (free, 24\u00D77) or 112.');
+    expect(r.doNow.slice(1)).toEqual(emergencyResult('English').doNow);
+    expect({ ...r, doNow: [] }).toEqual({ ...emergencyResult('English'), doNow: [] });
+  });
+
+  it('says the same in Hindi and Hinglish', () => {
+    for (const lang of ['Hindi', 'Hinglish'] as const) {
+      const r = emergencyResult(lang, true);
+      expect(r.doNow[0]).toBe(selfHarmLine(lang));
+      expect(r.doNow[0]).toMatch(/14416/);
+      expect(r.doNow[0]).toMatch(/112/);
+      expect(r.doNow[0]).toMatch(/24\u00D77/);
+      expect(r.doNow.slice(1)).toEqual(emergencyResult(lang).doNow);
+      expect(r.light).toBe('red');
+    }
+    expect(selfHarmLine('Hinglish')).toBe(
+      'Agar aap apni jaan lene ki soch rahe hain, toh Tele-MANAS 14416 (muft, 24\u00D77) ya 112 par call karein.',
+    );
+    expect(selfHarmLine('Hindi')).toBe(
+      'अगर आप अपनी जान लेने की सोच रहे हैं, तो टेली-मानस 14416 (मुफ\u093C्त, 24\u00D77) या 112 पर कॉल करें।',
+    );
+  });
+
+  it('has no Tele-MANAS line on an ordinary red result', () => {
+    for (const lang of LANGS) {
+      expect(emergencyResult(lang).doNow.join(' ')).not.toMatch(/14416/);
+      expect(emergencyResult(lang, false)).toEqual(emergencyResult(lang));
+    }
+  });
+});
+
+describe('follow-up lines', () => {
+  it('asks for a tap on the emergency question, in each language', () => {
+    expect(pleaseTapLine('English')).toBe('Please tap the answer that fits.');
+    expect(pleaseTapLine('Hindi')).toBe('कृपया जो जवाब सही हो, उस पर टैप करें।');
+    expect(pleaseTapLine('Hinglish')).toBe('Kripya jo jawab sahi ho, us par tap karein.');
+  });
+
+  it('asks for the best-fitting tap on a scored question, in each language', () => {
+    expect(pleaseTapBestLine('English')).toBe('Please tap the answer that fits best.');
+    expect(pleaseTapBestLine('Hindi')).toBe('कृपया जो जवाब सबसे सही हो, उस पर टैप करें।');
+    expect(pleaseTapBestLine('Hinglish')).toBe('Kripya jo jawab sabse sahi ho, us par tap karein.');
+  });
+
+  it('asks for a description in the person\'s own words, in each language', () => {
+    expect(ownWordsLine('English')).toBe('Please tell me in your own words.');
+    expect(ownWordsLine('Hindi')).toBe('कृपया अपने शब्दों में बताइए।');
+    expect(ownWordsLine('Hinglish')).toBe('Kripya apne shabdon mein bataiye.');
   });
 });

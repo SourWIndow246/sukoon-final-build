@@ -45,7 +45,9 @@ export type EngineTurn = {
  * 2. The first `reply()` is the complaint. The turn it returns carries `complaint` and the
  *    first question.
  * 3. Each later `reply()` answers the question just asked and returns the next, until a turn
- *    carries `result`.
+ *    carries `result`. A reply that does not settle the question (an unclear answer, or "I will
+ *    describe it") may instead return a follow-up turn about the same question; `answered` does
+ *    not move until the question is settled.
  *
  * After a turn carries a result, `reply()` returns that same turn again.
  */
