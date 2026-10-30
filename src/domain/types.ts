@@ -6,7 +6,8 @@ export type Light = 'green' | 'yellow' | 'red';
 /** Language a person is speaking or has chosen. "Hinglish" is Hindi in Roman script. */
 export type Lang = 'English' | 'Hindi' | 'Hinglish';
 
-export type Gender = 'Female' | 'Male' | 'Other';
+/** 'Unspecified' when no gender was chosen; it is shown as a dash, never guessed. */
+export type Gender = 'Female' | 'Male' | 'Other' | 'Unspecified';
 
 /** Adult or child profile. Used for copy and questions; it has no effect on plan limits. */
 export type MemberKind = 'Adult' | 'Child';

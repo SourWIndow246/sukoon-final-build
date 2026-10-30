@@ -81,7 +81,7 @@ function profile(member: Member): string {
   const rows = [
     row('Name', member.name),
     row('Age', ageText(member.age)),
-    row('Gender', member.gender),
+    row('Gender', member.gender === 'Unspecified' ? '—' : member.gender),
     row('Blood group', member.bloodGroup),
     row('Height', member.heightCm === undefined ? undefined : `${member.heightCm} cm`),
     row('Weight', member.weightKg === undefined ? undefined : `${member.weightKg} kg`),

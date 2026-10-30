@@ -291,7 +291,7 @@ describe('Add a member: saving from step 1 alone', () => {
     expect(saved).toMatchObject({
       name: 'Papa',
       age: 62,
-      gender: 'Other',
+      gender: 'Unspecified',
       kind: 'Adult',
       face: 0,
       relation: '',

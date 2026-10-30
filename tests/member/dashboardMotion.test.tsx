@@ -54,7 +54,7 @@ const SECTIONS = [
 function renderDashboard() {
   return render(
     <ThemeProvider>
-      <MemberDashboard data={data} refreshFailed={false} refreshing={false} onRetry={jest.fn()} />
+      <MemberDashboard data={data} refreshFailed={false} refreshing={false} onRetry={jest.fn()} onBack={jest.fn()} />
     </ThemeProvider>,
   );
 }

@@ -6,6 +6,7 @@ import {
   BLOOD_GROUPS,
   CONDITION_SUGGESTIONS,
   FAMILY_FLAGS,
+  GENDERS,
   QUICK_RELATIONS,
   defaultKind,
   digitsOnly,
@@ -158,7 +159,7 @@ describe('toMember', () => {
       id: 'new-id',
       name: 'Papa',
       age: 62,
-      gender: 'Other',
+      gender: 'Unspecified', // no chip tapped: never guessed as Other
       kind: 'Adult',
       face: 0,
       relation: '',
@@ -309,5 +310,22 @@ describe('parentChoices', () => {
 
   it('still offers a grandparent and an unrelated adult to a child', () => {
     expect(idsOf(parentChoices('aarav', family))).toEqual(['grandma', 'papa', 'mummy']);
+  });
+});
+
+// Final review M3: with no chip tapped the gender used to become "Other", which the doctor's PDF then
+// printed for Papa. It is now "Unspecified", shown as a dash.
+describe('toMember gender', () => {
+  it('keeps the chip that was tapped', () => {
+    expect(toMember({ name: 'Papa', age: 62, gender: 'Male' }, undefined, deps).gender).toBe('Male');
+    expect(toMember({ name: 'Asha', age: 30, gender: 'Other' }, undefined, deps).gender).toBe('Other');
+  });
+
+  it('is Unspecified when no chip was tapped', () => {
+    expect(toMember({ name: 'Papa', age: 62 }, undefined, deps).gender).toBe('Unspecified');
+  });
+
+  it('offers only Female, Male and Other as chips', () => {
+    expect(GENDERS).toEqual(['Female', 'Male', 'Other']);
   });
 });

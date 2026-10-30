@@ -39,7 +39,7 @@ function ChipGroup({ title, items, empty }: { title: string; items: string[]; em
   );
 }
 
-/** Age, weight, height and blood group, then conditions, allergies and medicines. */
+/** Age, gender, weight, height and blood group, then conditions, allergies and medicines. */
 export function HealthGlance({ member }: { member: Member }) {
   const { weightKg, heightCm, bloodGroup, medicines } = member;
 
@@ -51,6 +51,7 @@ export function HealthGlance({ member }: { member: Member }) {
       <Card style={styles.card}>
         <View style={styles.stats}>
           <Stat label="Age" value={ageText(member.age)} />
+          <Stat label="Gender" value={member.gender === 'Unspecified' ? null : member.gender} />
           <Stat label="Weight" value={weightKg === undefined ? null : `${weightKg} kg`} />
           <Stat label="Height" value={heightCm === undefined ? null : `${heightCm} cm`} />
           <Stat label="Blood group" value={bloodGroup ?? null} />

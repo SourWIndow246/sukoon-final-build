@@ -1,4 +1,5 @@
 import { StyleSheet, View } from 'react-native';
+import { ChevronLeft } from 'lucide-react-native';
 
 import { tokens } from '../../theme/tokens';
 import { Button } from '../../ui/Button';
@@ -21,19 +22,29 @@ type MemberDashboardProps = {
   /** A refresh is running now. */
   refreshing: boolean;
   onRetry: () => void;
+  /** Leave the page: back to the screen underneath. */
+  onBack: () => void;
 };
 
 /**
- * One person's page, top to bottom: who they are, the invitation to a care chat, family history,
+ * One person's page, top to bottom: a plain Back (this page has no tab bar), who they are, the invitation to a care chat, family history,
  * health at a glance, records, and recent check-ins. Each block rises in after the one above it.
  */
-export function MemberDashboard({ data, refreshFailed, refreshing, onRetry }: MemberDashboardProps) {
+export function MemberDashboard({ data, refreshFailed, refreshing, onRetry, onBack }: MemberDashboardProps) {
   const { member, familyHistory, checkins } = data;
   const notes = familyHistoryNotes(familyHistory);
 
   return (
     <Screen scroll>
       <View style={styles.sections}>
+        <Button
+          label="Back"
+          variant="ghost"
+          icon={ChevronLeft}
+          onPress={onBack}
+          style={styles.back}
+          testID="dashboard-back"
+        />
         {refreshFailed ? (
           <Card tone="raised" style={styles.notice}>
             <Text accessibilityLiveRegion="polite">We couldn't refresh this page.</Text>
@@ -81,6 +92,7 @@ export function MemberDashboard({ data, refreshFailed, refreshing, onRetry }: Me
 
 const styles = StyleSheet.create({
   sections: { gap: tokens.space[4] },
+  back: { alignSelf: 'flex-start' },
   notice: { gap: tokens.space[2] },
   banners: { gap: tokens.space[2] },
   records: { gap: tokens.space[2] },
