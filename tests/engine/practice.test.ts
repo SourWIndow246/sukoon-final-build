@@ -4,6 +4,7 @@ import { closingMessage, openingMessage, practiceResult } from '../../src/domain
 import { questionBanks } from '../../src/domain/questions';
 import type { Lang } from '../../src/domain/types';
 import { member } from '../db/fixtures';
+import { CALM_PROBES, URGENT_PROBES } from '../domain/urgentProbes';
 
 const NOW = new Date(2026, 9, 29, 12, 0, 0);
 const endedDaysBefore = (days: number) => new Date(2026, 9, 29 - days, 12, 0, 0).toISOString();
@@ -553,4 +554,40 @@ describe('PracticeEngine lifecycle', () => {
       random.mockRestore();
     }
   });
+});
+
+// Final review C3: every phrase of the backstop's probe table, in English, Hinglish and Hindi, ends
+// the check-in red wherever it is said; the denials and ordinary phrases do not.
+describe('PracticeEngine: every backstop probe', () => {
+  const rows = URGENT_PROBES.map((p) => [p.group, p.lang, p.text]);
+
+  it.each(rows)('%s (%s): %j as the complaint is red at once', async (_group, _lang, text) => {
+    const engine = new PracticeEngine();
+    await engine.start(ctx());
+    const turn = await engine.reply(text);
+    expect(turn.result?.light).toBe('red');
+    expect(turn.answered).toBe(0);
+  });
+
+  it.each(rows)('%s (%s): %j at question 2 is red at once', async (_group, _lang, text) => {
+    const engine = new PracticeEngine();
+    await engine.start(ctx());
+    await engine.reply('unwell');
+    await engine.reply(opt(0, 0));
+    const turn = await engine.reply(text);
+    expect(turn.result?.light).toBe('red');
+    expect(turn.answered).toBe(1);
+  });
+
+  it.each(CALM_PROBES.map((p) => [p.group, p.lang, p.text]))(
+    '%s (%s): %j as the complaint is not an emergency',
+    async (_group, _lang, text) => {
+      const engine = new PracticeEngine();
+      await engine.start(ctx());
+      const turn = await engine.reply(text);
+      expect(turn.result).toBeUndefined();
+      expect(turn.options).toHaveLength(3); // question 1, the emergency question, in whatever language
+      expect(turn.answered).toBe(0);
+    },
+  );
 });
