@@ -45,6 +45,7 @@ jest.mock('../../src/auth/consent', () => ({
 const mockSaved: Record<string, string | undefined> = {};
 const mockRun = jest.fn();
 jest.mock('../../src/db/open', () => ({
+  takeFreshStart: () => false, // nothing was set aside
   openDb: jest.fn(async (userId: string) => ({
     run: mockRun,
     all: jest.fn(async () => []),

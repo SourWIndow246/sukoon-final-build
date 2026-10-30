@@ -45,6 +45,7 @@ jest.mock('expo-file-system', () => jest.requireActual('../export/fakeFileSystem
 let mockReports: string[] = [];
 const mockRun = jest.fn();
 jest.mock('../../src/db/open', () => ({
+  takeFreshStart: () => false, // nothing was set aside
   openDb: jest.fn(async () => ({
     run: mockRun,
     all: jest.fn(async () => []),

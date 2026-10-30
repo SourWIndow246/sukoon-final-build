@@ -1,5 +1,5 @@
-import { useEffect, type ReactElement, type ReactNode } from 'react';
-import { StyleSheet } from 'react-native';
+import { useEffect, useState, type ReactElement, type ReactNode } from 'react';
+import { StyleSheet, View } from 'react-native';
 import { NotoSansDevanagari_400Regular } from '@expo-google-fonts/noto-sans-devanagari/400Regular';
 import { NotoSansDevanagari_700Bold } from '@expo-google-fonts/noto-sans-devanagari/700Bold';
 import { NunitoSans_400Regular } from '@expo-google-fonts/nunito-sans/400Regular';
@@ -7,7 +7,7 @@ import { NunitoSans_600SemiBold } from '@expo-google-fonts/nunito-sans/600SemiBo
 import { NunitoSans_700Bold } from '@expo-google-fonts/nunito-sans/700Bold';
 import { NunitoSans_800ExtraBold } from '@expo-google-fonts/nunito-sans/800ExtraBold';
 import { useFonts } from 'expo-font';
-import { Stack } from 'expo-router';
+import { Stack, type ErrorBoundaryProps } from 'expo-router';
 import * as SplashScreen from 'expo-splash-screen';
 import { StatusBar } from 'expo-status-bar';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
@@ -15,10 +15,14 @@ import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { RouteGuard } from '../src/auth/RouteGuard';
 import { SessionProvider, useSession } from '../src/auth/SessionProvider';
 import { DbProvider } from '../src/db/DbProvider';
+import { takeFreshStart } from '../src/db/open';
 import { ThemeProvider, useTheme } from '../src/theme/ThemeProvider';
 import { ThemeSync } from '../src/theme/ThemeSync';
 import { tokens } from '../src/theme/tokens';
-import { ToastProvider } from '../src/ui/Toast';
+import { Button } from '../src/ui/Button';
+import { Screen } from '../src/ui/Screen';
+import { Text } from '../src/ui/Text';
+import { ToastProvider, useToast } from '../src/ui/Toast';
 
 // Keep the splash screen up until the fonts are ready so text never flashes in a fallback face.
 SplashScreen.preventAutoHideAsync();
@@ -34,6 +38,18 @@ const fonts = {
   [family.devanagariBold]: NotoSansDevanagari_700Bold,
 };
 
+/**
+ * Says once, after the account's database opens, that an old database this phone could not read
+ * was set aside and Sukoon started fresh (see `openDb`).
+ */
+function FreshStartNotice({ userId }: { userId: string }) {
+  const toast = useToast();
+  useEffect(() => {
+    if (takeFreshStart(userId)) toast.show("We couldn't open old data on this phone, so Sukoon started fresh.");
+  }, [toast, userId]);
+  return null;
+}
+
 /** Opens the database of whoever is signed in; every screen below can then call useDb(). */
 function AccountDb({ children }: { children: ReactNode }) {
   const { userId } = useSession();
@@ -41,6 +57,7 @@ function AccountDb({ children }: { children: ReactNode }) {
     <DbProvider userId={userId}>
       {/* Brings back this account's saved Dark / Light / Phone choice once its database is open. */}
       {userId !== null && <ThemeSync />}
+      {userId !== null && <FreshStartNotice userId={userId} />}
       {children}
     </DbProvider>
   );
@@ -93,6 +110,55 @@ export default function RootLayout() {
   );
 }
 
+/** What the error boundary shows: plain words, then try again or sign out. */
+function StartupProblem({ retry }: { retry: () => Promise<void> }) {
+  const { signOut } = useSession();
+  const [leaving, setLeaving] = useState(false);
+
+  async function leave() {
+    setLeaving(true);
+    try {
+      await signOut(); // clears this phone's session even without signal
+    } catch {
+      // Nothing more to do: the app opens on sign-in either way once nobody is signed in.
+    }
+    setLeaving(false);
+    await retry();
+  }
+
+  return (
+    <Screen>
+      <View style={styles.problem}>
+        <Text variant="title" accessibilityRole="header">
+          Something went wrong opening Sukoon.
+        </Text>
+        <Button label="Try again" disabled={leaving} onPress={() => void retry()} />
+        <Button label="Sign out" variant="secondary" loading={leaving} onPress={() => void leave()} />
+      </View>
+    </Screen>
+  );
+}
+
+/**
+ * Shown in place of the whole app when something below the root layout throws while drawing, such
+ * as the account's database failing to open (DbProvider throws for exactly this). It replaces the
+ * layout and so its providers, which is why it brings its own theme and session.
+ */
+export function ErrorBoundary({ retry }: ErrorBoundaryProps) {
+  useEffect(() => {
+    void SplashScreen.hideAsync(); // in case the problem came before the splash went away
+  }, []);
+
+  return (
+    <ThemeProvider>
+      <SessionProvider>
+        <StartupProblem retry={retry} />
+      </SessionProvider>
+    </ThemeProvider>
+  );
+}
+
 const styles = StyleSheet.create({
   root: { flex: 1 },
+  problem: { gap: tokens.space[3] },
 });

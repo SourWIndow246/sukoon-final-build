@@ -5,7 +5,7 @@
 // is replaced by a stand-in over Node's SQLite that records every statement it is given.
 
 import { getMember, removeMember, saveMember } from '../../src/db/members';
-import { openDb } from '../../src/db/open';
+import { openDb, takeFreshStart } from '../../src/db/open';
 import { member } from './fixtures';
 
 type FakeConnection = {
@@ -18,6 +18,31 @@ type FakeConnection = {
 const mockStore = new Map<string, string>();
 const mockConnections: FakeConnection[] = [];
 let mockStoredNewerSchema = false;
+/** Database files on the pretend phone, by name. Opening a name makes the file. */
+const mockFiles = new Set<string>();
+/** Files whose contents cannot be read with the key given (from another install, say). */
+const mockUnreadable = new Set<string>();
+/** Every rename asked for, as [from, to]. */
+const mockRenames: Array<[string, string]> = [];
+
+jest.mock('expo-file-system', () => ({
+  File: class {
+    private name: string;
+    constructor(directory: string, name: string) {
+      if (directory !== 'file:///data/SQLite') throw new Error('not the database directory');
+      this.name = name;
+    }
+    get exists() {
+      return mockFiles.has(this.name);
+    }
+    rename(newName: string) {
+      if (!mockFiles.delete(this.name)) throw new Error('no such file');
+      mockFiles.add(newName);
+      mockUnreadable.delete(this.name);
+      mockRenames.push([this.name, newName]);
+    }
+  },
+}));
 
 jest.mock('expo-secure-store', () => ({
   getItemAsync: jest.fn(async (name: string) => mockStore.get(name) ?? null),
@@ -31,7 +56,9 @@ jest.mock('expo-crypto', () => ({
 }));
 
 jest.mock('expo-sqlite', () => ({
+  defaultDatabaseDirectory: 'file:///data/SQLite',
   openDatabaseAsync: jest.fn(async (fileName: string) => {
+    mockFiles.add(fileName);
     const { DatabaseSync } = jest.requireActual('node:sqlite');
     const sqlite = new DatabaseSync(':memory:');
     const connection: FakeConnection = { fileName, statements: [], closed: false };
@@ -39,6 +66,7 @@ jest.mock('expo-sqlite', () => ({
     const note = (sql: string) => connection.statements.push(sql);
     const rows = (sql: string, params: unknown[]) => {
       note(sql);
+      if (mockUnreadable.has(fileName)) throw new Error('file is not a database');
       if (mockStoredNewerSchema && sql.startsWith('PRAGMA user_version')) return [{ user_version: 99 }];
       return sqlite.prepare(sql).all(...params).map((row: object) => ({ ...row }));
     };
@@ -84,6 +112,12 @@ beforeEach(() => {
   mockStore.clear();
   mockConnections.length = 0;
   mockStoredNewerSchema = false;
+  mockFiles.clear();
+  mockUnreadable.clear();
+  mockRenames.length = 0;
+  while (takeFreshStart(USER)) {
+    // forget a notice an earlier test left behind
+  }
 });
 
 describe('openDb', () => {
@@ -230,5 +264,77 @@ describe('the Db it returns', () => {
     await db.close();
 
     expect(mockConnections[0].closed).toBe(true);
+  });
+});
+
+// Final review I5: Android can restore the database file from a backup without its key (SecureStore
+// keys are never backed up). A key made just now cannot read a file that was already there, so that
+// file is set aside (kept, not deleted) and a fresh database is started, and the app says so once.
+describe('an old database this phone cannot read', () => {
+  const NAME = `sukoon-${USER}.db`;
+  const NOW = 1_767_225_600_000;
+
+  beforeEach(() => {
+    jest.spyOn(Date, 'now').mockReturnValue(NOW);
+  });
+
+  afterEach(() => {
+    jest.restoreAllMocks();
+  });
+
+  it('is set aside, with its journal files, and a fresh database is opened when the key was just made', async () => {
+    mockFiles.add(NAME);
+    mockFiles.add(`${NAME}-wal`);
+    mockUnreadable.add(NAME);
+
+    const db = await openDb(USER);
+
+    expect(mockRenames).toEqual([
+      [NAME, `${NAME}.unreadable-${NOW}`],
+      [`${NAME}-wal`, `${NAME}-wal.unreadable-${NOW}`],
+    ]);
+    expect(mockConnections).toHaveLength(2);
+    expect(mockConnections[0].closed).toBe(true);
+    expect(mockConnections[1].fileName).toBe(NAME);
+    expect(mockConnections[1].statements[0]).toBe(`PRAGMA key = "x'${mockStore.get(keyName(USER))}'"`);
+    expect(await db.first('PRAGMA user_version')).toEqual({ user_version: 1 });
+    await db.close();
+  });
+
+  it('leaves a one-time notice that Sukoon started fresh', async () => {
+    mockFiles.add(NAME);
+    mockUnreadable.add(NAME);
+    await (await openDb(USER)).close();
+
+    expect(takeFreshStart(USER)).toBe(true);
+    expect(takeFreshStart(USER)).toBe(false);
+  });
+
+  it('is left alone when the key was already saved: that failure is shown, not hidden', async () => {
+    mockStore.set(keyName(USER), 'a'.repeat(64));
+    mockFiles.add(NAME);
+    mockUnreadable.add(NAME);
+
+    await expect(openDb(USER)).rejects.toThrow('file is not a database');
+
+    expect(mockRenames).toEqual([]);
+    expect(mockFiles.has(NAME)).toBe(true);
+    expect(takeFreshStart(USER)).toBe(false);
+  });
+
+  it('is not involved when there was no file: a new account just opens, with no notice', async () => {
+    await (await openDb(USER)).close();
+
+    expect(mockRenames).toEqual([]);
+    expect(takeFreshStart(USER)).toBe(false);
+  });
+
+  it('does not hide a failure of a brand-new database', async () => {
+    mockStoredNewerSchema = true;
+
+    await expect(openDb(USER)).rejects.toThrow(/newer version/);
+
+    expect(mockRenames).toEqual([]);
+    expect(takeFreshStart(USER)).toBe(false);
   });
 });

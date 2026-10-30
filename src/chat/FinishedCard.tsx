@@ -2,6 +2,7 @@ import { StyleSheet, View } from 'react-native';
 
 import { lightLabel } from '../domain/lightWords';
 import type { Lang, TriageSuggestion } from '../domain/types';
+import { RedActions } from '../result/RedActions';
 import { useTheme } from '../theme/ThemeProvider';
 import { tokens } from '../theme/tokens';
 import { Button } from '../ui/Button';
@@ -20,7 +21,11 @@ type FinishedCardProps = {
   onStartNew: () => void;
 };
 
-/** What the chat ends with: how it went in a word and a heading, the way to the full result, and a fresh start. */
+/**
+ * What the chat ends with: how it went in a word and a heading, the way to the full result, and a
+ * fresh start. On red, Call 112 and the nearest emergency department come first, so nobody needs
+ * another tap to reach the dialler.
+ */
 export function FinishedCard({ result, lang, busy, onOpenResult, onStartNew }: FinishedCardProps) {
   const { c } = useTheme();
 
@@ -35,6 +40,7 @@ export function FinishedCard({ result, lang, busy, onOpenResult, onStartNew }: F
         <Text variant="title" accessibilityRole="header">
           {result.heading}
         </Text>
+        {result.light === 'red' ? <RedActions /> : null}
         <Button label="See the full result" onPress={onOpenResult} />
       </Card>
       <Button label="Start a new check-in" variant="secondary" disabled={busy} onPress={onStartNew} />
