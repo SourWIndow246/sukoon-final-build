@@ -2,7 +2,7 @@
 // real in-memory database. The result screen belongs to a later step, so a stand-in route takes
 // its place and the tests check where "See the full result" sent the user.
 
-import { AccessibilityInfo, ScrollView, StyleSheet, Text as NativeText } from 'react-native';
+import { AccessibilityInfo, Linking, ScrollView, StyleSheet, Text as NativeText } from 'react-native';
 import { useLocalSearchParams } from 'expo-router';
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react-native';
 
@@ -814,5 +814,37 @@ describe('Care chat: the keyboard', () => {
 
     expect(style().height).toBeUndefined();
     expect(style().paddingBottom).toBeUndefined();
+  });
+});
+
+// Final review I3: on a red result nobody should need another tap to reach the dialler.
+describe('Care chat: emergency buttons in the chat', () => {
+  it('offers Call 112 and the nearest emergency department in the finished card, above "See the full result"', async () => {
+    const open = jest.spyOn(Linking, 'openURL').mockResolvedValue(undefined);
+    try {
+      await openPapa();
+      await say('he cannot breathe');
+      await screen.findByRole('button', { name: 'See the full result' });
+
+      const card = screen.getByTestId('finished-card');
+      const call = within(card).getByRole('button', { name: 'Call 112' });
+      expect(within(card).getByRole('button', { name: 'Nearest emergency department' })).toBeOnTheScreen();
+      const tree = JSON.stringify(screen.toJSON());
+      expect(tree.indexOf('"testID":"red-call"')).toBeGreaterThan(-1);
+      expect(tree.indexOf('"testID":"red-call"')).toBeLessThan(tree.indexOf('See the full result'));
+
+      await fireEvent.press(call);
+      expect(open).toHaveBeenCalledWith('tel:112');
+    } finally {
+      open.mockRestore();
+    }
+  });
+
+  it('shows no emergency buttons when the check-in ends green', async () => {
+    await openPapa();
+    await runToGreen();
+
+    expect(screen.queryByRole('button', { name: 'Call 112' })).not.toBeOnTheScreen();
+    expect(screen.queryByRole('button', { name: 'Nearest emergency department' })).not.toBeOnTheScreen();
   });
 });

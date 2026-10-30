@@ -44,6 +44,7 @@ jest.mock('../../src/auth/consent', () => ({
 }));
 // An empty database: the Family and Home tabs read it and find nobody yet.
 jest.mock('../../src/db/open', () => ({
+  takeFreshStart: () => false, // nothing was set aside
   openDb: jest.fn(async () => ({
     run: jest.fn(),
     all: jest.fn(async () => []),

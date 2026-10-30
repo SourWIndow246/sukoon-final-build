@@ -10,6 +10,7 @@
     "platforms": ["android"],
     "android": {
       "package": "in.sukoon.finalbuild",
+      "allowBackup": false,
       "adaptiveIcon": {
         "backgroundColor": "#0F1A16",
         "foregroundImage": "./assets/android-icon-foreground.png",
