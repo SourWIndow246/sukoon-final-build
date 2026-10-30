@@ -1,0 +1,331 @@
+// The rules behind the add / edit member form: what is a valid name and age, what a half-filled
+// form turns into when saved, and who can be picked as a parent.
+
+import {
+  ALLERGY_SUGGESTIONS,
+  BLOOD_GROUPS,
+  CONDITION_SUGGESTIONS,
+  FAMILY_FLAGS,
+  GENDERS,
+  QUICK_RELATIONS,
+  defaultKind,
+  digitsOnly,
+  parentChoices,
+  textsOf,
+  toMember,
+  toNumber,
+  validateBasics,
+  withNumbers,
+} from '../../src/domain/memberForm';
+import { member } from '../db/fixtures';
+
+// The native module behind randomUUID does not exist under Jest.
+jest.mock('expo-crypto', () => ({ randomUUID: () => 'from-expo-crypto' }));
+
+// Where a new member's id and time come from; fixed so a test can predict them.
+const deps = { newId: () => 'new-id', now: () => '2026-10-29T09:30:00.000Z' };
+
+describe('suggestion lists', () => {
+  it('offers the common conditions, allergies and family flags', () => {
+    expect(CONDITION_SUGGESTIONS).toEqual(['Diabetes', 'BP', 'Thyroid', 'Asthma', 'Heart disease', 'Fatty liver']);
+    expect(ALLERGY_SUGGESTIONS).toEqual(['Penicillin', 'Sulfa', 'Peanuts', 'Dust', 'Lactose']);
+    expect(FAMILY_FLAGS).toEqual([
+      'diabetes',
+      'hypertension',
+      'heart disease',
+      'thyroid',
+      'cancer',
+      'mental health',
+    ]);
+  });
+
+  it('offers the eight blood groups and the quick relations', () => {
+    expect(BLOOD_GROUPS).toEqual(['A+', 'A−', 'B+', 'B−', 'AB+', 'AB−', 'O+', 'O−']);
+    expect(QUICK_RELATIONS).toEqual([
+      'Papa',
+      'Mummy',
+      'Dadi',
+      'Dada',
+      'Nani',
+      'Nana',
+      'Son',
+      'Daughter',
+      'Husband',
+      'Wife',
+      'Self',
+    ]);
+  });
+});
+
+describe('validateBasics', () => {
+  it('accepts a name and an age', () => {
+    expect(validateBasics({ name: 'Papa', age: 62 })).toEqual({});
+  });
+
+  it('asks for a name when it is empty, missing or only spaces', () => {
+    expect(validateBasics({ name: '', age: 62 })).toEqual({ name: 'Please enter a name' });
+    expect(validateBasics({ age: 62 })).toEqual({ name: 'Please enter a name' });
+    expect(validateBasics({ name: '   ', age: 62 })).toEqual({ name: 'Please enter a name' });
+  });
+
+  it('allows a name of 40 characters and no more', () => {
+    expect(validateBasics({ name: 'N'.repeat(40), age: 62 })).toEqual({});
+    expect(validateBasics({ name: 'N'.repeat(41), age: 62 })).toEqual({
+      name: 'Please use 40 letters or fewer',
+    });
+  });
+
+  it('does not count the spaces around a name', () => {
+    expect(validateBasics({ name: `  ${'N'.repeat(40)}  `, age: 62 })).toEqual({});
+  });
+
+  it('asks for an age between 0 and 120', () => {
+    const message = 'Please enter an age between 0 and 120';
+    expect(validateBasics({ name: 'Papa', age: 150 })).toEqual({ age: message });
+    expect(validateBasics({ name: 'Papa', age: 121 })).toEqual({ age: message });
+    expect(validateBasics({ name: 'Papa', age: -1 })).toEqual({ age: message });
+  });
+
+  it('takes the edges of the range, and a newborn', () => {
+    expect(validateBasics({ name: 'Baby', age: 0 })).toEqual({});
+    expect(validateBasics({ name: 'Dadi', age: 120 })).toEqual({});
+  });
+
+  it('asks for a whole number, and for an age at all', () => {
+    const message = 'Please enter an age between 0 and 120';
+    expect(validateBasics({ name: 'Papa', age: 62.5 })).toEqual({ age: message });
+    expect(validateBasics({ name: 'Papa', age: Number.NaN })).toEqual({ age: message });
+    expect(validateBasics({ name: 'Papa' })).toEqual({ age: message });
+  });
+
+  it('reports the name and the age together', () => {
+    expect(validateBasics({})).toEqual({
+      name: 'Please enter a name',
+      age: 'Please enter an age between 0 and 120',
+    });
+  });
+});
+
+describe('numbers typed as text', () => {
+  it('reads text as a number, or as nothing when it is blank or not a number', () => {
+    expect(toNumber('62')).toBe(62);
+    expect(toNumber(' 62.5 ')).toBe(62.5);
+    expect(toNumber('')).toBeUndefined();
+    expect(toNumber('  ')).toBeUndefined();
+    expect(toNumber('.')).toBeUndefined();
+    expect(toNumber('abc')).toBeUndefined();
+  });
+
+  it('keeps only digits for an age', () => {
+    expect(digitsOnly('6a2.5-')).toBe('625');
+  });
+
+  it('keeps digits and one decimal point for a height or weight', () => {
+    expect(digitsOnly('62.5', true)).toBe('62.5');
+    expect(digitsOnly('6.2.5', true)).toBe('6.25');
+    expect(digitsOnly('6a2,5', true)).toBe('625');
+  });
+
+  it('puts the typed numbers into the form, and back', () => {
+    const form = withNumbers({ name: 'Papa' }, { age: '62', height: '170', weight: '' });
+    expect(form).toEqual({ name: 'Papa', age: 62, heightCm: 170 });
+    expect('weightKg' in form).toBe(false);
+
+    expect(textsOf(member({ id: 'p', age: 62, heightCm: 170.5 }))).toEqual({
+      age: '62',
+      height: '170.5',
+      weight: '',
+    });
+    expect(textsOf(undefined)).toEqual({ age: '', height: '', weight: '' });
+  });
+});
+
+describe('defaultKind', () => {
+  it('is a child under 18 and an adult from 18', () => {
+    expect(defaultKind(0)).toBe('Child');
+    expect(defaultKind(17)).toBe('Child');
+    expect(defaultKind(18)).toBe('Adult');
+    expect(defaultKind(62)).toBe('Adult');
+  });
+
+  it('is an adult while there is no age yet', () => {
+    expect(defaultKind(undefined)).toBe('Adult');
+  });
+});
+
+describe('toMember', () => {
+  it('turns step 1 alone into a valid member with empty lists', () => {
+    expect(toMember({ name: 'Papa', age: 62 }, undefined, deps)).toEqual({
+      id: 'new-id',
+      name: 'Papa',
+      age: 62,
+      gender: 'Unspecified', // no chip tapped: never guessed as Other
+      kind: 'Adult',
+      face: 0,
+      relation: '',
+      conditions: [],
+      allergies: [],
+      medicines: [],
+      vaccines: '',
+      familyFlags: [],
+      parentIds: [],
+      createdAt: '2026-10-29T09:30:00.000Z',
+    });
+  });
+
+  it('leaves out height, weight and blood group that were never filled in', () => {
+    const saved = toMember({ name: 'Papa', age: 62 }, undefined, deps);
+    expect('heightCm' in saved).toBe(false);
+    expect('weightKg' in saved).toBe(false);
+    expect('bloodGroup' in saved).toBe(false);
+  });
+
+  it('makes a child of someone under 18 unless a kind was picked', () => {
+    expect(toMember({ name: 'Aarav', age: 7 }, undefined, deps).kind).toBe('Child');
+    expect(toMember({ name: 'Aarav', age: 7, kind: 'Adult' }, undefined, deps).kind).toBe('Adult');
+  });
+
+  it('trims the name, the relation and the vaccination notes', () => {
+    const saved = toMember(
+      { name: '  Papa ', age: 62, relation: ' Papa ', vaccines: ' flu 2025 \n' },
+      undefined,
+      deps,
+    );
+    expect(saved.name).toBe('Papa');
+    expect(saved.relation).toBe('Papa');
+    expect(saved.vaccines).toBe('flu 2025');
+  });
+
+  it('keeps everything that was filled in', () => {
+    const saved = toMember(
+      {
+        name: 'Papa',
+        age: 62,
+        gender: 'Male',
+        face: 4,
+        relation: 'Papa',
+        heightCm: 170,
+        weightKg: 72.5,
+        bloodGroup: 'O+',
+        conditions: ['Diabetes'],
+        allergies: ['Dust'],
+        medicines: ['Metformin'],
+        familyFlags: ['thyroid'],
+        parentIds: ['dada'],
+      },
+      undefined,
+      deps,
+    );
+    expect(saved).toMatchObject({
+      gender: 'Male',
+      face: 4,
+      relation: 'Papa',
+      heightCm: 170,
+      weightKg: 72.5,
+      bloodGroup: 'O+',
+      conditions: ['Diabetes'],
+      allergies: ['Dust'],
+      medicines: ['Metformin'],
+      familyFlags: ['thyroid'],
+      parentIds: ['dada'],
+    });
+  });
+
+  it('drops a height or weight that is not a real measurement', () => {
+    const saved = toMember({ name: 'Papa', age: 62, heightCm: 0, weightKg: Number.NaN }, undefined, deps);
+    expect('heightCm' in saved).toBe(false);
+    expect('weightKg' in saved).toBe(false);
+  });
+
+  it('keeps family flags for an adult and drops them for a child', () => {
+    const flags = { familyFlags: ['diabetes', 'cancer'] };
+    expect(toMember({ name: 'Papa', age: 62, ...flags }, undefined, deps).familyFlags).toEqual([
+      'diabetes',
+      'cancer',
+    ]);
+    expect(toMember({ name: 'Aarav', age: 7, ...flags }, undefined, deps).familyFlags).toEqual([]);
+    expect(toMember({ name: 'Aarav', age: 30, kind: 'Child', ...flags }, undefined, deps).familyFlags).toEqual(
+      [],
+    );
+  });
+
+  it('links at most two parents, each once', () => {
+    const saved = toMember({ name: 'Aarav', age: 7, parentIds: ['a', 'a', 'b', 'c'] }, undefined, deps);
+    expect(saved.parentIds).toEqual(['a', 'b']);
+  });
+
+  it('keeps the id and the time the profile was made when editing', () => {
+    const existing = member({ id: 'papa', name: 'Papa', age: 62, createdAt: '2026-01-01T00:00:00.000Z' });
+    const saved = toMember({ name: 'Papaji', age: 63 }, existing, deps);
+    expect(saved.id).toBe('papa');
+    expect(saved.createdAt).toBe('2026-01-01T00:00:00.000Z');
+    expect(saved.name).toBe('Papaji');
+    expect(saved.age).toBe(63);
+  });
+
+  it('does not copy anything from the old profile except its id and time', () => {
+    const existing = member({ id: 'papa', conditions: ['Diabetes'], bloodGroup: 'O+', heightCm: 170 });
+    const saved = toMember({ name: 'Papa', age: 62 }, existing, deps);
+    expect(saved.conditions).toEqual([]);
+    expect('bloodGroup' in saved).toBe(false);
+    expect('heightCm' in saved).toBe(false);
+  });
+
+  it('refuses a form that does not pass validateBasics', () => {
+    expect(() => toMember({ name: '', age: 62 }, undefined, deps)).toThrow('Please enter a name');
+    expect(() => toMember({ name: 'Papa', age: 150 }, undefined, deps)).toThrow(
+      'Please enter an age between 0 and 120',
+    );
+  });
+
+  it('makes an id and a time itself when none are supplied', () => {
+    const saved = toMember({ name: 'Papa', age: 62 });
+    expect(saved.id).toBe('from-expo-crypto');
+    expect(Number.isNaN(Date.parse(saved.createdAt))).toBe(false);
+  });
+});
+
+describe('parentChoices', () => {
+  const grandma = member({ id: 'grandma', name: 'Grandma', age: 80 });
+  const papa = member({ id: 'papa', name: 'Papa', age: 55, parentIds: ['grandma'] });
+  const aarav = member({ id: 'aarav', name: 'Aarav', age: 7, parentIds: ['papa'] });
+  const mummy = member({ id: 'mummy', name: 'Mummy', age: 52 });
+  const family = [grandma, papa, aarav, mummy];
+  const idsOf = (list: { id: string }[]) => list.map((m) => m.id);
+
+  it('offers everyone to a new member', () => {
+    expect(idsOf(parentChoices(undefined, family))).toEqual(['grandma', 'papa', 'aarav', 'mummy']);
+  });
+
+  it('leaves out the member themself', () => {
+    expect(idsOf(parentChoices('mummy', family))).not.toContain('mummy');
+  });
+
+  it('leaves out anyone who would make a loop: their children and grandchildren', () => {
+    // Editing Grandma: Papa is her child and Aarav her grandchild, so neither can be her parent.
+    expect(idsOf(parentChoices('grandma', family))).toEqual(['mummy']);
+    // Editing Papa: Aarav is his child.
+    expect(idsOf(parentChoices('papa', family))).toEqual(['grandma', 'mummy']);
+  });
+
+  it('still offers a grandparent and an unrelated adult to a child', () => {
+    expect(idsOf(parentChoices('aarav', family))).toEqual(['grandma', 'papa', 'mummy']);
+  });
+});
+
+// Final review M3: with no chip tapped the gender used to become "Other", which the doctor's PDF then
+// printed for Papa. It is now "Unspecified", shown as a dash.
+describe('toMember gender', () => {
+  it('keeps the chip that was tapped', () => {
+    expect(toMember({ name: 'Papa', age: 62, gender: 'Male' }, undefined, deps).gender).toBe('Male');
+    expect(toMember({ name: 'Asha', age: 30, gender: 'Other' }, undefined, deps).gender).toBe('Other');
+  });
+
+  it('is Unspecified when no chip was tapped', () => {
+    expect(toMember({ name: 'Papa', age: 62 }, undefined, deps).gender).toBe('Unspecified');
+  });
+
+  it('offers only Female, Male and Other as chips', () => {
+    expect(GENDERS).toEqual(['Female', 'Male', 'Other']);
+  });
+});
