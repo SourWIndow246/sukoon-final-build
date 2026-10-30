@@ -107,3 +107,53 @@ describe('ChatThread answer buttons', () => {
     expect(screen.queryByTestId('answer-buttons')).not.toBeOnTheScreen();
   });
 });
+
+// Device check D1: after a typed answer the keyboard stayed open over the answer buttons, and a
+// parent would not know they were there. When buttons or the result arrive, the keyboard goes.
+describe('ChatThread keyboard', () => {
+  const { Keyboard } = jest.requireActual('react-native') as typeof import('react-native');
+  let dismiss: jest.SpyInstance;
+  beforeEach(() => {
+    dismiss = jest.spyOn(Keyboard, 'dismiss').mockImplementation(() => undefined);
+  });
+  afterEach(() => dismiss.mockRestore());
+
+  it('closes the keyboard when a question with buttons arrives', async () => {
+    const view = await render(thread(chatWith({ messages: QUESTION_ONE, options: [] })));
+    dismiss.mockClear();
+
+    await view.rerender(
+      thread(chatWith({ messages: [...QUESTION_ONE, user(2, 'since morning'), assistant(3, 'How bad?')], options: ['Mild', 'Severe'] })),
+    );
+
+    expect(dismiss).toHaveBeenCalled();
+  });
+
+  it('closes the keyboard when the result arrives', async () => {
+    const view = await render(thread(chatWith({ messages: QUESTION_ONE, options: [] })));
+    dismiss.mockClear();
+
+    await view.rerender(
+      thread(
+        chatWith({
+          messages: [...QUESTION_ONE, user(2, 'Mild'), assistant(3, 'Thank you.')],
+          options: [],
+          result: { light: 'yellow', heading: 'See a doctor today', doNow: [], takeAlong: [], practice: true } as unknown as CareChat['result'],
+        }),
+      ),
+    );
+
+    expect(dismiss).toHaveBeenCalled();
+  });
+
+  it('leaves the keyboard open for a question answered in words', async () => {
+    const view = await render(thread(chatWith({ messages: QUESTION_ONE, options: [] })));
+    dismiss.mockClear();
+
+    await view.rerender(
+      thread(chatWith({ messages: [...QUESTION_ONE, user(2, 'stomach ache'), assistant(3, 'Since when?')], options: [] })),
+    );
+
+    expect(dismiss).not.toHaveBeenCalled();
+  });
+});

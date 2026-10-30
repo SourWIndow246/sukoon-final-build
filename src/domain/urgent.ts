@@ -50,6 +50,10 @@ const NAHIN_HI = 'नही[\u0901\u0902]?';
 const SAANS_HI = 'सा[\u0901\u0902]?स';
 /** ब\u0902द (stopped), spelled with the nasal mark or with न्. */
 const BAND_HI = '(?:ब\u0902द|बन्द)';
+/** Pregnant: pregnant, pregnancy, garbhvati, गर्भवती, प्रेग्नेंट. */
+const PREGNANT = '(?:pregnan|garbh|गर्भ|प्रेग्न)';
+/** Bleeding or blood: bleed, khoon, ख़ून, ब्लीडिंग, रक्तस्राव. */
+const BLEEDING = `(?:bleed|${KHOON}|ख़?ून|ब्लीडिंग|रक्तस्राव)`;
 /** Not a Devanagari letter or mark, or the start: where a Hindi word begins. */
 const HINDI_START = '(?:^|[^\u0900-\u097F])';
 
@@ -146,6 +150,9 @@ const URGENT_FRAGMENTS: RegExp[] = [
   /बहुत (?:ज\u093C?्यादा )?ख\u093C?ून (?:बह|निकल)/, // "a lot of blood" (Hindi)
   new RegExp(`ख\u093C?ून[^.!?\u0964]*(?:रुक ${NAHIN_HI}|${NAHIN_HI} रुक|${BAND_HI} ${NAHIN_HI}|${NAHIN_HI} ${BAND_HI})`), // Hindi
 
+  // Any bleeding in pregnancy, heavy or not (device check N3)
+  new RegExp(`${PREGNANT}[^.!?।]*${BLEEDING}|${BLEEDING}[^.!?।]*${PREGNANT}`),
+
   // Poison
   /\b(?:swallowed|drank|drunk|ate|eaten|took|taken|consumed)\s+(?:some\s+|the\s+|a\s+)?(?:rat\s+|insect\s+|pest\s+|bug\s+)?poison/,
   /\bpoison(?:ed)? (?:my|him|her|them)sel(?:f|ves)\b/,
@@ -199,12 +206,16 @@ export function positiveSymptomText(text: string): string {
 }
 
 // More denials, applied to normalised text.
-/** "not unconscious", "never having a seizure", "not struggling to breathe" */
-const NOT_SYMPTOM = /\b(?:not|never)\s+(?:unconscious|having a seizure|struggling to breathe)\b/g;
+/** "not unconscious", "never having a seizure", "not struggling to breathe", "not bleeding" */
+const NOT_SYMPTOM = /\b(?:not|never)\s+(?:unconscious|having a seizure|struggling to breathe|bleeding)\b/g;
 /** "behosh nahi hai" (Hinglish): not unconscious */
 const NOT_BEHOSH = new RegExp(String.raw`\bbehosh ${NAHI}(?: (?:hai|hoon|hain))?\b`, 'g');
 /** "बेहोश नही\u0902" (Hindi): not unconscious */
 const NOT_BEHOSH_HI = new RegExp(`बेहोश ${NAHIN_HI}`, 'g');
+/** "khoon nahi aa raha" (Hinglish): no blood. Not "khoon nahi ruk raha", blood that will not stop. */
+const NOT_KHOON = new RegExp(String.raw`${KHOON} ${NAHI}\b(?! (?:ruk|band))`, 'g');
+/** "ख़ून नहीं आ रहा" (Hindi): no blood. Not "ख़ून नहीं रुक रहा". */
+const NOT_KHOON_HI = new RegExp(`ख़?ून ${NAHIN_HI}(?![ँं]| (?:रुक|${BAND_HI}))`, 'g');
 /** "saans nahi phool rahi" (Hinglish): not out of breath */
 const NOT_BREATHLESS = new RegExp(String.raw`${SAANS} ${NAHI} (?:phool|phul|chadh|chad|charh)\w*`, 'g');
 /** "सा\u0901स नही\u0902 फूल रही" (Hindi): not out of breath */
@@ -221,7 +232,9 @@ export function hasUrgentWords(text: string): boolean {
     .replace(NOT_BEHOSH, ' ')
     .replace(NOT_BEHOSH_HI, ' ')
     .replace(NOT_BREATHLESS, ' ')
-    .replace(NOT_BREATHLESS_HI, ' ');
+    .replace(NOT_BREATHLESS_HI, ' ')
+    .replace(NOT_KHOON, ' ')
+    .replace(NOT_KHOON_HI, ' ');
   return URGENT.test(symptoms);
 }
 
