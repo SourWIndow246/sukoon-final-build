@@ -1,14 +1,12 @@
 import { useState } from 'react';
-import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { Pressable, ScrollView, StyleSheet, Text, TextInput } from 'react-native';
 import { Redirect } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
-import { isCode, isEmail, normaliseEmail } from '../src/auth/emailRules';
+import { CODE_MAX_LENGTH, isCode, isEmail, normaliseEmail } from '../src/auth/emailRules';
 import { useSession } from '../src/auth/SessionProvider';
 import { useTheme } from '../src/theme/ThemeProvider';
 import { tokens } from '../src/theme/tokens';
-
-const CODE_LENGTH = 6;
 
 // Spacing steps from the tokens: 4, 8, 16, 24 and 32.
 const HAIR = tokens.space[0];
@@ -40,7 +38,8 @@ function ActionButton({ label, onPress, disabled = false, quiet = false }: Butto
   );
 }
 
-// Two steps on one screen: the email, then the 6-digit code that was emailed. Errors from
+// Two steps on one screen: the email, then the code that was emailed. The Supabase project decides
+// how many digits that code has (6 to 10), so the field takes any of them. Errors from
 // the session arrive as plain sentences and are shown right under the field they belong to.
 export default function SignIn() {
   const { c, t } = useTheme();
@@ -89,7 +88,7 @@ export default function SignIn() {
   }
 
   function editCode(text: string) {
-    setCode(text.replace(/\D/g, '').slice(0, CODE_LENGTH));
+    setCode(text.replace(/\D/g, '').slice(0, CODE_MAX_LENGTH));
     setError(null);
   }
 
@@ -116,7 +115,7 @@ export default function SignIn() {
         {step === 'email' ? (
           <>
             <Text style={[t.body, { color: c.text }]}>
-              Enter your email and we will send you a 6-digit code. No password needed.
+              Enter your email and we will send you a code. No password needed.
             </Text>
             <TextInput
               accessibilityLabel="Email address"
@@ -143,35 +142,30 @@ export default function SignIn() {
         ) : (
           <>
             <Text style={[t.body, { color: c.text }]}>
-              We sent a 6-digit code to {normaliseEmail(email)}. It can take a minute to arrive.
+              We sent a code to {normaliseEmail(email)}. It can take a minute to arrive.
             </Text>
-            <View style={styles.codeRow}>
-              {Array.from({ length: CODE_LENGTH }, (_, i) => {
-                const active = i === Math.min(code.length, CODE_LENGTH - 1);
-                return (
-                  <View
-                    key={i}
-                    style={[
-                      styles.codeBox,
-                      { backgroundColor: c.surface, borderColor: error ? c.red : active ? c.accent : c.textMuted },
-                    ]}
-                  >
-                    <Text style={[t.h1, { color: c.text }]}>{code[i] ?? ''}</Text>
-                  </View>
-                );
-              })}
-              {/* One invisible field over the boxes: typing, pasting and the keyboard all work normally. */}
-              <TextInput
-                accessibilityLabel="6-digit code"
-                autoFocus
-                caretHidden
-                editable={!busy}
-                keyboardType="number-pad"
-                onChangeText={editCode}
-                style={[StyleSheet.absoluteFill, styles.hiddenInput]}
-                value={code}
-              />
-            </View>
+            {/* One large number field: it grows with the code, whatever its length, and pasting works. */}
+            <TextInput
+              accessibilityLabel="Code from your email"
+              autoComplete="one-time-code"
+              autoFocus
+              editable={!busy}
+              keyboardType="number-pad"
+              maxLength={CODE_MAX_LENGTH}
+              onChangeText={editCode}
+              onSubmitEditing={isCode(code) ? signIn : undefined}
+              placeholderTextColor={c.textMuted}
+              returnKeyType="done"
+              selectionColor={c.accent}
+              style={[
+                t.h1,
+                styles.field,
+                styles.codeField,
+                { color: c.text, backgroundColor: c.surface, borderColor: error ? c.red : c.accent },
+              ]}
+              textContentType="oneTimeCode"
+              value={code}
+            />
           </>
         )}
 
@@ -210,16 +204,7 @@ const styles = StyleSheet.create({
     borderWidth: tokens.border.strong,
     borderRadius: tokens.radius.md,
   },
-  codeRow: { flexDirection: 'row', gap: GAP, marginTop: SECTION },
-  codeBox: {
-    flex: 1,
-    minHeight: tokens.touch + SECTION,
-    alignItems: 'center',
-    justifyContent: 'center',
-    borderWidth: tokens.border.strong,
-    borderRadius: tokens.radius.sm,
-  },
-  hiddenInput: { opacity: tokens.opacity.hidden },
+  codeField: { minHeight: tokens.touch + SECTION, textAlign: 'center', letterSpacing: GAP },
   message: { marginTop: PAD },
   button: {
     minHeight: tokens.touch,

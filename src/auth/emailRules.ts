@@ -15,7 +15,14 @@ export function normaliseCode(s: string): string {
   return s.replace(/\s/g, '');
 }
 
-/** Exactly six digits, once spaces are stripped. */
+/**
+ * How long an emailed code can be. The Supabase project chooses the length (6 to 10 digits), so
+ * the app never assumes one: the live project sends 8.
+ */
+export const CODE_MIN_LENGTH = 6;
+export const CODE_MAX_LENGTH = 10;
+
+/** Six to ten digits, once spaces are stripped. */
 export function isCode(s: string): boolean {
-  return /^\d{6}$/.test(normaliseCode(s));
+  return /^\d{6,10}$/.test(normaliseCode(s));
 }
