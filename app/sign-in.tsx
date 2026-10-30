@@ -7,6 +7,7 @@ import { CODE_MAX_LENGTH, isCode, isEmail, normaliseEmail } from '../src/auth/em
 import { useSession } from '../src/auth/SessionProvider';
 import { useTheme } from '../src/theme/ThemeProvider';
 import { tokens } from '../src/theme/tokens';
+import { KeyboardAware, useKeyboardOpen } from '../src/ui/KeyboardAware';
 
 // Spacing steps from the tokens: 4, 8, 16, 24 and 32.
 const HAIR = tokens.space[0];
@@ -44,6 +45,7 @@ function ActionButton({ label, onPress, disabled = false, quiet = false }: Butto
 export default function SignIn() {
   const { c, t } = useTheme();
   const { userId, sendCode, verify } = useSession();
+  const keyboardOpen = useKeyboardOpen();
 
   const [step, setStep] = useState<'email' | 'code'>('email');
   const [email, setEmail] = useState('');
@@ -105,101 +107,110 @@ export default function SignIn() {
   if (userId !== null) return <Redirect href="/" />;
 
   return (
-    <SafeAreaView style={[styles.root, { backgroundColor: c.bg }]}>
-      <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
-        <Text style={[t.h1, { color: c.accent }]}>sukoon.</Text>
-        <Text accessibilityRole="header" style={[t.h2, styles.heading, { color: c.text }]}>
-          Sign in
-        </Text>
-
-        {step === 'email' ? (
-          <>
-            <Text style={[t.body, { color: c.text }]}>
-              Enter your email and we will send you a code. No password needed.
-            </Text>
-            <TextInput
-              accessibilityLabel="Email address"
-              autoCapitalize="none"
-              autoComplete="email"
-              autoCorrect={false}
-              autoFocus
-              editable={!busy}
-              keyboardType="email-address"
-              onChangeText={editEmail}
-              onSubmitEditing={isEmail(email) ? requestFirstCode : undefined}
-              placeholder="you@example.com"
-              placeholderTextColor={c.textMuted}
-              returnKeyType="send"
-              selectionColor={c.accent}
-              style={[
-                t.body,
-                styles.field,
-                { color: c.text, backgroundColor: c.surface, borderColor: error ? c.red : c.textMuted },
-              ]}
-              value={email}
-            />
-          </>
-        ) : (
-          <>
-            <Text style={[t.body, { color: c.text }]}>
-              We sent a code to {normaliseEmail(email)}. It can take a minute to arrive.
-            </Text>
-            {/* One large, visible number field that takes the focus itself; the whole field is the
-                tap target, it holds a code of any length, and pasting works. No invisible input. */}
-            <TextInput
-              accessibilityLabel="Code from your email"
-              autoComplete="one-time-code"
-              autoFocus
-              editable={!busy}
-              keyboardType="number-pad"
-              maxLength={CODE_MAX_LENGTH}
-              onChangeText={editCode}
-              onSubmitEditing={isCode(code) ? signIn : undefined}
-              placeholder="Code from your email"
-              placeholderTextColor={c.textMuted}
-              returnKeyType="done"
-              selectionColor={c.accent}
-              style={[
-                t.h2,
-                styles.field,
-                styles.codeField,
-                // Spaced digits read more easily; the placeholder stays unspaced so it fits.
-                code === '' ? null : styles.codeDigits,
-                { color: c.text, backgroundColor: c.surface, borderColor: error ? c.red : c.accent },
-              ]}
-              textContentType="oneTimeCode"
-              value={code}
-            />
-          </>
-        )}
-
-        {message !== null && (
-          <Text
-            accessibilityLiveRegion="polite"
-            accessibilityRole={error ? 'alert' : undefined}
-            style={[t.body, styles.message, { color: error ? c.red : c.text }]}
-          >
-            {message}
+    // The screen shrinks above the keyboard, so the field and its button stay in view; with the
+    // keyboard up the content sits at the top instead of the middle.
+    <KeyboardAware style={{ backgroundColor: c.bg }} testID="sign-in-keyboard">
+      <SafeAreaView style={[styles.root, { backgroundColor: c.bg }]}>
+        <ScrollView
+          contentContainerStyle={[styles.content, keyboardOpen ? styles.contentTop : null]}
+          keyboardShouldPersistTaps="handled"
+          testID="sign-in-scroll"
+        >
+          <Text style={[t.h1, { color: c.accent }]}>sukoon.</Text>
+          <Text accessibilityRole="header" style={[t.h2, styles.heading, { color: c.text }]}>
+            Sign in
           </Text>
-        )}
 
-        {step === 'email' ? (
-          <ActionButton label="Send code" onPress={requestFirstCode} disabled={busy || !isEmail(email)} />
-        ) : (
-          <>
-            <ActionButton label="Sign in" onPress={signIn} disabled={busy || !isCode(code)} />
-            <ActionButton label="Send a new code" onPress={requestNewCode} disabled={busy} quiet />
-            <ActionButton label="Use a different email" onPress={backToEmail} disabled={busy} quiet />
-          </>
-        )}
-      </ScrollView>
-    </SafeAreaView>
+          {step === 'email' ? (
+            <>
+              <Text style={[t.body, { color: c.text }]}>
+                Enter your email and we will send you a code. No password needed.
+              </Text>
+              <TextInput
+                accessibilityLabel="Email address"
+                autoCapitalize="none"
+                autoComplete="email"
+                autoCorrect={false}
+                autoFocus
+                editable={!busy}
+                keyboardType="email-address"
+                onChangeText={editEmail}
+                onSubmitEditing={isEmail(email) ? requestFirstCode : undefined}
+                placeholder="you@example.com"
+                placeholderTextColor={c.textMuted}
+                returnKeyType="send"
+                selectionColor={c.accent}
+                style={[
+                  t.body,
+                  styles.field,
+                  { color: c.text, backgroundColor: c.surface, borderColor: error ? c.red : c.textMuted },
+                ]}
+                value={email}
+              />
+            </>
+          ) : (
+            <>
+              <Text style={[t.body, { color: c.text }]}>
+                We sent a code to {normaliseEmail(email)}. It can take a minute to arrive.
+              </Text>
+              {/* One large, visible number field that takes the focus itself; the whole field is the
+                  tap target, it holds a code of any length, and pasting works. No invisible input. */}
+              <TextInput
+                accessibilityLabel="Code from your email"
+                autoComplete="one-time-code"
+                autoFocus
+                editable={!busy}
+                keyboardType="number-pad"
+                maxLength={CODE_MAX_LENGTH}
+                onChangeText={editCode}
+                onSubmitEditing={isCode(code) ? signIn : undefined}
+                placeholder="Code from your email"
+                placeholderTextColor={c.textMuted}
+                returnKeyType="done"
+                selectionColor={c.accent}
+                style={[
+                  t.h2,
+                  styles.field,
+                  styles.codeField,
+                  // Spaced digits read more easily; the placeholder stays unspaced so it fits.
+                  code === '' ? null : styles.codeDigits,
+                  { color: c.text, backgroundColor: c.surface, borderColor: error ? c.red : c.accent },
+                ]}
+                textContentType="oneTimeCode"
+                value={code}
+              />
+            </>
+          )}
+
+          {message !== null && (
+            <Text
+              accessibilityLiveRegion="polite"
+              accessibilityRole={error ? 'alert' : undefined}
+              style={[t.body, styles.message, { color: error ? c.red : c.text }]}
+            >
+              {message}
+            </Text>
+          )}
+
+          {step === 'email' ? (
+            <ActionButton label="Send code" onPress={requestFirstCode} disabled={busy || !isEmail(email)} />
+          ) : (
+            <>
+              <ActionButton label="Sign in" onPress={signIn} disabled={busy || !isCode(code)} />
+              <ActionButton label="Send a new code" onPress={requestNewCode} disabled={busy} quiet />
+              <ActionButton label="Use a different email" onPress={backToEmail} disabled={busy} quiet />
+            </>
+          )}
+        </ScrollView>
+      </SafeAreaView>
+    </KeyboardAware>
   );
 }
 
 const styles = StyleSheet.create({
   root: { flex: 1 },
   content: { flexGrow: 1, justifyContent: 'center', paddingHorizontal: SECTION, paddingVertical: BIG },
+  contentTop: { justifyContent: 'flex-start' },
   heading: { marginTop: BIG, marginBottom: GAP },
   field: {
     minHeight: tokens.touch,

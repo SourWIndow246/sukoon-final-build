@@ -2,7 +2,7 @@
 // real in-memory database. Every test acts the way a person would (type, tap, go on, save) and
 // then checks what is on the screen and what ended up on the phone.
 
-import { BackHandler, Dimensions, Keyboard, ScrollView, Text as NativeText } from 'react-native';
+import { BackHandler, Dimensions, Keyboard, ScrollView, StyleSheet, Text as NativeText } from 'react-native';
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react-native';
 import { router } from 'expo-router';
 import { getAnimatedStyle } from 'react-native-reanimated';
@@ -15,6 +15,7 @@ import { getMember, listMembers, saveMember } from '../../src/db/members';
 import { setSetting } from '../../src/db/settings';
 import type { Member } from '../../src/domain/types';
 import { member } from '../db/fixtures';
+import { keyboard, onAndroid } from '../ui/keyboardEvents';
 import { closeDb, freshDb } from './currentDb';
 import { renderScreens } from './harness';
 
@@ -849,5 +850,42 @@ describe('When the form cannot open', () => {
     expect(screen.queryByText(STEP_ONE)).not.toBeOnTheScreen();
     expect(screen.queryByText("We couldn't find this person.")).not.toBeOnTheScreen();
     expect(screen.queryByText('We could not open this page.')).not.toBeOnTheScreen();
+  });
+});
+
+// Under Android edge-to-edge the keyboard used to hide the Save / Next footer and, on step 2, the
+// lower fields (final review I1). The editor now shrinks above the keyboard while it is open.
+describe('The keyboard', () => {
+  onAndroid();
+
+  const aware = () => screen.getByTestId('member-editor-keyboard');
+  const height = () => StyleSheet.flatten(aware().props.style).height;
+
+  it('keeps Save and Next above the keyboard on step 1, and lets go once it closes', async () => {
+    await openNew();
+    await keyboard.layout(aware(), 800);
+
+    await keyboard.show(300, 800);
+
+    expect(height()).toBe(500);
+    expect(within(aware()).getByLabelText('Name')).toBeOnTheScreen();
+    expect(within(aware()).getByRole('button', { name: 'Next' })).toBeOnTheScreen();
+    expect(within(aware()).getByRole('button', { name: 'Save' })).toBeOnTheScreen();
+
+    await keyboard.hide();
+    expect(height()).toBeUndefined();
+  });
+
+  it('keeps the lower health fields and Save above the keyboard on step 2', async () => {
+    await openNew();
+    await goToHealth();
+    await screen.findByText(STEP_TWO);
+    await keyboard.layout(aware(), 800);
+
+    await keyboard.show(300, 800);
+
+    expect(height()).toBe(500);
+    expect(within(aware()).getByLabelText('Vaccination notes')).toBeOnTheScreen();
+    expect(within(aware()).getByRole('button', { name: 'Save' })).toBeOnTheScreen();
   });
 });

@@ -2,8 +2,6 @@
 // real in-memory database. The result screen belongs to a later step, so a stand-in route takes
 // its place and the tests check where "See the full result" sent the user.
 
-import { readFileSync } from 'node:fs';
-import { join } from 'node:path';
 import { AccessibilityInfo, ScrollView, StyleSheet, Text as NativeText } from 'react-native';
 import { useLocalSearchParams } from 'expo-router';
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react-native';
@@ -17,6 +15,7 @@ import { questionBanks } from '../../src/domain/questions';
 import { PracticeEngine } from '../../src/engine/PracticeEngine';
 import { tokens } from '../../src/theme/tokens';
 import { member } from '../db/fixtures';
+import { keyboard, onAndroid } from '../ui/keyboardEvents';
 import { closeDb, freshDb } from './currentDb';
 import { renderScreens, tabRoutes } from './harness';
 
@@ -178,18 +177,6 @@ describe('Care chat: opening', () => {
     expect(within(send).getByText('Send')).toBeOnTheScreen();
     const input = StyleSheet.flatten(screen.getByTestId('composer-input').props.style);
     expect(input.minHeight).toBeGreaterThanOrEqual(tokens.touch);
-  });
-
-  it('keeps the composer above the keyboard', async () => {
-    await openPapa();
-
-    // The composer sits inside React Native's KeyboardAvoidingView, which lifts it clear of the
-    // keyboard. The keyboard itself cannot be raised under Jest, so the mode is read from the source:
-    // "padding" is the one that works with the phone's edge-to-edge window.
-    const avoider = screen.getByTestId('chat-keyboard-avoider');
-    expect(within(avoider).getByTestId('composer-input')).toBeOnTheScreen();
-    const source = readFileSync(join(__dirname, '../../src/chat/CareChatScreen.tsx'), 'utf8');
-    expect(source).toMatch(/<KeyboardAvoidingView[^>]*behavior="padding"/);
   });
 
   it('saves the opening line as the first message of a new practice check-in', async () => {
@@ -801,5 +788,31 @@ describe('Care chat: navigation', () => {
 
     await waitFor(() => expect(screen).toHavePathname('/chat'));
     expect(await screen.findByRole('header', { name: 'Who is unwell?' })).toBeOnTheScreen();
+  });
+});
+
+// Under Android edge-to-edge the window does not shrink for the keyboard. The chat used an always-on
+// "padding" keyboard view, which could keep its padding after the keyboard was put away with Back
+// (final review I1). It now follows the reference app: "height" only while the keyboard is open.
+describe('Care chat: the keyboard', () => {
+  onAndroid();
+
+  const aware = () => screen.getByTestId('chat-keyboard-avoider');
+  const style = () => StyleSheet.flatten(aware().props.style);
+
+  it('keeps the composer above the keyboard, and lets go of the space once the keyboard closes', async () => {
+    await openPapa();
+    await keyboard.layout(aware(), 800);
+
+    await keyboard.show(300, 800);
+
+    expect(style().height).toBe(500);
+    expect(within(aware()).getByTestId('composer-input')).toBeOnTheScreen();
+    expect(within(aware()).getByRole('button', { name: 'Send' })).toBeOnTheScreen();
+
+    await keyboard.hide();
+
+    expect(style().height).toBeUndefined();
+    expect(style().paddingBottom).toBeUndefined();
   });
 });

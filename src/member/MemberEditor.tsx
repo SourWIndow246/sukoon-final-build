@@ -17,6 +17,7 @@ import type { Member } from '../domain/types';
 import { useTheme } from '../theme/ThemeProvider';
 import { tokens } from '../theme/tokens';
 import { Button } from '../ui/Button';
+import { KeyboardAware } from '../ui/KeyboardAware';
 import { Text } from '../ui/Text';
 import { useToast } from '../ui/Toast';
 import { BasicsStep } from './BasicsStep';
@@ -115,65 +116,68 @@ export function MemberEditor({ existing, members, onClose }: MemberEditorProps) 
   }
 
   return (
-    // Not the kit's Screen: that pads its content, and the steps must slide edge to edge.
-    <SafeAreaView style={[styles.root, { backgroundColor: c.bg }]}>
-      <View style={styles.header}>
-        <Text accessibilityRole="header" variant="display">
-          A little about your loved one
-        </Text>
-        <View style={styles.progress}>
-          {/* A live region, so a screen reader says the new step out loud as the form moves on. */}
-          <Text accessibilityLiveRegion="polite" style={styles.stepName} variant="label">
-            {`Step ${step + 1} of 2 · ${STEP_TITLES[step]}`}
+    // Not the kit's Screen: that pads its content, and the steps must slide edge to edge. The whole
+    // editor shrinks above the keyboard, so the footer and the field being typed in stay in view.
+    <KeyboardAware style={{ backgroundColor: c.bg }} testID="member-editor-keyboard">
+      <SafeAreaView style={[styles.root, { backgroundColor: c.bg }]}>
+        <View style={styles.header}>
+          <Text accessibilityRole="header" variant="display">
+            A little about your loved one
           </Text>
-          <StepDots count={STEP_TITLES.length} step={step} />
+          <View style={styles.progress}>
+            {/* A live region, so a screen reader says the new step out loud as the form moves on. */}
+            <Text accessibilityLiveRegion="polite" style={styles.stepName} variant="label">
+              {`Step ${step + 1} of 2 · ${STEP_TITLES[step]}`}
+            </Text>
+            <StepDots count={STEP_TITLES.length} step={step} />
+          </View>
         </View>
-      </View>
 
-      <StepPager step={step}>
-        <BasicsStep
-          ageText={texts.age}
-          errors={errors}
-          kind={kind}
-          onAgeText={(age) => setTexts((current) => ({ ...current, age }))}
-          onChange={change}
-          scrollRef={basicsScroll}
-          values={values}
-        />
-        <HealthStep
-          heightText={texts.height}
-          kind={kind}
-          onChange={change}
-          onHeightText={(height) => setTexts((current) => ({ ...current, height }))}
-          onWeightText={(weight) => setTexts((current) => ({ ...current, weight }))}
-          parentIds={parentIds}
-          parentOptions={parentOptions}
-          values={values}
-          weightText={texts.weight}
-        />
-      </StepPager>
+        <StepPager step={step}>
+          <BasicsStep
+            ageText={texts.age}
+            errors={errors}
+            kind={kind}
+            onAgeText={(age) => setTexts((current) => ({ ...current, age }))}
+            onChange={change}
+            scrollRef={basicsScroll}
+            values={values}
+          />
+          <HealthStep
+            heightText={texts.height}
+            kind={kind}
+            onChange={change}
+            onHeightText={(height) => setTexts((current) => ({ ...current, height }))}
+            onWeightText={(weight) => setTexts((current) => ({ ...current, weight }))}
+            parentIds={parentIds}
+            parentOptions={parentOptions}
+            values={values}
+            weightText={texts.weight}
+          />
+        </StepPager>
 
-      <View style={[styles.footer, { borderTopColor: c.line }]}>
-        {saveFailed ? (
-          <Text accessibilityLiveRegion="polite" accessibilityRole="alert" style={{ color: c.red }}>
-            We could not save. Please try again.
-          </Text>
-        ) : null}
-        <View style={styles.actions}>
-          {step === 0 ? (
-            <>
-              <Button label="Save" loading={saving} onPress={() => void save()} style={styles.action} variant="secondary" />
-              <Button label="Next" onPress={next} style={styles.action} />
-            </>
-          ) : (
-            <>
-              <Button label="Back" onPress={() => goTo(0)} style={styles.action} variant="secondary" />
-              <Button label="Save" loading={saving} onPress={() => void save()} style={styles.action} />
-            </>
-          )}
+        <View style={[styles.footer, { borderTopColor: c.line }]}>
+          {saveFailed ? (
+            <Text accessibilityLiveRegion="polite" accessibilityRole="alert" style={{ color: c.red }}>
+              We could not save. Please try again.
+            </Text>
+          ) : null}
+          <View style={styles.actions}>
+            {step === 0 ? (
+              <>
+                <Button label="Save" loading={saving} onPress={() => void save()} style={styles.action} variant="secondary" />
+                <Button label="Next" onPress={next} style={styles.action} />
+              </>
+            ) : (
+              <>
+                <Button label="Back" onPress={() => goTo(0)} style={styles.action} variant="secondary" />
+                <Button label="Save" loading={saving} onPress={() => void save()} style={styles.action} />
+              </>
+            )}
+          </View>
         </View>
-      </View>
-    </SafeAreaView>
+      </SafeAreaView>
+    </KeyboardAware>
   );
 }
 
