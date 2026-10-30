@@ -1,11 +1,13 @@
 // The sign-in screen: email, then the code from the email (6 to 10 digits; the project sends 8). Errors appear in plain words beside the
 // field they belong to. The session is replaced by a stand-in; the real one is tested elsewhere.
 
-import { act, render, screen, userEvent } from '@testing-library/react-native';
+import { act, render, screen, userEvent, within } from '@testing-library/react-native';
+import { StyleSheet } from 'react-native';
 
 import SignIn from '../../app/sign-in';
 import { ThemeProvider } from '../../src/theme/ThemeProvider';
 import { tokens } from '../../src/theme/tokens';
+import { keyboard, onAndroid } from '../ui/keyboardEvents';
 
 jest.mock('expo-router', () => {
   const { Text } = jest.requireActual('react-native');
@@ -278,5 +280,45 @@ describe('sign-in: code step', () => {
 
     expect(screen.getByLabelText('Email address')).toHaveProp('value', '  Papa@Home.In ');
     expect(screen.queryByLabelText('Code from your email')).not.toBeOnTheScreen();
+  });
+});
+
+// Under Android edge-to-edge the keyboard covers the bottom of the window, which used to hide
+// "Send code" and "Sign in" (final review I1). The screen now shrinks above the keyboard.
+describe('sign-in: keyboard', () => {
+  onAndroid();
+
+  const aware = () => screen.getByTestId('sign-in-keyboard');
+  const height = () => StyleSheet.flatten(aware().props.style).height;
+  const content = () => StyleSheet.flatten(screen.getByTestId('sign-in-scroll').props.contentContainerStyle);
+
+  it('keeps "Send code" above the keyboard, and stops centring while the keyboard is open', async () => {
+    await renderSignIn();
+    expect(content().justifyContent).toBe('center');
+    await keyboard.layout(aware(), 800);
+
+    await keyboard.show(300, 800);
+
+    expect(height()).toBe(500);
+    expect(within(aware()).getByRole('button', { name: 'Send code' })).toBeOnTheScreen();
+    expect(within(aware()).getByLabelText('Email address')).toBeOnTheScreen();
+    expect(content().justifyContent).toBe('flex-start');
+
+    await keyboard.hide();
+    expect(height()).toBeUndefined();
+    expect(content().justifyContent).toBe('center');
+  });
+
+  it('keeps "Sign in" and the code field above the keyboard on the code step', async () => {
+    const user = await renderSignIn();
+    await reachCodeStep(user);
+    await keyboard.layout(aware(), 800);
+
+    await keyboard.show(320, 800);
+
+    expect(height()).toBe(480);
+    expect(within(aware()).getByRole('button', { name: 'Sign in' })).toBeOnTheScreen();
+    expect(within(aware()).getByLabelText('Code from your email')).toBeOnTheScreen();
+    expect(content().justifyContent).toBe('flex-start');
   });
 });

@@ -1,10 +1,11 @@
 import { useState } from 'react';
-import { KeyboardAvoidingView, StyleSheet, View } from 'react-native';
+import { StyleSheet, View } from 'react-native';
 import { useRouter } from 'expo-router';
 
 import { PracticeEngine } from '../engine/PracticeEngine';
 import { tokens } from '../theme/tokens';
 import { Button } from '../ui/Button';
+import { KeyboardAware } from '../ui/KeyboardAware';
 import { Screen } from '../ui/Screen';
 import { Text } from '../ui/Text';
 import { ChatHeader } from './ChatHeader';
@@ -59,9 +60,9 @@ export function CareChatScreen({ memberId }: { memberId: string }) {
   }
 
   return (
-    <Screen>
-      {/* The composer stays above the keyboard. */}
-      <KeyboardAvoidingView style={styles.fill} behavior="padding" testID="chat-keyboard-avoider">
+    // The composer stays above the keyboard, and the space is given back once the keyboard closes.
+    <KeyboardAware testID="chat-keyboard-avoider">
+      <Screen>
         <View style={styles.top}>
           <ChatHeader member={chat.member} onBack={close} />
           <PracticeBanner lang={chat.lang} />
@@ -81,13 +82,12 @@ export function CareChatScreen({ memberId }: { memberId: string }) {
             onStartNew={() => void chat.startNew(new PracticeEngine())}
           />
         )}
-      </KeyboardAvoidingView>
-    </Screen>
+      </Screen>
+    </KeyboardAware>
   );
 }
 
 const styles = StyleSheet.create({
-  fill: { flex: 1 },
   top: { gap: tokens.space[1], marginBottom: tokens.space[2] },
   problem: { gap: tokens.space[3] },
 });
