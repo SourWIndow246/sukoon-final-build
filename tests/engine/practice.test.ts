@@ -1,6 +1,16 @@
 import type { CareContext, EngineTurn } from '../../src/engine/CareEngine';
 import { PracticeEngine } from '../../src/engine/PracticeEngine';
-import { closingMessage, openingMessage, practiceResult } from '../../src/domain/careCopy';
+import {
+  closingMessage,
+  emergencyResult,
+  openingMessage,
+  ownWordsLine,
+  pleaseTapBestLine,
+  pleaseTapLine,
+  practiceResult,
+  selfHarmLine,
+} from '../../src/domain/careCopy';
+import { detectLanguage } from '../../src/domain/language';
 import { questionBanks } from '../../src/domain/questions';
 import type { Lang } from '../../src/domain/types';
 import { member } from '../db/fixtures';
@@ -197,20 +207,24 @@ describe('PracticeEngine interview', () => {
     expect(last(turns).result?.light).toBe('red');
   });
 
-  it('scores free text as 0, even where an option would score', async () => {
-    const answers = MILD.map((a, q) => {
-      if (q === 3) return 'it is quite bad, I cannot do much'; // not the "Severe" option text
-      if (q === 4) return 'a bit worse than before';
-      if (q === 6) return 'barely drinking';
-      return a;
+  // Final review C2 (re-rules Ruling 6): free text at a scored question never scores 0 silently.
+  // It is asked again with its buttons; typed again, it counts as the most concerning option.
+  it('asks a scored question again after free text, and counts free text typed twice as the most concerning option', async () => {
+    const answers = MILD.flatMap((a, q) => {
+      if (q === 3) return ['it is quite bad, I cannot do much', 'really bad']; // Severe: 2
+      if (q === 4) return ['a bit worse than before', 'worse']; // Getting worse: 1
+      if (q === 6) return ['barely drinking', 'very little']; // Much less urine: 2
+      return [a];
     });
     const turns = await interview(new PracticeEngine(), ctx(), 'unwell', answers);
-    expect(last(turns).result?.light).toBe('green');
+    expect(last(turns).answered).toBe(8);
+    expect(last(turns).result?.light).toBe('red'); // 2 + 1 + 2
   });
 
-  it('does not score an option of another question', async () => {
-    // "Much less urine" belongs to question 7; typed at question 4 it is free text.
-    const answers = MILD.map((a, q) => (q === 3 ? opt(6, 2) : a));
+  it('an option of another question is free text where it is typed: asked again, then the tap counts', async () => {
+    // "Much less urine" belongs to question 7; typed at question 4 it is asked again, and the tap
+    // that follows ("Mild") is what counts.
+    const answers = MILD.flatMap((a, q) => (q === 3 ? [opt(6, 2), opt(3, 0)] : [a]));
     const turns = await interview(new PracticeEngine(), ctx(), 'unwell', answers);
     expect(last(turns).result?.light).toBe('green');
   });
@@ -267,13 +281,17 @@ describe('PracticeEngine emergencies', () => {
     expect((await engine.reply(answer)).result?.light).toBe('red');
   });
 
-  it('"Not sure" at question 1 carries on, and a bare "yes" elsewhere is not an emergency', async () => {
+  it('"Not sure" at question 1 carries on but the result is never green; a bare "yes" elsewhere is not an emergency', async () => {
     const engine = new PracticeEngine();
     await engine.start(ctx());
     await engine.reply('chest feels odd');
     const next = await engine.reply(opt(0, 2));
     expect(next.result).toBeUndefined();
+    expect(next.answered).toBe(1);
     expect(next.message).toBe(questionBanks.English[1].message);
+
+    const unsure = await interview(new PracticeEngine(), ctx(), 'unwell', [opt(0, 2), ...MILD.slice(1)]);
+    expect(last(unsure).result?.light).toBe('yellow');
 
     const answers = MILD.map((a, q) => (q === 5 ? 'yes' : a));
     const turns = await interview(new PracticeEngine(), ctx(), 'unwell', answers);
@@ -362,45 +380,78 @@ describe('PracticeEngine emergencies', () => {
     expect(turn.answered).toBe(1);
   });
 
-  // The other direction: a reply that starts with a clear no, or is only a word that merely
-  // begins with the same letters as a yes word, must not become yes.
+  // Final review C1: only a clear no carries on with no penalty. A clear no is a tap on "None of
+  // these", or a reply whose every word is a no word ("no", "nahi", "nhi", "na", "none", Hindi
+  // "nahin" ...), a polite word ("ji", "jee", Hindi "ji"), "kuch" / "koi", or a word of the "None of
+  // these" option, with at least one real no among them.
   it.each([
-    'No',
-    'no.',
-    'No, none of these',
-    'None of these',
-    'nahi',
-    'Nahi hai',
-    'nahin',
-    'inmein se kuch nahi',
-    'Inmein se kuch nahi',
-    'Not sure',
-    'Pata nahi',
-    'नही\u0902',
-    'नही\u0902।',
-    'इनमें से कुछ नही\u0902',
-    'पता नही\u0902',
-    'yesterday it hurt',
-    'hanging on',
-    'hai nahi',
-    'nahi ji',
-    'ji nahi',
-    'Ji nahin.',
-    'ji, nahi',
-    'ji nai',
-    'जी नही\u0902',
-    'जी नही\u0902।',
-    'जी नही\u0902 जी',
-    'जी नही',
-    'no, ji',
-    'नही\u0902 जी',
-  ])('typing "%s" to question 1 is not yes: the interview carries on', async (answer) => {
+    ['English', 'No'],
+    ['English', 'no.'],
+    ['English', 'nope'],
+    ['English', 'none'],
+    ['English', 'No, none of these'],
+    ['English', 'None of these'],
+    ['English', 'no no'],
+    ['Hinglish', 'nahi'],
+    ['Hinglish', 'nahin'],
+    ['Hinglish', 'nhi'],
+    ['Hinglish', 'nai'],
+    ['Hinglish', 'na'],
+    ['Hinglish', 'naa'],
+    ['Hinglish', 'inmein se kuch nahi'],
+    ['Hinglish', 'Inmein se kuch nahi'],
+    ['Hinglish', 'kuch nahi'],
+    ['Hinglish', 'koi nahi'],
+    ['Hinglish', 'nahi ji'],
+    ['Hinglish', 'ji nahi'],
+    ['Hinglish', 'ji nhi'],
+    ['Hinglish', 'jee nahi'],
+    ['Hinglish', 'Ji nahin.'],
+    ['Hinglish', 'ji, nahi'],
+    ['Hinglish', 'ji nai'],
+    ['Hinglish', 'no, ji'],
+    ['Hindi', 'नही\u0902'],
+    ['Hindi', 'नही\u0902\u0964'],
+    ['Hindi', 'नही\u0901'],
+    ['Hindi', 'नही'],
+    ['Hindi', 'ना'],
+    ['Hindi', 'इनमे\u0902 से कुछ नही\u0902'],
+    ['Hindi', 'कुछ नही\u0902'],
+    ['Hindi', 'कोई नही\u0902'],
+    ['Hindi', 'जी नही\u0902'],
+    ['Hindi', 'जी नही\u0902\u0964'],
+    ['Hindi', 'जी नही\u0902 जी'],
+    ['Hindi', 'जी नही'],
+    ['Hindi', 'नही\u0902 जी'],
+  ])('a clear no to question 1 (%s) %j carries on with no penalty', async (_lang, answer) => {
     const engine = new PracticeEngine();
     await engine.start(ctx());
     await engine.reply('chest feels odd');
     const turn = await engine.reply(answer);
     expect(turn.result).toBeUndefined();
     expect(turn.answered).toBe(1);
+
+    const turns = await interview(new PracticeEngine(), ctx(), 'unwell', [answer, ...MILD.slice(1)]);
+    expect(last(turns).result?.light).toBe('green');
+  });
+
+  it.each([
+    ['English', opt(0, 2, 'English')],
+    ['Hinglish', opt(0, 2, 'Hinglish')],
+    ['Hindi', opt(0, 2, 'Hindi')],
+  ])('"Not sure" at question 1 in %s carries on, and the result is at least yellow', async (_lang, answer) => {
+    const engine = new PracticeEngine();
+    await engine.start(ctx());
+    await engine.reply('chest feels odd');
+    const turn = await engine.reply(answer);
+    expect(turn.result).toBeUndefined();
+    expect(turn.answered).toBe(1);
+
+    const calm = await interview(new PracticeEngine(), ctx(), 'unwell', [answer, ...MILD.slice(1)]);
+    expect(last(calm).result?.light).toBe('yellow');
+    // The floor only lifts green: worse answers still reach red.
+    const worse = await interview(new PracticeEngine(), ctx(), 'unwell', [answer, ...scored(2, 2, 0).slice(1)]);
+    expect(last(worse).result?.light).toBe('red');
   });
 
   // Mixed or unclear: these start with an unambiguous yes word, so they err towards red.
@@ -590,4 +641,382 @@ describe('PracticeEngine: every backstop probe', () => {
       expect(turn.answered).toBe(0);
     },
   );
+});
+
+// Final review C1, probe by probe, in English, Hinglish and Hindi.
+describe('PracticeEngine emergency question (C1)', () => {
+  /** A fresh engine with the complaint given; question 1 is being asked. */
+  async function atQuestion1(lang: Lang = 'English') {
+    const engine = new PracticeEngine();
+    await engine.start(ctx({ lang }));
+    await engine.reply('unwell');
+    return engine;
+  }
+
+  // Naming one of the listed signs, in any language and any words, is yes.
+  it.each([
+    ['chest', 'English', 'chest pain'],
+    ['chest', 'Hinglish', 'seene mein dard'],
+    ['chest', 'Hinglish', 'chhati mein dard'],
+    ['chest', 'Hindi', 'सीने मे\u0902 दर्द'],
+    ['chest', 'Hindi', 'छाती मे\u0902 दर्द'],
+    ['fainting', 'English', 'fainting'],
+    ['fainting', 'English', 'I feel faint'],
+    ['fainting', 'Hinglish', 'behoshi'],
+    ['fainting', 'Hindi', 'बेहोशी'],
+    ['breathing', 'English', 'breathing problem'],
+    ['breathing', 'English', 'short of breath'],
+    ['breathing', 'Hinglish', 'saans lene mein dikkat'],
+    ['breathing', 'Hinglish', 'sans phool rahi'],
+    ['breathing', 'Hindi', 'सा\u0901स लेने मे\u0902 दिक्कत'],
+    ['breathing', 'Hindi', 'सा\u0902स फूल रही'],
+    ['bleeding', 'English', 'bleeding'],
+    ['bleeding', 'Hinglish', 'khoon beh raha'],
+    ['bleeding', 'Hindi', 'खून बह रहा'],
+    ['bleeding', 'Hindi', 'ख\u093Cून बह रहा'],
+    ['weakness', 'English', 'weakness on one side'],
+    ['weakness', 'English', 'my arm feels weak'],
+    ['weakness', 'Hinglish', 'ek taraf kamzori'],
+    ['weakness', 'Hinglish', 'kamjori hai'],
+    ['weakness', 'Hindi', 'एक तरफ कमज\u093Cोरी'],
+    ['weakness', 'Hindi', 'कमजोरी है'],
+  ])('naming a sign (%s, %s) %j is red at once', async (_sign, lang, answer) => {
+    const engine = await atQuestion1(lang as Lang);
+    const turn = await engine.reply(answer);
+    expect(turn.result?.light).toBe('red');
+    // 1 when question 1 reads the sign; 0 when the backstop (which now knows fainting) catches it first.
+    expect(turn.answered).toBeLessThanOrEqual(1);
+    expect(turn.options).toEqual([]);
+  });
+
+  // A yes word anywhere in the reply, however it is glued to emoji, zero-width or fullwidth marks.
+  it.each([
+    ['English', 'yeah'],
+    ['English', 'yep'],
+    ['English', 'yup'],
+    ['English', 'yes\uD83D\uDC4D'],
+    ['English', 'yes\uFF01'],
+    ['English', 'yes\u200B'],
+    ['English', '\uFEFFYes'],
+    ['English', 'I think yes'],
+    ['Hinglish', 'haanji'],
+    ['Hinglish', 'hanji'],
+    ['Hinglish', 'haa'],
+    ['Hinglish', 'haan\uD83D\uDE22'],
+    ['Hinglish', 'shayad haan'],
+    ['Hindi', 'हा\u0901जी'],
+    ['Hindi', 'हा\u0902जी'],
+    ['Hindi', 'हा\u0901'],
+    ['Hindi', 'हा\u0902'],
+    ['Hindi', 'शायद हा\u0901'],
+  ])('a yes word (%s) %j is red at once', async (lang, answer) => {
+    const engine = await atQuestion1(lang as Lang);
+    const turn = await engine.reply(answer);
+    expect(turn.result?.light).toBe('red');
+    expect(turn.answered).toBe(1);
+  });
+
+  // Anything else is unclear: question 1 is asked once more, with its buttons, and not counted.
+  const UNCLEAR: Array<[Lang, string]> = [
+    ['English', 'maybe'],
+    ['English', 'I think so'],
+    ['English', 'yesterday it hurt'],
+    ['English', 'hanging on'],
+    ['Hinglish', 'thoda sa'],
+    ['Hinglish', 'shayad'],
+    ['Hinglish', 'Nahi hai'],
+    ['Hinglish', 'hai nahi'],
+    ['Hinglish', 'hai na'],
+    ['Hindi', 'शायद'],
+    ['Hindi', 'थो\u0921\u093Cा सा'],
+    ['Hindi', 'पता नही\u0902 है'],
+  ];
+
+  it.each(UNCLEAR)('an unclear reply (%s) %j is asked again once, with the buttons, in its language', async (_lang, answer) => {
+    const engine = await atQuestion1();
+    const turn = await engine.reply(answer);
+    const lang = detectLanguage(answer, 'English'); // the language the reply is read as
+    expect(turn.result).toBeUndefined();
+    expect(turn.answered).toBe(0);
+    expect(turn.options).toEqual(questionBanks[lang][0].options);
+    expect(turn.message).toBe(`${pleaseTapLine(lang)} ${questionBanks[lang][0].message}`);
+  });
+
+  it.each(UNCLEAR)('unclear twice (%s) %j is taken as "Not sure": it carries on, and the result is not green', async (_lang, answer) => {
+    const engine = await atQuestion1();
+    await engine.reply(answer);
+    const second = await engine.reply(answer);
+    expect(second.result).toBeUndefined();
+    expect(second.answered).toBe(1);
+
+    const turns = await interview(new PracticeEngine(), ctx(), 'unwell', [answer, answer, ...MILD.slice(1)]);
+    expect(last(turns).result?.light).toBe('yellow');
+  });
+
+  it('after the second asking, a clear no carries on with no penalty, and a yes or a sign is red', async () => {
+    const calm = await interview(new PracticeEngine(), ctx(), 'unwell', ['maybe', 'no', ...MILD.slice(1)]);
+    expect(last(calm).result?.light).toBe('green');
+
+    for (const answer of ['haan', 'chest pain', opt(0, 1, 'Hindi')]) {
+      const engine = await atQuestion1();
+      await engine.reply('maybe');
+      expect({ answer, light: (await engine.reply(answer)).result?.light }).toEqual({ answer, light: 'red' });
+    }
+
+    const unsure = await interview(new PracticeEngine(), ctx(), 'unwell', ['maybe', opt(0, 2), ...MILD.slice(1)]);
+    expect(last(unsure).result?.light).toBe('yellow');
+  });
+
+  it('asks question 1 again only once', async () => {
+    const engine = await atQuestion1();
+    const first = await engine.reply('maybe');
+    expect(first.answered).toBe(0);
+    const second = await engine.reply('maybe');
+    expect(second.answered).toBe(1);
+    expect(second.message).toBe(questionBanks.English[1].message);
+  });
+
+  it('the urgent backstop still comes first: urgent words after an unclear reply are red', async () => {
+    const engine = await atQuestion1();
+    await engine.reply('maybe');
+    const turn = await engine.reply('cant breathe');
+    expect(turn.result?.light).toBe('red');
+    expect(turn.answered).toBe(0);
+  });
+
+  it('no probe row of C1 can end green any more', async () => {
+    const PROBES = [
+      'chest pain',
+      'seene mein dard',
+      'fainting',
+      'breathing problem',
+      'saans lene mein dikkat',
+      'khoon beh raha',
+      'yeah',
+      'yep',
+      'haanji',
+      'hanji',
+      'हा\u0901जी',
+      'yes\uD83D\uDC4D',
+      'maybe',
+      'I think so',
+      'thoda sa',
+      opt(0, 2),
+    ];
+    for (const probe of PROBES) {
+      // The probe (twice, in case it is asked again), then the calm answers to the rest.
+      const engine = new PracticeEngine();
+      await engine.start(ctx());
+      await engine.reply('unwell');
+      let turn = await engine.reply(probe);
+      if (turn.result === undefined && turn.answered === 0) turn = await engine.reply(probe);
+      for (const answer of MILD.slice(1)) if (turn.result === undefined) turn = await engine.reply(answer);
+      expect(turn.result).toBeDefined();
+      expect({ probe, green: turn.result?.light === 'green' }).toEqual({ probe, green: false });
+    }
+  });
+});
+
+// Final review C2, probe by probe, in English, Hinglish and Hindi.
+describe('PracticeEngine scored questions (C2)', () => {
+  const C2: Array<[Lang, string, string, string]> = [
+    ['English', 'very bad, cannot get up', 'getting worse quickly', 'not drinking at all'],
+    ['Hinglish', 'bahut zyada', 'badh raha hai', 'peshab kam'],
+    ['Hindi', 'बहुत ज\u093C्यादा', 'ब\u0922\u093C रहा है', 'पेशाब कम'],
+  ];
+
+  it.each(C2)('%s: each typed answer is asked again with its buttons, in that language', async (lang, severity, trend, intake) => {
+    const engine = new PracticeEngine();
+    await engine.start(ctx());
+    await engine.reply('unwell');
+    for (const answer of MILD.slice(0, 3)) await engine.reply(answer);
+
+    for (const [q, typed] of [
+      [3, severity],
+      [4, trend],
+      [6, intake],
+    ] as const) {
+      const again = await engine.reply(typed);
+      const shown = detectLanguage(typed, lang); // the language the reply is read as
+      expect(again.result).toBeUndefined();
+      expect(again.answered).toBe(q);
+      expect(again.options).toEqual(questionBanks[shown][q].options);
+      expect(again.message).toBe(`${pleaseTapBestLine(shown)} ${questionBanks[shown][q].message}`);
+      const next = await engine.reply(typed); // typed again: counted as the most concerning option
+      expect(next.answered).toBe(q + 1);
+      if (q === 4) await engine.reply(MILD[5]); // question 6 is not scored
+    }
+  });
+
+  it.each(C2)('%s: all three typed twice is red (2 + 1 + 2), never green', async (_lang, severity, trend, intake) => {
+    const answers = MILD.flatMap((a, q) => {
+      if (q === 3) return [severity, severity];
+      if (q === 4) return [trend, trend];
+      if (q === 6) return [intake, intake];
+      return [a];
+    });
+    const turns = await interview(new PracticeEngine(), ctx(), 'unwell', answers);
+    expect(last(turns).result?.light).toBe('red');
+  });
+
+  it.each([
+    ['severity, as Severe (2)', 3, 1],
+    ['trend, as Getting worse (1)', 4, 2],
+    ['intake, as Much less urine (2)', 6, 3],
+  ] as const)('%s: typed twice alone it makes the result yellow, not green', async (_name, q, column) => {
+    for (const row of C2) {
+      const text = row[column];
+      const answers = MILD.flatMap((a, i) => (i === q ? [text, text] : [a]));
+      const turns = await interview(new PracticeEngine(), ctx(), 'unwell', answers);
+      expect({ lang: row[0], light: last(turns).result?.light }).toEqual({ lang: row[0], light: 'yellow' });
+    }
+  });
+
+  it('a tap after the second asking counts as tapped: green is still reachable', async () => {
+    for (const [lang, severity, trend, intake] of C2) {
+      const answers = MILD.flatMap((a, q) => {
+        if (q === 3) return [severity, opt(3, 0, lang)];
+        if (q === 4) return [trend, opt(4, 0, lang)];
+        if (q === 6) return [intake, opt(6, 0, lang)];
+        return [a];
+      });
+      const turns = await interview(new PracticeEngine(), ctx(), 'unwell', answers);
+      expect({ lang, light: last(turns).result?.light }).toEqual({ lang, light: 'green' });
+    }
+  });
+
+  it('the questions without options still take free text and move on', async () => {
+    const engine = new PracticeEngine();
+    await engine.start(ctx());
+    await engine.reply('unwell');
+    await engine.reply(opt(0, 0));
+    expect((await engine.reply('since yesterday morning')).answered).toBe(2);
+    expect((await engine.reply('in my lower back')).answered).toBe(3);
+  });
+});
+
+// Final review I2: "I will describe them / it" asks for the description, and the description goes
+// through the backstop before the next question.
+describe('PracticeEngine describe options (I2)', () => {
+  const LANGS: Lang[] = ['English', 'Hinglish', 'Hindi'];
+
+  /** An engine at question `q` (0-based), every earlier question answered calmly. */
+  async function atQuestion(q: number) {
+    const engine = new PracticeEngine();
+    await engine.start(ctx());
+    await engine.reply('unwell');
+    for (const answer of MILD.slice(0, q)) await engine.reply(answer);
+    return engine;
+  }
+
+  it.each(LANGS)('tapping the describe option at question 6 (%s) asks for the description, counting nothing', async (lang) => {
+    const engine = await atQuestion(5);
+    const turn = await engine.reply(opt(5, 1, lang));
+    expect(turn.result).toBeUndefined();
+    expect(turn.message).toBe(ownWordsLine(lang));
+    expect(turn.options).toEqual([]);
+    expect(turn.answered).toBe(5);
+
+    const next = await engine.reply('a little fever since yesterday');
+    expect(next.answered).toBe(6);
+    expect(next.message).toBe(questionBanks.English[6].message);
+    expect(next.result).toBeUndefined();
+  });
+
+  it.each(LANGS)('tapping the describe option at question 8 (%s) asks for the description before the result', async (lang) => {
+    const engine = await atQuestion(7);
+    const turn = await engine.reply(opt(7, 1, lang));
+    expect(turn.result).toBeUndefined();
+    expect(turn.message).toBe(ownWordsLine(lang));
+    expect(turn.options).toEqual([]);
+    expect(turn.answered).toBe(7);
+
+    const final = await engine.reply('I take medicine for sugar');
+    expect(final.answered).toBe(8);
+    expect(final.result?.light).toBe('green');
+  });
+
+  it.each([
+    ['English', 'she is 8 months pregnant and bleeding heavily'],
+    ['Hinglish', 'bahut khoon beh raha hai'],
+    ['Hindi', 'बहुत खून बह रहा है'],
+  ])('a description (%s) %j with urgent words is red at once, at question 6 or 8', async (lang, description) => {
+    for (const q of [5, 7]) {
+      const engine = await atQuestion(q);
+      await engine.reply(opt(q, 1, lang as Lang));
+      const turn = await engine.reply(description);
+      expect({ q, light: turn.result?.light }).toEqual({ q, light: 'red' });
+      expect(turn.answered).toBe(q);
+    }
+  });
+
+  it('text typed after the result is still ignored', async () => {
+    const engine = await atQuestion(7);
+    await engine.reply(opt(7, 1));
+    const final = await engine.reply('nothing else');
+    expect(final.result?.light).toBe('green');
+    expect(await engine.reply('she is 8 months pregnant and bleeding heavily')).toBe(final);
+  });
+});
+
+describe('PracticeEngine self-harm wording', () => {
+  it.each([
+    ['English', 'I want to die'],
+    ['Hinglish', 'marna chahta hoon'],
+    ['Hindi', 'आत्महत्या करना चाहता हू\u0901'],
+  ])('in the complaint (%s) %j: red, with the Tele-MANAS line first', async (lang, complaint) => {
+    const engine = new PracticeEngine();
+    await engine.start(ctx({ lang: lang as Lang }));
+    const turn = await engine.reply(complaint);
+    expect(turn.result?.light).toBe('red');
+    expect(turn.result?.doNow[0]).toBe(selfHarmLine(lang as Lang));
+    expect(turn.result).toEqual(emergencyResult(lang as Lang, true));
+  });
+
+  it('mid-interview too', async () => {
+    const engine = new PracticeEngine();
+    await engine.start(ctx());
+    await engine.reply('headache');
+    await engine.reply(opt(0, 0));
+    const turn = await engine.reply('I want to kill myself');
+    expect(turn.result?.light).toBe('red');
+    expect(turn.result?.doNow[0]).toMatch(/Tele-MANAS 14416/);
+  });
+
+  it('other red results have no Tele-MANAS line', async () => {
+    const breathing = new PracticeEngine();
+    await breathing.start(ctx());
+    expect((await breathing.reply('cant breathe')).result).toEqual(emergencyResult('English'));
+
+    const yes = new PracticeEngine();
+    await yes.start(ctx());
+    await yes.reply('unwell');
+    expect((await yes.reply(opt(0, 1))).result).toEqual(emergencyResult('English'));
+
+    const scoredRed = await interview(new PracticeEngine(), ctx(), 'unwell', scored(2, 2, 0));
+    expect(last(scoredRed).result).toEqual(emergencyResult('English'));
+  });
+});
+
+describe('PracticeEngine replay (resume)', () => {
+  // An unfinished check-in is resumed by replaying the stored replies through a fresh engine, so a
+  // re-asked question and a description in progress must come back exactly as they were.
+  it('replaying the same replies ends on the same turn, mid re-ask and mid description', async () => {
+    const replies = ['unwell', 'maybe', opt(0, 0), 'since yesterday', 'my head', 'quite bad', opt(3, 1), opt(4, 0), opt(5, 1)];
+    const first = new PracticeEngine();
+    await first.start(ctx());
+    const turns: EngineTurn[] = [];
+    for (const reply of replies) turns.push(await first.reply(reply));
+
+    const replayed = new PracticeEngine();
+    await replayed.start(ctx());
+    let turn: EngineTurn | undefined;
+    for (const reply of replies) turn = await replayed.reply(reply);
+    expect(turn).toEqual(turns[turns.length - 1]);
+    expect(turn?.message).toBe(ownWordsLine('English'));
+    expect(turn?.answered).toBe(5);
+
+    // The two engines carry on identically from here.
+    expect(await replayed.reply('a mild fever')).toEqual(await first.reply('a mild fever'));
+  });
 });

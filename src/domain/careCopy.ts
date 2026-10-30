@@ -67,8 +67,57 @@ export function closingMessage(light: Light, lang: Lang): string {
   );
 }
 
-/** Red: get help now. Used for a clear emergency and for answers that add up to red. */
-export function emergencyResult(lang: Lang): TriageSuggestion {
+/**
+ * Asked with the emergency question's buttons again when a typed reply to it is neither a clear no
+ * nor a yes.
+ */
+export function pleaseTapLine(lang: Lang): string {
+  return pick(
+    lang,
+    'Please tap the answer that fits.',
+    'कृपया जो जवाब सही हो, उस पर टैप करें।',
+    'Kripya jo jawab sahi ho, us par tap karein.',
+  );
+}
+
+/** Asked with a scored question's buttons again when a typed reply matches none of them. */
+export function pleaseTapBestLine(lang: Lang): string {
+  return pick(
+    lang,
+    'Please tap the answer that fits best.',
+    'कृपया जो जवाब सबसे सही हो, उस पर टैप करें।',
+    'Kripya jo jawab sabse sahi ho, us par tap karein.',
+  );
+}
+
+/** Asked after "I will describe them / it": the next reply is the description. */
+export function ownWordsLine(lang: Lang): string {
+  return pick(lang, 'Please tell me in your own words.', 'कृपया अपने शब्दों में बताइए।', 'Kripya apne shabdon mein bataiye.');
+}
+
+/**
+ * The first thing to do on a red result that came from words about ending one's life: the free
+ * national mental-health helpline (Tele-MANAS), or 112.
+ */
+export function selfHarmLine(lang: Lang): string {
+  return pick(
+    lang,
+    'If you are thinking of ending your life, call Tele-MANAS 14416 (free, 24\u00D77) or 112.',
+    'अगर आप अपनी जान लेने की सोच रहे हैं, तो टेली-मानस 14416 (मुफ\u093C्त, 24\u00D77) या 112 पर कॉल करें।',
+    'Agar aap apni jaan lene ki soch rahe hain, toh Tele-MANAS 14416 (muft, 24\u00D77) ya 112 par call karein.',
+  );
+}
+
+/**
+ * Red: get help now. Used for a clear emergency and for answers that add up to red. When the
+ * emergency was words about ending one's life (`selfHarm`), the Tele-MANAS line comes first.
+ */
+export function emergencyResult(lang: Lang, selfHarm = false): TriageSuggestion {
+  const result = redResult(lang);
+  return selfHarm ? { ...result, doNow: [selfHarmLine(lang), ...result.doNow] } : result;
+}
+
+function redResult(lang: Lang): TriageSuggestion {
   return {
     light: 'red',
     heading: pick(lang, 'Get urgent medical help', 'अभी डॉक्टर की मदद लें', 'Abhi doctor ki madad lein'),

@@ -4,11 +4,19 @@
 //
 // Pure logic: no randomness and no clock. The time comes in through `start(ctx)`.
 
-import { closingMessage, openingMessage, practiceResult } from '../domain/careCopy';
+import {
+  closingMessage,
+  emergencyResult,
+  openingMessage,
+  ownWordsLine,
+  pleaseTapBestLine,
+  pleaseTapLine,
+  practiceResult,
+} from '../domain/careCopy';
 import { detectLanguage } from '../domain/language';
 import { QUESTION_COUNT, findOptionIndex, questionBanks } from '../domain/questions';
 import type { Lang, Light, Member } from '../domain/types';
-import { hasUrgentWords } from '../domain/urgent';
+import { hasSelfHarmWords, hasUrgentWords, normaliseForMatching } from '../domain/urgent';
 import type { CareContext, CareEngine, EngineTurn } from './CareEngine';
 
 // Which answers count. Questions and options are numbered from 0, in every language, so a
@@ -16,29 +24,109 @@ import type { CareContext, CareEngine, EngineTurn } from './CareEngine';
 
 /** Question 1: "Are there any emergency warning signs now?" */
 const EMERGENCY_QUESTION = 0;
-/** Its option "Yes · one of these". */
+/** Its options: "None of these", "Yes · one of these", "Not sure". */
+const NONE_OPTION = 0;
 const YES_OPTION = 1;
-/**
- * Someone who types a yes word to that question means yes, however they punctuate it: "Yes.",
- * "haan ji", "हाँ।", "yes, chest pain". Only the first word counts. A reply that starts with
- * "no" or "nahi" is never yes. A mixed one such as "haan nahi" does count as yes, because
- * carrying on after a possible yes is the dangerous mistake. Hindi spells हाँ with either nasal mark.
- */
-const YES_WORDS = new Set(['yes', 'haan', 'han', 'ha', 'ji', 'हा\u0901', 'हा\u0902', 'जी']);
-/** What ends a word: spaces and punctuation, including the Hindi full stop (danda). */
-const WORD_END = /[\s,.;:!?()"'\u2018\u2019\u201C\u201D\u2013\u2014\u2026\u00B7\u0964\u0965-]+/;
+const NOT_SURE_OPTION = 2;
 
 /**
- * "ji" / "जी" is a polite word that goes with either answer: "ji haan" is yes, but "ji nahi" and
- * "जी नहीं" are the ordinary polite no. So it counts as yes unless the next word is a no word.
+ * Splits a reply into words. Anything that is not a letter or a combining mark ends a word, so
+ * punctuation, emoji, digits, zero-width and fullwidth marks never hide one ("yes👍", "हा\u0901।").
+ * Built at run time so an engine without Unicode property escapes falls back to Latin and
+ * Devanagari letters instead of failing to load.
  */
-const POLITE_WORDS = new Set(['ji', 'जी']);
-const NO_WORDS = new Set(['no', 'nahi', 'nahin', 'nai', 'not', 'never', 'नही', 'नही\u0901', 'नही\u0902']);
+const NOT_A_LETTER = ((): RegExp => {
+  try {
+    return new RegExp('[^\\p{L}\\p{M}]+', 'u');
+  } catch {
+    return /[^a-z\u00C0-\u024F\u0900-\u0963\u0971-\u097F]+/;
+  }
+})();
 
-function startsWithYes(reply: string): boolean {
-  const [first, second] = reply.normalize('NFC').toLowerCase().split(WORD_END).filter((word) => word !== '');
-  if (first === undefined || !YES_WORDS.has(first)) return false;
-  return !(POLITE_WORDS.has(first) && second !== undefined && NO_WORDS.has(second));
+function wordsOf(reply: string): string[] {
+  return normaliseForMatching(reply)
+    .split(NOT_A_LETTER)
+    .filter((word) => word !== '');
+}
+
+// How a typed reply to the emergency question is read (final review C1). Only a clear no carries
+// on with no penalty; a yes word or a named warning sign is yes; anything else is unclear.
+
+/** Words that say no. नही\u0902 is accepted with either nasal mark or none. */
+const NO_WORDS = new Set(['no', 'nope', 'nahi', 'nahin', 'nhi', 'nai', 'na', 'naa', 'none', 'नही\u0902', 'नही\u0901', 'नही', 'ना']);
+/** Polite words that go with either answer: "ji haan" is yes, "ji nahi" is no. */
+const POLITE_WORDS = new Set(['ji', 'jee', 'जी']);
+/**
+ * Words that may stand beside a no without changing it: the polite words, "kuch" / "koi" ("kuch
+ * nahi", "koi nahi", and कुछ / कोई in Hindi), and the words of the "None of these" option in every
+ * language ("No, none of these", "inmein se kuch nahi").
+ */
+const BESIDE_NO = new Set([
+  ...POLITE_WORDS,
+  'kuch',
+  'koi',
+  'कुछ',
+  'कोई',
+  ...Object.values(questionBanks).flatMap((bank) => wordsOf(bank[EMERGENCY_QUESTION].options[NONE_OPTION])),
+]);
+/** Words that say yes. हा\u0901 is accepted with either nasal mark. */
+const YES_WORDS = new Set([
+  'yes',
+  'yeah',
+  'yep',
+  'yup',
+  'haan',
+  'han',
+  'ha',
+  'haa',
+  'haanji',
+  'hanji',
+  'हा\u0901',
+  'हा\u0902',
+  'हा\u0901जी',
+  'हा\u0902जी',
+]);
+/** Words that name one of the question's warning signs, whole. */
+const SIGN_WORDS = new Set(['saans', 'sans', 'saanse', 'seena', 'seene', 'chhati', 'chhaati', 'सीना', 'सीने', 'छाती']);
+/** Beginnings of words that name a warning sign: "breath" covers breathe, breathing, breathless. */
+const SIGN_STEMS = [
+  'breath',
+  'chest',
+  'faint',
+  'behosh',
+  'weak',
+  'kamzor',
+  'kamjor',
+  'bleed',
+  'khoon',
+  'khun',
+  'सा\u0901स',
+  'सा\u0902स',
+  'बेहोश',
+  'कमज\u093Cोर',
+  'कमजोर',
+  'खून',
+  'ख\u093Cून',
+];
+
+/** How a typed reply to the emergency question reads. */
+type EmergencyReading = 'no' | 'yes' | 'unclear';
+
+function readEmergencyReply(reply: string): EmergencyReading {
+  const words = wordsOf(reply);
+  const isNo = (word: string) => NO_WORDS.has(word);
+  const sitsWithNo = (word: string) => isNo(word) || BESIDE_NO.has(word);
+
+  // A clear no: every word belongs with a no, and at least one of them really is no.
+  if (words.length > 0 && words.every(sitsWithNo) && words.some(isNo)) return 'no';
+
+  // "ji" / "जी" at the start is yes unless a no word follows it, as in "ji nahi".
+  const [first, second] = words;
+  const politeYes = first !== undefined && POLITE_WORDS.has(first) && (second === undefined || !sitsWithNo(second));
+  const namesASign = words.some((word) => SIGN_WORDS.has(word) || SIGN_STEMS.some((stem) => word.startsWith(stem)));
+  if (politeYes || namesASign || words.some((word) => YES_WORDS.has(word))) return 'yes';
+
+  return 'unclear';
 }
 
 /** Points for each option of the questions that score; every other question scores 0. */
@@ -50,6 +138,9 @@ const OPTION_POINTS: Record<number, readonly number[]> = {
   // Question 7, drinking / eating / urine: All as usual, Drinking or eating less, Much less urine, Not sure
   6: [0, 1, 2, 0],
 };
+
+/** The "I will describe them / it" option of questions 6 and 8, by question. */
+const DESCRIBE_OPTION: Record<number, number> = { 5: 1, 7: 1 };
 
 /** A baby under one year old can get unwell quickly, so it adds a point. */
 const INFANT_POINT = 1;
@@ -70,6 +161,12 @@ type Session = {
   /** Questions answered so far; also the index of the question currently asked. */
   answered: number;
   score: number;
+  /** The question now asked has already been asked again after an unclear reply. */
+  askedAgain: boolean;
+  /** "I will describe them / it" was tapped: the next reply is the description. */
+  describing: boolean;
+  /** "Not sure" (or unclear twice) at the emergency question: the result can never be green. */
+  unsureOfEmergency: boolean;
   /** The turn most recently returned. */
   turn: EngineTurn;
 };
@@ -84,7 +181,17 @@ export class PracticeEngine implements CareEngine {
       answered: 0,
       expected: QUESTION_COUNT,
     };
-    this.session = { member: ctx.member, lang: ctx.lang, phase: 'complaint', answered: 0, score: 0, turn };
+    this.session = {
+      member: ctx.member,
+      lang: ctx.lang,
+      phase: 'complaint',
+      answered: 0,
+      score: 0,
+      askedAgain: false,
+      describing: false,
+      unsureOfEmergency: false,
+      turn,
+    };
     return turn;
   }
 
@@ -102,29 +209,73 @@ export class PracticeEngine implements CareEngine {
   }
 
   private takeComplaint(session: Session, complaint: string): EngineTurn {
-    if (hasUrgentWords(complaint)) return this.finish(session, 'red', complaint);
+    if (hasUrgentWords(complaint)) {
+      return this.finish(session, 'red', { complaint, selfHarm: hasSelfHarmWords(complaint) });
+    }
     session.phase = 'questions';
     return { ...this.question(session), complaint };
   }
 
   private takeAnswer(session: Session, reply: string): EngineTurn {
     // Urgent words anywhere end the check-in at once. The reply is not counted as an answer.
-    if (hasUrgentWords(reply)) return this.finish(session, 'red');
+    if (hasUrgentWords(reply)) return this.finish(session, 'red', { selfHarm: hasSelfHarmWords(reply) });
+
+    // The description asked for after "I will describe them / it": it has passed the backstop.
+    if (session.describing) {
+      session.describing = false;
+      return this.next(session);
+    }
 
     const asked = session.answered;
     const option = findOptionIndex(asked, reply);
-    session.answered += 1;
+    if (asked === EMERGENCY_QUESTION) return this.takeEmergencyAnswer(session, reply, option);
 
-    if (asked === EMERGENCY_QUESTION && (option === YES_OPTION || startsWithYes(reply))) {
-      return this.finish(session, 'red');
+    const points = OPTION_POINTS[asked];
+    if (points !== undefined) {
+      // Free text that matches no option is asked again once, with the buttons. Typed again, it
+      // counts as the most concerning option: green needs every scored answer tapped.
+      if (option === -1 && !session.askedAgain) return this.askAgain(session, pleaseTapBestLine(session.lang));
+      session.score += option === -1 ? Math.max(...points) : (points[option] ?? 0);
+      return this.next(session);
     }
 
-    // Free text matches no option (-1), so it finds no points and scores 0.
-    session.score += OPTION_POINTS[asked]?.[option] ?? 0;
+    if (option !== -1 && option === DESCRIBE_OPTION[asked]) {
+      session.describing = true;
+      return { message: ownWordsLine(session.lang), options: [], answered: asked, expected: QUESTION_COUNT };
+    }
+    return this.next(session);
+  }
+
+  /**
+   * Question 1. A tap, or a clear no typed, carries on with no penalty. "Yes", a yes word or a named
+   * warning sign is red at once. Anything else is asked again once; unclear twice counts as "Not
+   * sure", which carries on but keeps the result from being green.
+   */
+  private takeEmergencyAnswer(session: Session, reply: string, option: number): EngineTurn {
+    let reading: EmergencyReading | 'not sure';
+    if (option === NONE_OPTION) reading = 'no';
+    else if (option === YES_OPTION) reading = 'yes';
+    else if (option === NOT_SURE_OPTION) reading = 'not sure';
+    else reading = readEmergencyReply(reply);
+
+    if (reading === 'yes') {
+      session.answered += 1;
+      return this.finish(session, 'red');
+    }
+    if (reading === 'unclear' && !session.askedAgain) return this.askAgain(session, pleaseTapLine(session.lang));
+    if (reading !== 'no') session.unsureOfEmergency = true;
+    return this.next(session);
+  }
+
+  /** Count the question just answered, then ask the next one or give the result. */
+  private next(session: Session): EngineTurn {
+    session.answered += 1;
+    session.askedAgain = false;
     if (session.answered < QUESTION_COUNT) return this.question(session);
 
     const infant = session.member.age < 1 ? INFANT_POINT : 0;
-    return this.finish(session, lightFor(session.score + infant));
+    const light = lightFor(session.score + infant);
+    return this.finish(session, light === 'green' && session.unsureOfEmergency ? 'yellow' : light);
   }
 
   /** The turn that asks the next unanswered question, in the current language. */
@@ -133,17 +284,27 @@ export class PracticeEngine implements CareEngine {
     return { message, options: [...options], answered: session.answered, expected: QUESTION_COUNT };
   }
 
+  /** The current question once more, after `line`, with its buttons. Nothing is counted. */
+  private askAgain(session: Session, line: string): EngineTurn {
+    session.askedAgain = true;
+    const turn = this.question(session);
+    return { ...turn, message: `${line} ${turn.message}` };
+  }
+
   /** The last turn: the closing line and the result. */
-  private finish(session: Session, light: Light, complaint?: string): EngineTurn {
+  private finish(session: Session, light: Light, extra: { complaint?: string; selfHarm?: boolean } = {}): EngineTurn {
     session.phase = 'done';
     const turn: EngineTurn = {
       message: closingMessage(light, session.lang),
       options: [],
       answered: session.answered,
       expected: QUESTION_COUNT,
-      result: practiceResult(light, session.lang, session.member),
+      result:
+        light === 'red' && extra.selfHarm === true
+          ? emergencyResult(session.lang, true)
+          : practiceResult(light, session.lang, session.member),
     };
-    if (complaint !== undefined) turn.complaint = complaint;
+    if (extra.complaint !== undefined) turn.complaint = extra.complaint;
     return turn;
   }
 }
