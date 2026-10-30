@@ -1,0 +1,179 @@
+# Sukoon stage 1 demo path, end to end, on the Android emulator or a phone.
+#
+#   maestro test .maestro/demo-path.yaml
+#
+# Start state (the app has no sign-in bypass, so this flow does not sign in):
+#   * the build from scripts/build-apk.ps1 is installed;
+#   * the disclaimer was accepted and the app is signed in with an account whose family is EMPTY
+#     (the Family tab shows "Add your first family member"). Sign in once by hand with the emailed
+#     code; the session is kept on the phone, so every later run starts signed in.
+#   * Do NOT run "clearState": it would sign the account out.
+#
+# What it does: add Papa (54) -> his page -> Start a care chat -> answer the eight questions with
+# "Severe" and "Getting worse" -> red result ("Go to hospital now") -> full result ("Call 112")
+# -> History shows exactly one Urgent (red) check-in.
+#
+# The practice chat opens in Hinglish by default, but the engine follows the language of what the
+# person types. The complaint below is typed in English, so every question after it is English.
+# Menu words that contain a middle dot (U+00B7) are matched with ".*" so no special character is
+# needed in this file.
+appId: in.sukoon.finalbuild
+name: Demo path - add Papa, red check-in, see it in History
+---
+- launchApp
+
+# The disclaimer is shown once. If this install has not accepted it yet, accept it; otherwise this
+# step is skipped. (It is not a sign-in bypass: a signed-out app still stops at Sign in.)
+- runFlow:
+    when:
+      visible: "I understand"
+    commands:
+      - tapOn: "I understand"
+
+# --- Family: add Papa, 54 ---------------------------------------------------------------------
+- extendedWaitUntil:
+    visible: "Who is not feeling well today?"
+    timeout: 20000
+- takeScreenshot: 01-family-empty
+- tapOn: "Add your first family member"
+- assertVisible: "A little about your loved one"
+# The name field is the label plus the box; the middle of the group lands on the box.
+- tapOn:
+    id: "field-name"
+- inputText: "Papa"
+# The age box is the only one with the "In years" hint.
+- tapOn: "In years"
+- inputText: "54"
+- hideKeyboard
+- takeScreenshot: 02-member-basics
+- tapOn: "Save"
+
+# --- Family: open Papa's page --------------------------------------------------------------------
+- extendedWaitUntil:
+    visible: "Papa, 54 years"
+    timeout: 10000
+- takeScreenshot: 03-family-with-papa
+- tapOn: "Papa, 54 years"
+- extendedWaitUntil:
+    visible: "Start a care chat"
+    timeout: 10000
+- takeScreenshot: 04-papa-dashboard
+
+# --- Care chat: eight questions ------------------------------------------------------------------
+- tapOn: "Start a care chat"
+- assertVisible: "Practice conversation.*"
+- extendedWaitUntil:
+    visible:
+      id: "composer-input"
+    timeout: 10000
+- takeScreenshot: 05-chat-start
+
+# The complaint (typed in English, with none of the emergency words that would end the chat early).
+- tapOn:
+    id: "composer-input"
+- inputText: "Fever and cough since yesterday"
+- tapOn: "Send"
+
+# 1. Emergency warning signs?
+- extendedWaitUntil:
+    visible: "None of these"
+    timeout: 10000
+- tapOn: "None of these"
+
+# 2. When did it start? (typed)
+- extendedWaitUntil:
+    visible: "When did this start.*"
+    timeout: 10000
+- tapOn:
+    id: "composer-input"
+- inputText: "It started yesterday and came on slowly"
+- tapOn: "Send"
+
+# 3. Where and what does it feel like? (typed)
+- extendedWaitUntil:
+    visible: "Where do you feel the problem.*"
+    timeout: 10000
+- tapOn:
+    id: "composer-input"
+- inputText: "Mostly in my throat and head"
+- tapOn: "Send"
+
+# 4. How bad? -> Severe
+- extendedWaitUntil:
+    visible: "Severe.*"
+    timeout: 10000
+- tapOn: "Severe.*"
+
+# 5. Better or worse? -> Getting worse
+- extendedWaitUntil:
+    visible: "Getting worse"
+    timeout: 10000
+- tapOn: "Getting worse"
+
+# 6. Anything else?
+- extendedWaitUntil:
+    visible: "No other symptoms"
+    timeout: 10000
+- tapOn: "No other symptoms"
+
+# 7. Drinking, eating, passing urine?
+- extendedWaitUntil:
+    visible: "All as usual"
+    timeout: 10000
+- tapOn: "All as usual"
+
+# 8. Health problems, medicines, allergies?
+- extendedWaitUntil:
+    visible: "No known additional history"
+    timeout: 10000
+- tapOn: "No known additional history"
+
+# --- Red result in the chat ---------------------------------------------------------------------
+# Severe (2) + Getting worse (1) = 3 points, which the practice engine scores red.
+- extendedWaitUntil:
+    visible: "Go to hospital now"
+    timeout: 15000
+- takeScreenshot: 06-chat-red
+- assertVisible: "Urgent"
+- tapOn: "See the full result"
+
+# --- Full result ----------------------------------------------------------------------------------
+- extendedWaitUntil:
+    visible: "Call 112"
+    timeout: 15000
+- assertVisible: "Result for Papa"
+- assertVisible: "Practice result"
+- assertVisible: "Nearest emergency department"
+- takeScreenshot: 07-result-red
+
+# --- History: one red check-in ----------------------------------------------------------------
+# Back out: result -> chat -> Papa's page -> Family (the phone's back key), then the History tab.
+- tapOn: "Back"
+# Wait for the chat (its finished card is not on the result screen) so the second tap is not
+# made while the result screen is still sliding away.
+- extendedWaitUntil:
+    visible: "See the full result"
+    timeout: 10000
+- tapOn: "Back"
+- back
+- extendedWaitUntil:
+    visible: "Family"
+    timeout: 10000
+- tapOn: "History"
+- extendedWaitUntil:
+    visible:
+      id: "history-row"
+    timeout: 10000
+# Scoped to the row on purpose. The words "Papa" and "Urgent" are also on the filter chips above the
+# list ("Papa" in the person filter, "Urgent" in the colour filter), so a bare assertVisible on
+# either would pass with a green or yellow row. The row (testID "history-row") has the screen-reader
+# label "<name>, <light word>, <date>, <ago>[, practice check-in]" (HistoryRow.tsx), and Maestro's
+# `text` also matches that accessibility label, so this only passes for a row that is Papa's AND Urgent.
+- assertVisible:
+    id: "history-row"
+    text: "Papa, Urgent,.*"
+# Exactly one row: a second one would be found at index 1.
+- assertNotVisible:
+    id: "history-row"
+    index: 1
+- takeScreenshot: 08-history-one-red

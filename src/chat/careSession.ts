@@ -1,0 +1,139 @@
+// How a care check-in is opened, carried on and saved. No React in here: useCareChat wires these
+// to screen state. Every turn is written to the database before the screen shows it as sent.
+
+import {
+  addMessage,
+  finishCheckin,
+  lastFinishedFor,
+  messagesFor,
+  restartCheckin,
+  setComplaint,
+  startCheckin,
+  unfinishedFor,
+  type Checkin,
+  type CheckinMessage,
+  type MessageRole,
+} from '../db/checkins';
+import type { Db } from '../db/Db';
+import { getMember } from '../db/members';
+import { getSetting } from '../db/settings';
+import type { Lang, Member } from '../domain/types';
+import type { CareEngine, EngineTurn } from '../engine/CareEngine';
+
+const LANGUAGES: readonly string[] = ['English', 'Hindi', 'Hinglish'] satisfies Lang[];
+
+/** What a conversation starts in when the person has not chosen a language. */
+const DEFAULT_LANGUAGE: Lang = 'Hinglish';
+
+/** The language chosen in Settings, or Hinglish when none was chosen or the value is not one we know. */
+export async function readStartLanguage(db: Db): Promise<Lang> {
+  const saved = await getSetting(db, 'language');
+  return saved !== null && LANGUAGES.includes(saved) ? (saved as Lang) : DEFAULT_LANGUAGE;
+}
+
+/** One line of the conversation, as the screen needs it. */
+export type SavedMessage = { role: MessageRole; text: string };
+
+/** Everything the chat needs once a check-in is open. */
+export type OpenSession = {
+  member: Member;
+  checkinId: string;
+  messages: SavedMessage[];
+  /** What the engine said last: it carries the options, the progress and, at the end, the result. */
+  turn: EngineTurn;
+  startLanguage: Lang;
+};
+
+/** A check-in left open with something said in it, waiting for "Continue" or "Start fresh". */
+export type ResumeOffer = {
+  member: Member;
+  checkin: Checkin;
+  stored: CheckinMessage[];
+  startLanguage: Lang;
+};
+
+export type Opening =
+  | { kind: 'missing' }
+  | { kind: 'ask'; offer: ResumeOffer }
+  | { kind: 'ready'; session: OpenSession };
+
+/** Save one engine turn: the complaint it carries, its message, and the result that ends the check-in. */
+export async function persistTurn(db: Db, checkinId: string, turn: EngineTurn): Promise<void> {
+  // All or nothing, so a turn that fails to save leaves no half of it behind to be saved twice.
+  await db.tx(async () => {
+    if (turn.complaint !== undefined) await setComplaint(db, checkinId, turn.complaint);
+    await addMessage(db, checkinId, { role: 'assistant', text: turn.message, options: turn.options });
+    if (turn.result !== undefined) await finishCheckin(db, checkinId, turn.result);
+  });
+}
+
+/** Start the engine for this person, telling it about their last finished check-in. */
+async function startEngine(db: Db, engine: CareEngine, member: Member, lang: Lang): Promise<EngineTurn> {
+  const last = await lastFinishedFor(db, member.id);
+  return engine.start({ member, lastCheckin: last ?? undefined, now: new Date(), lang });
+}
+
+/** A brand new check-in, with the engine's opening line saved as its first message. */
+export async function beginCheckin(
+  db: Db,
+  member: Member,
+  engine: CareEngine,
+  startLanguage: Lang,
+): Promise<OpenSession> {
+  const turn = await startEngine(db, engine, member, startLanguage);
+  const checkinId = await startCheckin(db, member.id, true);
+  await persistTurn(db, checkinId, turn);
+  return { member, checkinId, messages: [{ role: 'assistant', text: turn.message }], turn, startLanguage };
+}
+
+/**
+ * Carry on a check-in left open. The engine has no memory of its own, so it is started again and
+ * given the person's stored answers in order; it is deterministic, so it ends up exactly where it
+ * was. Nothing already stored is saved again.
+ */
+export async function resumeCheckin(
+  db: Db,
+  { member, checkin, stored, startLanguage }: ResumeOffer,
+  engine: CareEngine,
+): Promise<OpenSession> {
+  let turn = await startEngine(db, engine, member, startLanguage);
+  for (const message of stored) {
+    if (message.role === 'user') turn = await engine.reply(message.text);
+  }
+
+  const messages = stored.map(({ role, text }) => ({ role, text }));
+  const last = stored[stored.length - 1];
+  // The app can close after an answer is saved and before the reply to it is. The engine has just
+  // worked that reply out again, so save it now.
+  if (last === undefined || last.role === 'user') {
+    await persistTurn(db, checkin.id, turn);
+    messages.push({ role: 'assistant', text: turn.message });
+  }
+  return { member, checkinId: checkin.id, messages, turn, startLanguage };
+}
+
+/**
+ * Open the chat for a member. A practice check-in left open with something said in it is offered
+ * back to the person. One with nothing said yet is simply carried on, dated from now, so opening
+ * and closing the chat never piles up empty check-ins. Anything else starts a new check-in.
+ */
+export async function openCheckin(db: Db, memberId: string, engine: CareEngine): Promise<Opening> {
+  const member = await getMember(db, memberId);
+  if (member === null) return { kind: 'missing' };
+
+  const startLanguage = await readStartLanguage(db);
+  // unfinishedFor does not look at the practice flag; only a practice check-in can be resumed here.
+  const unfinished = await unfinishedFor(db, memberId);
+  if (unfinished === null || !unfinished.practice) {
+    return { kind: 'ready', session: await beginCheckin(db, member, engine, startLanguage) };
+  }
+
+  const stored = await messagesFor(db, unfinished.id);
+  const offer: ResumeOffer = { member, checkin: unfinished, stored, startLanguage };
+  if (stored.some((message) => message.role === 'user')) return { kind: 'ask', offer };
+
+  // Nothing was said, so this is a new check-in in all but its row: date it from now, or History
+  // would show it as started whenever the chat was first opened.
+  await restartCheckin(db, unfinished.id);
+  return { kind: 'ready', session: await resumeCheckin(db, offer, engine) };
+}
