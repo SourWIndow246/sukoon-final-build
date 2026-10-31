@@ -1,0 +1,104 @@
+// The Home light/dark switch: a sun or moon button at the right of the wordmark. Real theme, toast
+// and a real in-memory database, as in the other screen tests.
+
+import { StyleSheet } from 'react-native';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react-native';
+
+import { ThemeToggle } from '../../src/home/ThemeToggle';
+import type { OpenDb } from '../../src/db/Db';
+import { getSetting } from '../../src/db/settings';
+import { ThemeProvider, useTheme, type ThemeMode } from '../../src/theme/ThemeProvider';
+import { tokens } from '../../src/theme/tokens';
+import { ToastProvider } from '../../src/ui/Toast';
+import { Text } from '../../src/ui/Text';
+import { closeDb, freshDb } from '../screens/currentDb';
+
+jest.mock('../../src/db/DbProvider', () => jest.requireActual('../screens/currentDb').dbProviderMock);
+jest.mock('react-native/Libraries/Utilities/useColorScheme', () => ({
+  __esModule: true,
+  default: jest.fn(),
+}));
+
+const mockUseColorScheme = jest.requireMock('react-native/Libraries/Utilities/useColorScheme')
+  .default as jest.Mock;
+
+let db: OpenDb;
+
+/** Shows the theme that is on, so a test can see the whole app change. */
+function ModeProbe() {
+  const { mode, preference } = useTheme();
+  return <Text testID="probe">{`${mode}/${preference}`}</Text>;
+}
+
+async function renderToggle(initialMode: ThemeMode = 'dark') {
+  return render(
+    <ThemeProvider initialMode={initialMode}>
+      <ToastProvider>
+        <ThemeToggle />
+        <ModeProbe />
+      </ToastProvider>
+    </ThemeProvider>,
+  );
+}
+
+beforeEach(async () => {
+  db = await freshDb();
+  mockUseColorScheme.mockReturnValue('dark');
+});
+
+afterEach(async () => {
+  jest.restoreAllMocks();
+  await closeDb();
+});
+
+describe('Home theme switch', () => {
+  it('in dark mode shows a sun button named "Switch to light mode"; pressing it saves appearance=light and the theme becomes light', async () => {
+    await renderToggle('dark');
+    const button = screen.getByRole('button', { name: 'Switch to light mode' });
+    expect(screen.getByTestId('theme-toggle-sun')).toBeOnTheScreen();
+    expect(screen.queryByTestId('theme-toggle-moon')).not.toBeOnTheScreen();
+
+    await fireEvent.press(button);
+
+    await waitFor(() => expect(screen.getByTestId('probe')).toHaveTextContent('light/light'));
+    expect(await getSetting(db, 'appearance')).toBe('light');
+    expect(screen.getByRole('button', { name: 'Switch to dark mode' })).toBeOnTheScreen();
+  });
+
+  it('in light mode shows a moon button named "Switch to dark mode"', async () => {
+    await renderToggle('light');
+
+    expect(screen.getByRole('button', { name: 'Switch to dark mode' })).toBeOnTheScreen();
+    expect(screen.getByTestId('theme-toggle-moon')).toBeOnTheScreen();
+    expect(screen.queryByTestId('theme-toggle-sun')).not.toBeOnTheScreen();
+  });
+
+  it('with the phone setting showing dark, pressing it saves light', async () => {
+    await renderToggle('system');
+    expect(screen.getByTestId('probe')).toHaveTextContent('dark/system');
+
+    await fireEvent.press(screen.getByRole('button', { name: 'Switch to light mode' }));
+
+    await waitFor(() => expect(screen.getByTestId('probe')).toHaveTextContent('light/light'));
+    expect(await getSetting(db, 'appearance')).toBe('light');
+  });
+
+  it('keeps the look, and says so, when the choice could not be saved', async () => {
+    await renderToggle('dark');
+    jest.spyOn(db, 'run').mockRejectedValue(new Error('disk full'));
+
+    await fireEvent.press(screen.getByRole('button', { name: 'Switch to light mode' }));
+
+    expect(await screen.findByText('Could not save your choice. Please try again.')).toBeOnTheScreen();
+    expect(screen.getByTestId('probe')).toHaveTextContent('dark/dark');
+  });
+
+  it('the button is at least tokens.touch square', async () => {
+    await renderToggle('dark');
+
+    const style = StyleSheet.flatten(screen.getByRole('button', { name: 'Switch to light mode' }).props.style);
+
+    expect(style.width).toBeGreaterThanOrEqual(tokens.touch);
+    expect(style.height).toBeGreaterThanOrEqual(tokens.touch);
+  });
+});

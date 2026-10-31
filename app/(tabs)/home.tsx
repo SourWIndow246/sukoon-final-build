@@ -10,6 +10,7 @@ import { listMembers } from '../../src/db/members';
 import { lightLabel } from '../../src/domain/lightWords';
 import { timeAgo } from '../../src/domain/timeAgo';
 import type { Member } from '../../src/domain/types';
+import { ThemeToggle } from '../../src/home/ThemeToggle';
 import { useTheme } from '../../src/theme/ThemeProvider';
 import { tokens } from '../../src/theme/tokens';
 import { Button } from '../../src/ui/Button';
@@ -96,9 +97,12 @@ export default function Home() {
 
   return (
     <Screen scroll edges={['top', 'left', 'right']}>
-      <Text variant="display" style={[styles.wordmark, { color: c.accent }]}>
-        sukoon.
-      </Text>
+      <View style={styles.top}>
+        <Text variant="display" style={{ color: c.accent }}>
+          sukoon.
+        </Text>
+        <ThemeToggle />
+      </View>
 
       <Card tone="hero" style={styles.hero}>
         <Text variant="title" accessibilityRole="header">
@@ -137,7 +141,7 @@ export default function Home() {
 }
 
 const styles = StyleSheet.create({
-  wordmark: { marginBottom: tokens.space[3] },
+  top: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: tokens.space[3] },
   hero: { gap: tokens.space[2], padding: tokens.space[4], borderRadius: tokens.radius.lg },
   heading: { marginTop: tokens.space[4], marginBottom: tokens.space[2] },
   list: { gap: tokens.space[2] },
