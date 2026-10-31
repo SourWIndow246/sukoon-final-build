@@ -1,0 +1,491 @@
+import type { ChatRequest, ModelTurn } from '../../supabase/functions/_shared/careChat';
+import { MAX_CHARS, MIN_ANSWERS } from '../../supabase/functions/_shared/careChat';
+import { AI_EXPECTED, AiEngine, toProfile } from '../../src/ai/AiEngine';
+import { AI_BANNER, AI_RESULT_TAG } from '../../src/ai/aiCopy';
+import { closingMessage, emergencyResult, openingMessage, practiceResult } from '../../src/domain/careCopy';
+import type { TriageSuggestion } from '../../src/domain/types';
+import type { CareContext } from '../../src/engine/CareEngine';
+import { member } from '../db/fixtures';
+import { URGENT_PROBES } from '../domain/urgentProbes';
+
+const NOW = new Date(2026, 10, 1, 12, 0, 0);
+const asha = member({
+  id: 'asha',
+  name: 'Asha Verma',
+  relation: 'Mother',
+  age: 61,
+  gender: 'Female',
+  conditions: ['diabetes'],
+  allergies: ['penicillin'],
+  medicines: ['metformin'],
+  familyFlags: ['heart disease'],
+});
+
+function ctx(over: Partial<CareContext> = {}): CareContext {
+  return { member: asha, now: NOW, lang: 'English', ...over };
+}
+
+const ask = (message: string, options: string[] = []): ModelTurn => ({ message, options, done: false });
+const RESULT: Omit<TriageSuggestion, 'practice'> = {
+  light: 'yellow',
+  heading: 'See a doctor soon',
+  reasons: ['Fever for three days'],
+  doNow: ['Rest', 'Drink fluids'],
+  watchFor: ['Fever above 103 F'],
+  howToWatch: ['Check temperature twice a day'],
+  doctor: 'See a doctor within a day or two.',
+};
+const finish = (over: Partial<typeof RESULT> = {}): ModelTurn => ({
+  message: 'Thank you, here is what I suggest.',
+  options: [],
+  done: true,
+  result: { ...RESULT, ...over },
+});
+
+/** An engine whose model says `turns` in order (an Error is a failed send); `send` is the spy. */
+function setup(turns: (ModelTurn | Error)[]) {
+  const queue = [...turns];
+  const send = jest.fn(async (_req: ChatRequest): Promise<ModelTurn> => {
+    const next = queue.shift();
+    if (next === undefined) throw new Error('the test ran out of model turns');
+    if (next instanceof Error) throw next;
+    return next;
+  });
+  return { send, engine: new AiEngine(send) };
+}
+
+/** What the opening line becomes on its way to the AI: the name is swapped for the relation. */
+const nameless = (text: string) => text.replaceAll('Asha Verma', 'Mother');
+const sentTexts = (req: ChatRequest) => req.transcript.map((m) => `${m.role}:${m.text}`);
+
+describe('copy', () => {
+  it('has the AI labels', () => {
+    expect(AI_RESULT_TAG).toBe('AI suggestion — not a medical assessment');
+    expect(AI_BANNER).toBe('Smart chat by AI — not a doctor');
+    expect(AI_EXPECTED).toBe(8);
+  });
+});
+
+describe('toProfile', () => {
+  it('maps the member by relation, never the name', () => {
+    const profile = toProfile(asha);
+    expect(profile).toEqual({
+      relation: 'Mother',
+      age: 61,
+      gender: 'Female',
+      kind: 'Adult',
+      conditions: ['diabetes'],
+      allergies: ['penicillin'],
+      medicines: ['metformin'],
+      familyFlags: ['heart disease'],
+    });
+    expect(JSON.stringify(profile)).not.toContain('Asha');
+  });
+});
+
+describe('start', () => {
+  it('is the opening line with the weather and prescription, no options, and no network', async () => {
+    const weather = { tempC: 41, feelsLikeC: 44, humidity: 20, at: '2026-11-01T08:00:00.000Z' };
+    const latestPrescription = { visitDate: '2026-10-20', doctor: 'Dr Rao' };
+    const { engine, send } = setup([]);
+    const turn = await engine.start(ctx({ weather, latestPrescription }));
+    expect(turn).toEqual({
+      message: openingMessage(asha.name, undefined, NOW, 'English', weather, latestPrescription),
+      options: [],
+      answered: 0,
+      expected: AI_EXPECTED,
+    });
+    expect(send).not.toHaveBeenCalled();
+  });
+});
+
+describe('the first reply (the complaint)', () => {
+  it('returns the complaint, the model message and options, and sends opening + complaint without a name', async () => {
+    const weather = { tempC: 30, feelsLikeC: 33, humidity: 70, at: '2026-11-01T08:00:00.000Z' };
+    const { engine, send } = setup([ask('Since when?', ['Today', 'Yesterday'])]);
+    const opening = await engine.start(
+      ctx({
+        weather,
+        latestPrescription: { visitDate: '2026-10-20', doctor: 'Dr Rao', medicines: ['paracetamol'] },
+        lastCheckin: { endedAt: '2026-10-30T09:00:00.000Z', light: 'green', complaint: 'cough' },
+      }),
+    );
+    const turn = await engine.reply('  I have a fever  ');
+    expect(turn).toEqual({
+      message: 'Since when?',
+      options: ['Today', 'Yesterday'],
+      answered: 0,
+      expected: AI_EXPECTED,
+      complaint: 'I have a fever',
+    });
+    const req = send.mock.calls[0][0];
+    expect(req.transcript).toEqual([
+      { role: 'assistant', text: nameless(opening.message) },
+      { role: 'user', text: 'I have a fever' },
+    ]);
+    expect(req.lang).toBe('English');
+    expect(req.profile).toEqual(toProfile(asha));
+    expect(req.weather).toEqual({ tempC: 30, feelsLikeC: 33, humidity: 70 });
+    expect(req.prescription).toEqual({ visitDate: '2026-10-20', doctor: 'Dr Rao', medicines: ['paracetamol'] });
+    expect(req.lastCheckin).toEqual({ complaint: 'cough', light: 'green', endedAt: '2026-10-30T09:00:00.000Z' });
+    expect(JSON.stringify(req)).not.toContain('Asha');
+  });
+
+  it('leaves out weather, prescription and last check-in when there are none', async () => {
+    const { engine, send } = setup([ask('Q1')]);
+    await engine.start(ctx());
+    await engine.reply('headache');
+    const req = send.mock.calls[0][0];
+    expect(req.weather).toBeUndefined();
+    expect(req.prescription).toBeUndefined();
+    expect(req.lastCheckin).toBeUndefined();
+  });
+
+  it('sends no medicines for a prescription that carries none', async () => {
+    const { engine, send } = setup([ask('Q1')]);
+    await engine.start(ctx({ latestPrescription: { visitDate: '2026-10-20', doctor: 'Dr Rao' } }));
+    await engine.reply('headache');
+    expect(send.mock.calls[0][0].prescription).toEqual({ visitDate: '2026-10-20', doctor: 'Dr Rao', medicines: [] });
+  });
+
+  it('sends the language of the reply', async () => {
+    const { engine, send } = setup([ask('Kab se?')]);
+    await engine.start(ctx());
+    await engine.reply('mujhe bukhar hai');
+    expect(send.mock.calls[0][0].lang).toBe('Hinglish');
+  });
+});
+
+describe('answers', () => {
+  it('counts answered after the complaint and sends the whole transcript each time', async () => {
+    const { engine, send } = setup([ask('Q1', ['a', 'b']), ask('Q2'), ask('Q3')]);
+    const opening = await engine.start(ctx());
+    await engine.reply('fever');
+    const second = await engine.reply('a');
+    expect(second).toEqual({ message: 'Q2', options: [], answered: 1, expected: AI_EXPECTED });
+    const third = await engine.reply('two days');
+    expect(third.answered).toBe(2);
+    expect(third.complaint).toBeUndefined();
+    expect(sentTexts(send.mock.calls[2][0])).toEqual([
+      `assistant:${nameless(opening.message)}`,
+      'user:fever',
+      'assistant:Q1',
+      'user:a',
+      'assistant:Q2',
+      'user:two days',
+    ]);
+  });
+
+  it('ignores a blank reply without sending', async () => {
+    const { engine, send } = setup([ask('Q1')]);
+    const opening = await engine.start(ctx());
+    expect(await engine.reply('   ')).toEqual(opening);
+    expect(send).not.toHaveBeenCalled();
+  });
+
+  it('clips a very long reply to what the server accepts', async () => {
+    const { engine, send } = setup([ask('Q1')]);
+    await engine.start(ctx());
+    await engine.reply('x'.repeat(MAX_CHARS + 500));
+    expect(send.mock.calls[0][0].transcript[1].text).toHaveLength(MAX_CHARS);
+  });
+});
+
+describe('the name stays on the phone', () => {
+  it('is swapped for the relation in everything sent, whole or in part, in any case', async () => {
+    const { engine, send } = setup([ask('Q1'), ask('Q2')]);
+    await engine.start(ctx({ lastCheckin: { endedAt: '2026-10-30T09:00:00.000Z', light: 'green', complaint: 'Asha had a cough' } }));
+    await engine.reply('asha ji has a fever, Verma madam says so');
+    await engine.reply('Ashanti is her neighbour');
+    const sent = JSON.stringify(send.mock.calls.map(([req]) => req));
+    expect(sent).not.toMatch(/asha verma|asha ji|verma/i);
+    expect(sentTexts(send.mock.calls[0][0])[1]).toBe('user:Mother ji has a fever, Mother madam says so');
+    expect(send.mock.calls[0][0].lastCheckin?.complaint).toBe('Mother had a cough');
+    expect(sentTexts(send.mock.calls[1][0]).at(-1)).toBe('user:Ashanti is her neighbour');
+  });
+
+  it('keeps the saved conversation as the person saw it', async () => {
+    const { engine } = setup([ask('Q1')]);
+    const opening = await engine.start(ctx());
+    expect(opening.message).toContain('Asha Verma');
+    const turn = await engine.reply('Asha has a fever');
+    expect(turn.complaint).toBe('Asha has a fever');
+  });
+
+  it('does nothing for a name that is empty or has a special character', async () => {
+    const odd = member({ id: 'x', name: 'A.+*', relation: 'Aunt $1' });
+    const { engine, send } = setup([ask('Q1')]);
+    await engine.start(ctx({ member: odd }));
+    await engine.reply('A.+* is unwell, and AAAA is not her name');
+    expect(sentTexts(send.mock.calls[0][0]).at(-1)).toBe('user:Aunt $1 is unwell, and AAAA is not her name');
+  });
+});
+
+describe('the urgent backstop', () => {
+  it.each(['I cannot breathe', 'saans nahi aa rahi', 'I want to die'])(
+    'backstop %j: red at once, send never called',
+    async (complaint) => {
+      const { engine, send } = setup([]);
+      await engine.start(ctx());
+      const turn = await engine.reply(complaint);
+      expect(send).not.toHaveBeenCalled();
+      expect(turn.complaint).toBe(complaint);
+      expect(turn.answered).toBe(0);
+      expect(turn.expected).toBe(AI_EXPECTED);
+      expect(turn.options).toEqual([]);
+      expect(turn.result?.light).toBe('red');
+    },
+  );
+
+  it('gives the emergency result, with the Tele-MANAS line for self-harm words only', async () => {
+    const harm = setup([]);
+    await harm.engine.start(ctx());
+    const harmTurn = await harm.engine.reply('I want to die');
+    expect(harmTurn.result).toEqual(emergencyResult('English', true));
+    expect(harmTurn.result?.doNow[0]).toContain('Tele-MANAS');
+    expect(harmTurn.message).toBe(closingMessage('red', 'English'));
+
+    const plain = setup([]);
+    await plain.engine.start(ctx());
+    expect((await plain.engine.reply('I cannot breathe')).result).toEqual(emergencyResult('English', false));
+  });
+
+  it('answers in the language of the reply', async () => {
+    const { engine } = setup([]);
+    await engine.start(ctx());
+    const turn = await engine.reply('saans nahi aa rahi');
+    expect(turn.result).toEqual(emergencyResult('Hinglish', false));
+  });
+
+  it('catches an urgent answer mid-chat without sending it, counting only the answers before it', async () => {
+    const { engine, send } = setup([ask('Q1'), ask('Q2')]);
+    await engine.start(ctx());
+    await engine.reply('fever');
+    await engine.reply('two days');
+    const turn = await engine.reply('now he has chest pain and cannot breathe');
+    expect(send).toHaveBeenCalledTimes(2);
+    expect(turn.result?.light).toBe('red');
+    expect(turn.answered).toBe(1);
+    expect(turn.complaint).toBeUndefined();
+  });
+
+  it('stays finished after a backstop result', async () => {
+    const { engine, send } = setup([ask('never')]);
+    await engine.start(ctx());
+    const red = await engine.reply('I cannot breathe');
+    expect(await engine.reply('actually I am fine')).toBe(red);
+    expect(send).not.toHaveBeenCalled();
+  });
+
+  it('catches the shared urgent probes', async () => {
+    for (const probe of URGENT_PROBES) {
+      const { engine, send } = setup([]);
+      await engine.start(ctx());
+      const turn = await engine.reply(probe.text);
+      expect(turn.result?.light).toBe('red');
+      expect(send).not.toHaveBeenCalled();
+    }
+  });
+});
+
+describe('a result', () => {
+  /** Runs a chat of a complaint and four answers; the last send returns `final`. */
+  async function toResult(final: ModelTurn) {
+    const t = setup([ask('Q1'), ask('Q2'), ask('Q3'), ask('Q4'), final]);
+    await t.engine.start(ctx());
+    await t.engine.reply('fever');
+    for (const answer of ['a', 'b', 'c']) await t.engine.reply(answer);
+    const turn = await t.engine.reply('d');
+    return { ...t, turn };
+  }
+
+  it('becomes a TriageSuggestion with practice: false, answered = replies after the complaint', async () => {
+    const { turn } = await toResult(finish());
+    expect(turn.answered).toBe(4);
+    expect(turn.message).toBe('Thank you, here is what I suggest.');
+    expect(turn.options).toEqual([]);
+    expect(turn.result).toEqual({ ...RESULT, practice: false });
+  });
+
+  it('returns the same final turn on later replies, without sending', async () => {
+    const { engine, send, turn } = await toResult(finish());
+    const calls = send.mock.calls.length;
+    expect(await engine.reply('thanks')).toBe(turn);
+    expect(send).toHaveBeenCalledTimes(calls);
+  });
+
+  it.each(['yellow', 'green'] as const)('fills an empty doNow on %s from the app copy', async (light) => {
+    const { turn } = await toResult(finish({ light, doNow: [] }));
+    expect(turn.result?.doNow).toEqual(practiceResult(light, 'English', asha).doNow);
+    expect(turn.result?.doNow.length).toBeGreaterThan(0);
+  });
+
+  it('leaves other empty lists empty on yellow', async () => {
+    const { turn } = await toResult(finish({ reasons: [], watchFor: [], howToWatch: [], doctor: '' }));
+    expect(turn.result).toMatchObject({ reasons: [], watchFor: [], howToWatch: [], doctor: '' });
+  });
+
+  it('fills an empty red heading, doNow and doctor from the emergency copy', async () => {
+    const { turn } = await toResult(finish({ light: 'red', heading: '  ', doNow: [], doctor: '' }));
+    const emergency = emergencyResult('English');
+    expect(turn.result).toMatchObject({
+      light: 'red',
+      heading: emergency.heading,
+      doNow: emergency.doNow,
+      doctor: emergency.doctor,
+      practice: false,
+    });
+  });
+
+  it('keeps a full red result as the model wrote it', async () => {
+    const { turn } = await toResult(finish({ light: 'red' }));
+    expect(turn.result).toEqual({ ...RESULT, light: 'red', practice: false });
+  });
+
+  it('allows a red result before the fourth answer', async () => {
+    const { engine } = setup([finish({ light: 'red' })]);
+    await engine.start(ctx());
+    const turn = await engine.reply('fever');
+    expect(turn.result?.light).toBe('red');
+    expect(turn.answered).toBe(0);
+  });
+
+  it('does not end the check-in on a green or yellow result before four answers', async () => {
+    const { engine } = setup([finish(), ask('Q2')]);
+    await engine.start(ctx());
+    const held = await engine.reply('fever');
+    expect(held.result).toBeUndefined();
+    expect(held.message).toBe('Thank you, here is what I suggest.');
+    expect(held.options).toEqual([]);
+    const next = await engine.reply('two days');
+    expect(next).toMatchObject({ message: 'Q2', answered: 1 });
+  });
+
+  it('copes with odd fields: bad options, a result of the wrong shape', async () => {
+    const odd = {
+      message: 'Hello',
+      options: ['ok', 3, '', null, 'a', 'b', 'c', 'd'],
+      done: true,
+      result: 'nope',
+    } as unknown as ModelTurn;
+    const { engine } = setup([odd]);
+    await engine.start(ctx());
+    const turn = await engine.reply('fever');
+    expect(turn.options).toEqual(['ok', 'a', 'b', 'c']);
+    expect(turn.result).toBeUndefined();
+  });
+
+  it('rejects a turn with no message', async () => {
+    const { engine } = setup([{ options: [], done: false } as unknown as ModelTurn]);
+    await engine.start(ctx());
+    await expect(engine.reply('fever')).rejects.toThrow(Error);
+  });
+});
+
+describe('a non-done turn after the minimum answers', () => {
+  it('just continues', async () => {
+    const { engine } = setup(Array.from({ length: MIN_ANSWERS + 2 }, (_, i) => ask(`Q${i + 1}`)));
+    await engine.start(ctx());
+    let turn = await engine.reply('fever');
+    for (let i = 0; i < MIN_ANSWERS + 1; i++) turn = await engine.reply(`answer ${i}`);
+    expect(turn.result).toBeUndefined();
+    expect(turn.message).toBe(`Q${MIN_ANSWERS + 2}`);
+    expect(turn.answered).toBe(MIN_ANSWERS + 1);
+  });
+});
+
+describe('a failed send', () => {
+  it('rejects and leaves the state alone, so a retry sends the same request', async () => {
+    const { engine, send } = setup([new Error('offline'), ask('Q1')]);
+    const opening = await engine.start(ctx());
+    await expect(engine.reply('fever')).rejects.toThrow('offline');
+    const turn = await engine.reply('fever');
+    expect(turn.complaint).toBe('fever');
+    expect(send.mock.calls[1][0]).toEqual(send.mock.calls[0][0]);
+    expect(sentTexts(send.mock.calls[1][0])).toEqual([`assistant:${nameless(opening.message)}`, 'user:fever']);
+  });
+
+  it('keeps the transcript unchanged when a later answer fails', async () => {
+    const { engine, send } = setup([ask('Q1'), new Error('timeout'), ask('Q2')]);
+    await engine.start(ctx());
+    await engine.reply('fever');
+    await expect(engine.reply('a')).rejects.toThrow('timeout');
+    const turn = await engine.reply('a');
+    expect(turn).toMatchObject({ message: 'Q2', answered: 1 });
+    expect(send.mock.calls[2][0].transcript).toEqual(send.mock.calls[1][0].transcript);
+  });
+});
+
+describe('resume', () => {
+  const stored = [
+    { role: 'assistant' as const, text: 'Hello Asha', options: [] as string[] },
+    { role: 'user' as const, text: 'fever', options: [] as string[] },
+    { role: 'assistant' as const, text: 'Since when?', options: ['Today', 'Yesterday'] },
+    { role: 'user' as const, text: 'Today', options: [] as string[] },
+    { role: 'assistant' as const, text: 'Any cough?', options: ['Yes', 'No'] },
+  ];
+
+  it('returns the last assistant message with its options and the right answered, without sending', async () => {
+    const { engine, send } = setup([]);
+    const turn = await engine.resume(ctx(), stored);
+    expect(turn).toEqual({ message: 'Any cough?', options: ['Yes', 'No'], answered: 1, expected: AI_EXPECTED });
+    expect(send).not.toHaveBeenCalled();
+  });
+
+  it('sends the full stored transcript plus the new reply on the next reply', async () => {
+    const { engine, send } = setup([ask('How high?')]);
+    await engine.resume(ctx(), stored);
+    const turn = await engine.reply('No');
+    expect(turn).toMatchObject({ message: 'How high?', answered: 2 });
+    expect(turn.complaint).toBeUndefined();
+    expect(sentTexts(send.mock.calls[0][0])).toEqual([
+      'assistant:Hello Mother', // the name in the saved opening is swapped on the way out
+      'user:fever',
+      'assistant:Since when?',
+      'user:Today',
+      'assistant:Any cough?',
+      'user:No',
+    ]);
+  });
+
+  it('uses the language of what the person wrote', async () => {
+    const { engine, send } = setup([ask('Aur kuch?')]);
+    await engine.resume(ctx(), [
+      { role: 'assistant', text: 'Namaste', options: [] },
+      { role: 'user', text: 'mujhe bukhar hai', options: [] },
+      { role: 'assistant', text: 'Kab se?', options: [] },
+    ]);
+    await engine.reply('kal se');
+    expect(send.mock.calls[0][0].lang).toBe('Hinglish');
+  });
+
+  it('still runs the backstop on the next reply', async () => {
+    const { engine, send } = setup([]);
+    await engine.resume(ctx(), stored);
+    const turn = await engine.reply('I cannot breathe');
+    expect(send).not.toHaveBeenCalled();
+    expect(turn.result?.light).toBe('red');
+    expect(turn.answered).toBe(1);
+  });
+
+  it('drops an unanswered trailing person message, returning the last assistant turn', async () => {
+    const { engine, send } = setup([ask('Next')]);
+    const turn = await engine.resume(ctx(), [...stored, { role: 'user', text: 'lost reply', options: [] }]);
+    expect(turn.message).toBe('Any cough?');
+    await engine.reply('No');
+    expect(sentTexts(send.mock.calls[0][0]).slice(-2)).toEqual(['assistant:Any cough?', 'user:No']);
+  });
+
+  it('with only the opening stored, takes the next reply as the complaint', async () => {
+    const { engine } = setup([ask('Q1')]);
+    const turn = await engine.resume(ctx(), [{ role: 'assistant', text: 'Hello Asha', options: [] }]);
+    expect(turn).toMatchObject({ message: 'Hello Asha', answered: 0 });
+    expect((await engine.reply('fever')).complaint).toBe('fever');
+  });
+
+  it('with nothing stored, starts as normal', async () => {
+    const { engine } = setup([]);
+    const turn = await engine.resume(ctx(), []);
+    expect(turn.message).toBe(openingMessage(asha.name, undefined, NOW, 'English'));
+  });
+});
