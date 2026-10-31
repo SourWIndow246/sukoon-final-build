@@ -22,11 +22,11 @@ export const TURN_OFF_PLUS_NO = 'No, keep Plus';
 export const PLUS_OFF_TOAST = 'Plus is off (demo)';
 export const PLUS_OFF_FAILED = 'Could not turn off Plus. Please try again.';
 
-export const SIGN_OUT = 'Sign out';
-export const SIGN_OUT_QUESTION = "Sign out of Sukoon? Your family's data stays on this phone.";
-export const SIGN_OUT_YES = 'Yes, sign out';
-export const SIGN_OUT_NO = 'No, stay signed in';
-export const SIGN_OUT_FAILED = "Couldn't sign out. Please try again.";
+export const SIGN_OUT = 'Log out';
+export const SIGN_OUT_QUESTION = "Log out of Sukoon? Your family's data stays on this phone.";
+export const SIGN_OUT_YES = 'Yes, log out';
+export const SIGN_OUT_NO = 'No, stay logged in';
+export const SIGN_OUT_FAILED = "Couldn't log out. Please try again.";
 
 export const SAVE_FAILED = 'Could not save your choice. Please try again.';
 export const LOAD_FAILED = 'Your settings could not be loaded.';
