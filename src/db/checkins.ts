@@ -155,6 +155,14 @@ export async function getCheckin(db: Db, id: string): Promise<Checkin | null> {
   return row ? toCheckin(row) : null;
 }
 
+/** Remove a check-in and its whole conversation, finished or not. Nothing is left behind. */
+export async function deleteCheckin(db: Db, id: string): Promise<void> {
+  await db.tx(async () => {
+    await db.run('DELETE FROM messages WHERE checkin_id = ?', [id]);
+    await db.run('DELETE FROM checkins WHERE id = ?', [id]);
+  });
+}
+
 /** The messages of a check-in, in the order they were sent. */
 export async function messagesFor(db: Db, checkinId: string): Promise<CheckinMessage[]> {
   // rowid is insertion order, so messages stamped with the same instant keep their order.
