@@ -79,7 +79,7 @@ export function MemberDashboard({ data, refreshFailed, refreshing, onRetry, onBa
           </Text>
           {/* Scanning and storing documents is a later stage; the place is held for it. */}
           <Card>
-            <Text>Documents arrive in the next update</Text>
+            <Text>Scanned reports and documents arrive in the next update.</Text>
           </Card>
         </Rise>
 
