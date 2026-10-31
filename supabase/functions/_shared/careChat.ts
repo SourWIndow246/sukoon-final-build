@@ -557,3 +557,39 @@ export function parseModelTurn(text: string, answered: number, lang: ChatLang): 
   }
   return turn;
 }
+
+// What one call to the model gives back: its text, or a failure. `retryable` is true when asking
+// again may help (429, 5xx, timeout or network error, empty or blocked answer) and false for a
+// request the model will keep refusing.
+export type AskResult = { text: string } | { retryable: boolean };
+
+export const EARLY_FINISH_NUDGE = 'Please do not give a result yet. Ask the next most useful question.';
+
+// The whole decision flow for one turn. `ask(body)` makes one model call and is passed in, so this
+// runs in Deno (with fetch) and in Jest (with a fake). A failed, unusable or too-early answer gets
+// one more try; when a too-early finish cannot be improved, the held-back "ask one more question"
+// turn is still returned so the person is never left at a dead end. Null means give up (502).
+export async function nextTurn(
+  ask: (body: { contents: unknown[] }) => Promise<AskResult>,
+  body: { contents: unknown[] },
+  answered: number,
+  lang: ChatLang,
+): Promise<ModelTurn | null> {
+  const first = await ask(body);
+  if (!('text' in first) && !first.retryable) return null;
+
+  const firstText = 'text' in first ? first.text : null;
+  const raw = firstText === null ? null : parseRawModelTurn(firstText);
+  if (firstText !== null && raw !== null && !needsMoreQuestions(raw, answered)) {
+    return parseModelTurn(firstText, answered, lang);
+  }
+
+  const firstWasEarly = firstText !== null && raw !== null;
+  const retryBody = firstWasEarly
+    ? { ...body, contents: [...body.contents, { role: 'user', parts: [{ text: EARLY_FINISH_NUDGE }] }] }
+    : body;
+  const second = await ask(retryBody);
+  const turn = 'text' in second ? parseModelTurn(second.text, answered, lang) : null;
+  if (turn === null && firstWasEarly) return parseModelTurn(firstText, answered, lang);
+  return turn;
+}
