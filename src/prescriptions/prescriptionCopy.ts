@@ -22,3 +22,8 @@ export const CAMERA_REFUSED = 'Camera is off for Sukoon. You can still choose a 
 export const SAVE_FAILED = 'Could not save the prescription. Please try again.';
 export const PHOTO_FAILED = 'Could not use that photo. Please try again.';
 export const NO_MEMBERS = 'Add a family member first, then you can add their prescription.';
+
+export const PRESCRIPTIONS = 'Prescriptions';
+export const OPEN_PHOTO = 'Open the photo of the prescription';
+export const PHOTO_VIEWER = 'Photo of the prescription, full size';
+export const CLOSE_PHOTO = 'Close';

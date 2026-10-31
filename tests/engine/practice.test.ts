@@ -10,6 +10,7 @@ import {
   pleaseTapBestLine,
   pleaseTapLine,
   practiceResult,
+  prescriptionLine,
   selfHarmLine,
   weatherLine,
 } from '../../src/domain/careCopy';
@@ -1360,5 +1361,53 @@ describe('PracticeEngine weather', () => {
       const light = plain?.light ?? 'green';
       expect(plain).toEqual(practiceResult(light, 'English', papa));
     }
+  });
+});
+
+describe('PracticeEngine prescription', () => {
+  const RX = { visitDate: '2026-10-12', doctor: 'Dr Sharma' };
+  const HOT: Weather = { tempC: 41, feelsLikeC: 44, humidity: 30, at: '2026-10-29T06:30:00.000Z' };
+  const LANGS: Lang[] = ['English', 'Hinglish', 'Hindi'];
+
+  it('writes the line in each language, with the date as formatDate prints it', () => {
+    expect(prescriptionLine(RX, 'English')).toBe('I can see the prescription from Dr Sharma on 12 Oct 2026.');
+    expect(prescriptionLine(RX, 'Hinglish')).toBe('Mujhe 12 Oct 2026 ki Dr Sharma wali parchi dikh rahi hai.');
+    expect(prescriptionLine(RX, 'Hindi')).toBe('मुझे 12 Oct 2026 की Dr Sharma वाली पर्ची दिख रही है।');
+  });
+
+  it.each(LANGS)('the opening mentions the latest prescription (%s)', async (lang) => {
+    const turn = await new PracticeEngine().start(ctx({ lang, latestPrescription: RX }));
+    expect(turn.message).toContain(prescriptionLine(RX, lang));
+    expect(turn.message).toBe(openingMessage('Papa', undefined, NOW, lang, undefined, RX));
+    expect(turn.message.startsWith(openingMessage('Papa', undefined, NOW, lang))).toBe(true);
+  });
+
+  it('comes after the weather line', async () => {
+    const turn = await new PracticeEngine().start(ctx({ weather: HOT, latestPrescription: RX }));
+    const weather = turn.message.indexOf(weatherLine(HOT, 'English'));
+    expect(weather).toBeGreaterThan(-1);
+    expect(turn.message.indexOf(prescriptionLine(RX, 'English'))).toBeGreaterThan(weather);
+    expect(turn.message.endsWith(prescriptionLine(RX, 'English'))).toBe(true);
+  });
+
+  it.each(LANGS)('a doctor name is optional: the line still reads (%s)', async (lang) => {
+    const none = { visitDate: '2026-10-12', doctor: '' };
+    const blank = { visitDate: '2026-10-12', doctor: '   ' };
+    expect(prescriptionLine(blank, lang)).toBe(prescriptionLine(none, lang));
+    expect(prescriptionLine(none, lang)).toContain('12 Oct 2026');
+    const turn = await new PracticeEngine().start(ctx({ lang, latestPrescription: none }));
+    expect(turn.message).toContain(prescriptionLine(none, lang));
+  });
+
+  it('with no doctor says "from the visit on" in English', () => {
+    expect(prescriptionLine({ visitDate: '2026-10-12', doctor: '' }, 'English')).toBe(
+      'I can see the prescription from the visit on 12 Oct 2026.',
+    );
+  });
+
+  it('without one the opening is unchanged', async () => {
+    const turn = await new PracticeEngine().start(ctx({ lang: 'English' }));
+    expect(turn.message).toBe(openingMessage('Papa', undefined, NOW, 'English'));
+    expect(turn.message).not.toContain('prescription');
   });
 });

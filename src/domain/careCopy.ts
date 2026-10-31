@@ -5,6 +5,7 @@
 // (src/careCopy.mjs). A result is guidance only: it names no illness, quotes no
 // probability and gives no medicine dose.
 
+import { formatDay } from './dateText';
 import { pick } from './language';
 import { timeAgo } from './timeAgo';
 import type { Weather } from '../weather/weather';
@@ -12,6 +13,9 @@ import type { Lang, Light, Member, TriageSuggestion } from './types';
 
 /** A complaint longer than this is cut and ends with "…" in the opening line. */
 const MAX_COMPLAINT_CHARS = 80;
+
+/** What the opening line needs to know about the person's latest prescription. */
+export type PrescriptionMention = { visitDate: string; doctor: string };
 
 /** What the opening line needs to know about the person's last check-in. */
 export type PreviousCheckin = { endedAt: string; complaint: string };
@@ -34,9 +38,15 @@ export function openingMessage(
   now: Date,
   lang: Lang,
   weather?: Weather,
+  prescription?: PrescriptionMention,
 ): string {
-  const opening = openingQuestion(name, previous, now, lang);
-  return weather === undefined ? opening : `${opening} ${weatherLine(weather, lang)}`;
+  return [
+    openingQuestion(name, previous, now, lang),
+    weather === undefined ? '' : weatherLine(weather, lang),
+    prescription === undefined ? '' : prescriptionLine(prescription, lang),
+  ]
+    .filter((part) => part !== '')
+    .join(' ');
 }
 
 /** The opening line without the weather. */
@@ -69,6 +79,29 @@ export function weatherLine(w: Weather, lang: Lang): string {
     `Weather near you now: ${w.tempC}°C, feels like ${w.feelsLikeC}°C.`,
     `आपके यहाँ अभी मौसम: ${w.tempC}°C, महसूस ${w.feelsLikeC}°C।`,
     `Aapke yahan abhi mausam: ${w.tempC}°C, mehsoos ${w.feelsLikeC}°C.`,
+  );
+}
+
+/**
+ * Says the latest prescription is in the app, by doctor and date only: never what is on it. The
+ * doctor is optional; the date is the visit's day, as formatDate prints it.
+ */
+export function prescriptionLine(p: PrescriptionMention, lang: Lang): string {
+  const doctor = p.doctor.trim();
+  const date = formatDay(p.visitDate);
+  if (doctor === '') {
+    return pick(
+      lang,
+      `I can see the prescription from the visit on ${date}.`,
+      `मुझे ${date} की विज़िट वाली पर्ची दिख रही है।`,
+      `Mujhe ${date} ki visit wali parchi dikh rahi hai.`,
+    );
+  }
+  return pick(
+    lang,
+    `I can see the prescription from ${doctor} on ${date}.`,
+    `मुझे ${date} की ${doctor} वाली पर्ची दिख रही है।`,
+    `Mujhe ${date} ki ${doctor} wali parchi dikh rahi hai.`,
   );
 }
 

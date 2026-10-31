@@ -8,6 +8,7 @@ import * as Sharing from 'expo-sharing';
 import { listCheckins, messagesFor } from '../db/checkins';
 import type { Db } from '../db/Db';
 import { getMember } from '../db/members';
+import { listPrescriptions } from '../db/prescriptions';
 import { memberReportHtml, type ReportCheckin } from './pdf';
 import { deleteReportFile, deleteSavedReports, rememberReport } from './reportFiles';
 
@@ -46,7 +47,9 @@ export async function exportMemberReport(db: Db, memberId: string, now: Date = n
       });
     }
 
-    const { uri } = await Print.printToFileAsync({ html: memberReportHtml(member, entries, now) });
+    const prescriptions = await listPrescriptions(db, memberId);
+
+    const { uri } = await Print.printToFileAsync({ html: memberReportHtml(member, entries, now, prescriptions) });
     try {
       await rememberReport(db, uri);
     } catch {
