@@ -22,11 +22,11 @@ function json(status: number, body: unknown): Response {
 // True when Supabase accepts the caller's own Authorization header as a signed-in user.
 async function isSignedIn(authorization: string | null): Promise<boolean> {
   if (!authorization || !/^Bearer\s+\S+/i.test(authorization)) return false;
-  const url = Deno.env.get('SUPABASE_URL');
-  const key =
-    JSON.parse(Deno.env.get('SUPABASE_PUBLISHABLE_KEYS') ?? '{}').default ?? Deno.env.get('SUPABASE_ANON_KEY');
-  if (!url || !key) return false;
   try {
+    const url = Deno.env.get('SUPABASE_URL');
+    const key =
+      JSON.parse(Deno.env.get('SUPABASE_PUBLISHABLE_KEYS') ?? '{}').default ?? Deno.env.get('SUPABASE_ANON_KEY');
+    if (!url || !key) return false;
     const res = await fetch(`${url}/auth/v1/user`, {
       headers: { Authorization: authorization, apikey: key },
       signal: AbortSignal.timeout(AUTH_TIMEOUT_MS),
