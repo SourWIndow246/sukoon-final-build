@@ -68,4 +68,17 @@ describe('the icon and splash', () => {
       expect(EXPO_PLACEHOLDERS).not.toContain(hashOf(path));
     }
   });
+
+  // Sukoon photographs prescriptions and never records sound or reads the whole gallery, so the
+  // picker plugin must not add the microphone permission or ask for photo-library access.
+  it('asks the image picker for the camera only: no microphone, no gallery permission', () => {
+    const picker = expo.plugins.find((plugin): plugin is [string, Record<string, unknown>] =>
+      Array.isArray(plugin) && plugin[0] === 'expo-image-picker',
+    )?.[1];
+    expect(picker).toEqual({
+      cameraPermission: 'Sukoon uses the camera to photograph prescriptions.',
+      photosPermission: false,
+      microphonePermission: false,
+    });
+  });
 });

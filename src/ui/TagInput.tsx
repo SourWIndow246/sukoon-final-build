@@ -19,6 +19,8 @@ type TagInputProps = {
   addLabel?: string;
   /** Said before the tag's name on its remove button, as in "Remove Peanuts". */
   removeLabel?: string;
+  /** Told whatever is typed in the field, and '' once it is added or cleared, so a screen can use text not yet added. */
+  onDraftChange?: (draft: string) => void;
 };
 
 const ICON_SIZE = tokens.space[4];
@@ -35,9 +37,15 @@ export function TagInput({
   placeholder,
   addLabel = 'Add',
   removeLabel = 'Remove',
+  onDraftChange,
 }: TagInputProps) {
   const { c, t } = useTheme();
-  const [draft, setDraft] = useState('');
+  const [draft, setDraftState] = useState('');
+
+  function setDraft(next: string) {
+    setDraftState(next);
+    onDraftChange?.(next);
+  }
 
   /** Adds `raw` unless it is blank or already there in any capitalisation. */
   function add(raw: string) {

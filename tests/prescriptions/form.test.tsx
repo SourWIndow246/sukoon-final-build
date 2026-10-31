@@ -233,6 +233,48 @@ describe('Add a prescription: saving', () => {
     });
   });
 
+  it('a medicine typed but not added is saved too', async () => {
+    await seedFamily();
+    await openForm();
+    await fireEvent.press(chip('Papa'));
+    await type(MEDICINES, 'Paracetamol');
+    await press('Add');
+    await type(MEDICINES, '  Cetirizine ');
+
+    await press(SAVE);
+
+    expect(await screen.findByText(SAVED)).toBeOnTheScreen();
+    expect((await listPrescriptions(db, 'papa'))[0].medicines).toEqual(['Paracetamol', 'Cetirizine']);
+  });
+
+  it('a pending draft that repeats an added medicine is not saved twice', async () => {
+    await seedFamily();
+    await openForm();
+    await fireEvent.press(chip('Papa'));
+    await type(MEDICINES, 'Paracetamol');
+    await press('Add');
+    await type(MEDICINES, 'paracetamol');
+
+    await press(SAVE);
+
+    expect(await screen.findByText(SAVED)).toBeOnTheScreen();
+    expect((await listPrescriptions(db, 'papa'))[0].medicines).toEqual(['Paracetamol']);
+  });
+
+  it('a medicine added and then cleared from the box is saved once, and a blank draft adds nothing', async () => {
+    await seedFamily();
+    await openForm();
+    await fireEvent.press(chip('Papa'));
+    await type(MEDICINES, 'Paracetamol');
+    await press('Add');
+    await type(MEDICINES, '   ');
+
+    await press(SAVE);
+
+    expect(await screen.findByText(SAVED)).toBeOnTheScreen();
+    expect((await listPrescriptions(db, 'papa'))[0].medicines).toEqual(['Paracetamol']);
+  });
+
   it('saves with only the member and the date', async () => {
     await seedFamily();
     await openForm();

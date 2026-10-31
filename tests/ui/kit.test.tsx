@@ -720,6 +720,29 @@ describe('TagInput', () => {
     expect(screen.getByLabelText('Allergies')).toHaveDisplayValue('');
   });
 
+  it('tells onDraftChange what is typed, and "" once it is added', async () => {
+    const onDraftChange = jest.fn();
+    await renderUi(<TagInput label="Allergies" value={[]} suggestions={[]} onChange={() => undefined} onDraftChange={onDraftChange} />);
+
+    await fireEvent.changeText(screen.getByLabelText('Allergies'), 'Pea');
+    expect(onDraftChange).toHaveBeenLastCalledWith('Pea');
+    await fireEvent.changeText(screen.getByLabelText('Allergies'), 'Peanuts');
+    expect(onDraftChange).toHaveBeenLastCalledWith('Peanuts');
+
+    await fireEvent.press(screen.getByRole('button', { name: 'Add' }));
+
+    expect(onDraftChange).toHaveBeenLastCalledWith('');
+  });
+
+  it('works without onDraftChange', async () => {
+    await renderUi(<Harness />);
+
+    await fireEvent.changeText(screen.getByLabelText('Allergies'), 'Peanuts');
+    await fireEvent.press(screen.getByRole('button', { name: 'Add' }));
+
+    expect(screen.getByText('Peanuts')).toBeOnTheScreen();
+  });
+
   it('ignores a duplicate, whatever its capitals', async () => {
     const onChange = jest.fn();
     const user = userEvent.setup();
