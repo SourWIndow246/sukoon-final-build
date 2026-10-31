@@ -29,13 +29,14 @@ function plainText(node: ReactNode): string {
 
 /** Every piece of copy in the app goes through this, so type, script and colour are decided once. */
 export function Text({ variant = 'body', muted = false, style, children, ...rest }: TextProps) {
-  const { c, t } = useTheme();
+  const { c, t, easyReading } = useTheme();
   const onHero = useContext(OnHeroContext);
 
   const scale = {
     display: t.h1,
     title: t.h2,
-    body: t.body,
+    // Easy reading makes the plain body face heavier; the stronger faces are already bold.
+    body: easyReading ? { ...t.body, fontFamily: t.family.semibold } : t.body,
     label: t.bodyStrong,
     caption: t.caption,
   }[variant];

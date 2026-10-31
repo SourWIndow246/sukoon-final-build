@@ -1049,11 +1049,13 @@ describe('design-system rules', () => {
         'src/settings/AppearanceSection.tsx',
         'src/settings/ChoiceRow.tsx',
         'src/settings/ConfirmSheet.tsx',
+        'src/settings/EasyReadingSection.tsx',
         'src/settings/LanguageSection.tsx',
         'src/settings/PlanSection.tsx',
         'src/settings/Section.tsx',
         'src/settings/SettingsScreen.tsx',
         'src/settings/SignOutSection.tsx',
+        'src/settings/SwitchRow.tsx',
         'src/settings/settingsCopy.ts',
       ]),
     );
