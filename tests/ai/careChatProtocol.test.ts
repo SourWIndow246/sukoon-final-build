@@ -1,5 +1,8 @@
 import {
+  CONTINUE_LINE,
   DOSE,
+  DOSE_ANY,
+  DOSE_INSTRUCTION,
   MAX_CHARS,
   MAX_MESSAGES,
   MAX_OPTIONS,
@@ -12,6 +15,7 @@ import {
   parseRawModelTurn,
   systemInstruction,
   validateRequest,
+  type ChatLang,
   type ChatRequest,
 } from '../../supabase/functions/_shared/careChat';
 
@@ -35,6 +39,10 @@ function validRequest(): ChatRequest {
     ],
   };
 }
+
+// parseModelTurn takes the chat language; most cases do not care which.
+const parse = (text: string, answered: number, lang: ChatLang = 'English') =>
+  parseModelTurn(text, answered, lang);
 
 function turnJson(over: Record<string, unknown> = {}): string {
   return JSON.stringify({
@@ -130,6 +138,16 @@ describe('validateRequest', () => {
     expect(validateRequest({ ...validRequest(), transcript })).toMatch(/role/i);
   });
 
+  it.each([-1, 121, Number.NaN])('refuses a profile age of %s', (age) => {
+    const bad = { ...validRequest(), profile: { ...validRequest().profile, age } };
+    expect(validateRequest(bad)).toMatch(/profile/i);
+  });
+
+  it.each([0, 120])('accepts a profile age of %s', (age) => {
+    const ok = { ...validRequest(), profile: { ...validRequest().profile, age } };
+    expect(typeof validateRequest(ok)).not.toBe('string');
+  });
+
   it('refuses a missing profile', () => {
     const { profile: _profile, ...rest } = validRequest();
     expect(validateRequest(rest)).toMatch(/profile/i);
@@ -179,6 +197,36 @@ describe('answeredCount', () => {
   it('is 0 for an empty transcript', () => {
     expect(answeredCount([])).toBe(0);
   });
+
+  it('does not count person messages that answer nothing', () => {
+    const five = Array.from({ length: 5 }, (_, i) => ({ role: 'user' as const, text: `m${i}` }));
+    expect(answeredCount(five)).toBe(0);
+  });
+
+  it('counts only the replies that follow an assistant message', () => {
+    expect(
+      answeredCount([
+        { role: 'user', text: 'Fever' },
+        { role: 'user', text: 'Also cough' },
+        { role: 'assistant', text: 'Q1?' },
+        { role: 'user', text: 'a1' },
+        { role: 'user', text: 'a1 again' },
+        { role: 'assistant', text: 'Q2?' },
+        { role: 'user', text: 'a2' },
+      ]),
+    ).toBe(2);
+  });
+
+  it('does not count the complaint even when the opening message came first', () => {
+    expect(
+      answeredCount([
+        { role: 'assistant', text: 'What is wrong?' },
+        { role: 'user', text: 'Fever' },
+        { role: 'assistant', text: 'Q1?' },
+        { role: 'user', text: 'a1' },
+      ]),
+    ).toBe(1);
+  });
 });
 
 describe('systemInstruction', () => {
@@ -198,6 +246,13 @@ describe('systemInstruction', () => {
     ['Hinglish in Latin letters', /Hinglish[^.]*Latin letters/i],
     ['Hindi in Devanagari', /Hindi[^.]*Devanagari/i],
     ['only the JSON', /only (the )?JSON/i],
+    ['fits or seizures', /fits or seizures/i],
+    ['blue lips', /blue lips/i],
+    ['swelling of the face or throat', /swelling of the face or throat/i],
+    ['fever in a baby under 3 months', /fever in a baby under 3 months/i],
+    ['sudden confusion', /sudden confusion/i],
+    ['poisoning', /poisoning/i],
+    ['up to two short questions to screen for emergencies', /up to two short questions[^.]*emergenc/i],
   ])('says: %s', (_label, pattern) => {
     expect(text).toMatch(pattern);
   });
@@ -246,6 +301,12 @@ describe('geminiBody', () => {
     expect(context).toContain('Allergies: Penicillin');
     expect(context).toContain('Medicines they already take: Metformin');
     expect(context).toContain('Family history: Heart disease');
+  });
+
+  it('tells the model how many answers it has had', () => {
+    expect(build(validRequest()).contents[0].parts[0].text).toContain('Answers so far: 1');
+    const first = { ...validRequest(), transcript: [{ role: 'user' as const, text: 'Fever' }] };
+    expect(build(first).contents[0].parts[0].text).toContain('Answers so far: 0');
   });
 
   it('says none for empty lists', () => {
@@ -307,7 +368,7 @@ describe('RESPONSE_SCHEMA', () => {
 
 describe('parseModelTurn', () => {
   it('returns a valid turn', () => {
-    expect(parseModelTurn(turnJson(), 1)).toEqual({
+    expect(parse(turnJson(), 1)).toEqual({
       message: 'Is there any cough?',
       options: ['Yes', 'No', 'Not sure'],
       done: false,
@@ -326,30 +387,33 @@ describe('parseModelTurn', () => {
     ['a result with an unknown light', turnJson({ done: true, result: result({ light: 'blue' }) })],
     ['a result with a missing list', turnJson({ done: true, result: { ...result(), doNow: undefined } })],
   ])('returns null for %s', (_label, text) => {
-    expect(parseModelTurn(text, 5)).toBeNull();
+    expect(parse(text, 5)).toBeNull();
   });
 
   it('trims, drops empty and non-string options, and caps them at 4', () => {
-    const out = parseModelTurn(
+    const out = parse(
       turnJson({ options: ['  A ', '', '   ', 'B', 7, 'C', 'D', 'E', 'F'] }),
       1,
     );
     expect(out?.options).toEqual(['A', 'B', 'C', 'D']);
   });
 
-  it('drops options that carry a dose', () => {
-    const out = parseModelTurn(turnJson({ options: ['Took 500 mg', 'Did not take anything'] }), 1);
-    expect(out?.options).toEqual(['Did not take anything']);
+  it('drops options that tell someone to take a dose, but keeps ones that report one', () => {
+    const out = parse(
+      turnJson({ options: ['Take 2 tablets', 'Give him 5 ml', 'Took 500 mg', 'Did not take anything'] }),
+      1,
+    );
+    expect(out?.options).toEqual(['Took 500 mg', 'Did not take anything']);
   });
 
   it('trims the message', () => {
-    expect(parseModelTurn(turnJson({ message: '  Hello?  ' }), 1)?.message).toBe('Hello?');
+    expect(parse(turnJson({ message: '  Hello?  ' }), 1)?.message).toBe('Hello?');
   });
 
   it.each(['Take 500 mg paracetamol', 'do goli din mein do baar', '10 ml syrup', 'twice a day', '2 tablets'])(
     'drops the result line %j',
     (dosed) => {
-      const out = parseModelTurn(
+      const out = parse(
         turnJson({
           done: true,
           result: result({
@@ -370,7 +434,7 @@ describe('parseModelTurn', () => {
   );
 
   it('drops Devanagari dose lines the plain pattern cannot see at a word edge', () => {
-    const out = parseModelTurn(
+    const out = parse(
       turnJson({
         done: true,
         result: result({ doNow: ['आराम करें', '2 गोली लें', 'दिन में दो बार लें'] }),
@@ -388,7 +452,7 @@ describe('parseModelTurn', () => {
   });
 
   it('keeps lines that only mention ordinary numbers', () => {
-    const out = parseModelTurn(
+    const out = parse(
       turnJson({ done: true, result: result({ doNow: ['Rest for 2 days', 'Drink water often'] }) }),
       5,
     );
@@ -396,37 +460,62 @@ describe('parseModelTurn', () => {
   });
 
   it('makes the whole turn null when the message carries a dose', () => {
-    expect(parseModelTurn(turnJson({ message: 'Take 500 mg paracetamol now' }), 3)).toBeNull();
+    expect(parse(turnJson({ message: 'Take 500 mg paracetamol now' }), 3)).toBeNull();
   });
 
   it('makes the whole turn null when the heading or doctor line carries a dose', () => {
     expect(
-      parseModelTurn(turnJson({ done: true, result: result({ heading: 'Take 2 tablets' }) }), 5),
+      parse(turnJson({ done: true, result: result({ heading: 'Take 2 tablets' }) }), 5),
     ).toBeNull();
     expect(
-      parseModelTurn(turnJson({ done: true, result: result({ doctor: 'Ask about 10 ml syrup' }) }), 5),
+      parse(turnJson({ done: true, result: result({ doctor: 'Ask about 10 ml syrup' }) }), 5),
     ).toBeNull();
   });
 
   it('ignores a result on a turn that is not done', () => {
-    const out = parseModelTurn(turnJson({ done: false, result: result() }), 5);
+    const out = parse(turnJson({ done: false, result: result() }), 5);
     expect(out).toEqual({ message: 'Is there any cough?', options: ['Yes', 'No', 'Not sure'], done: false });
   });
 
-  it('holds back an early green with 2 answers', () => {
-    const out = parseModelTurn(turnJson({ done: true, result: result({ light: 'green' }) }), 2);
-    expect(out?.done).toBe(false);
+  it('holds back an early green with 2 answers and asks the plain follow-up instead', () => {
+    const out = parse(turnJson({ done: true, result: result({ light: 'green' }) }), 2);
+    expect(out).toEqual({ message: CONTINUE_LINE.English, options: [], done: false });
     expect(out).not.toHaveProperty('result');
   });
 
+  it('uses the follow-up line in the request language', () => {
+    const early = turnJson({ done: true, result: result() });
+    expect(parse(early, 1, 'Hinglish')?.message).toBe(CONTINUE_LINE.Hinglish);
+    expect(parse(early, 1, 'Hindi')?.message).toBe(CONTINUE_LINE.Hindi);
+  });
+
+  it('has the agreed follow-up lines', () => {
+    expect(CONTINUE_LINE.English).toBe(
+      'Thank you. To be sure, please tell me: since when has this been happening, and is it getting better or worse?',
+    );
+    expect(CONTINUE_LINE.Hinglish).toBe(
+      'Shukriya. Theek se samajhne ke liye batayein: yeh kab se ho raha hai, aur ab behtar ho raha hai ya bigad raha hai?',
+    );
+    expect(CONTINUE_LINE.Hindi).toBe(
+      'शुक्रिया। ठीक से समझने के लिए बताइए: यह कब से हो रहा है, और अब बेहतर हो रहा है या बिगड़ रहा है?',
+    );
+  });
+
+  it('keeps the follow-up lines free of dose patterns', () => {
+    for (const line of Object.values(CONTINUE_LINE)) {
+      expect(DOSE_ANY.test(line)).toBe(false);
+      expect(DOSE_INSTRUCTION.test(line)).toBe(false);
+    }
+  });
+
   it('holds back an early yellow with 3 answers', () => {
-    const out = parseModelTurn(turnJson({ done: true, result: result({ light: 'yellow' }) }), 3);
+    const out = parse(turnJson({ done: true, result: result({ light: 'yellow' }) }), 3);
     expect(out?.done).toBe(false);
     expect(out?.result).toBeUndefined();
   });
 
   it('keeps an early red with 1 answer', () => {
-    const out = parseModelTurn(
+    const out = parse(
       turnJson({ done: true, options: [], result: result({ light: 'red', heading: 'Get help now' }) }),
       1,
     );
@@ -435,7 +524,7 @@ describe('parseModelTurn', () => {
   });
 
   it('keeps a green with 4 answers', () => {
-    const out = parseModelTurn(turnJson({ done: true, options: [], result: result({ light: 'green' }) }), 4);
+    const out = parse(turnJson({ done: true, options: [], result: result({ light: 'green' }) }), 4);
     expect(out?.done).toBe(true);
     expect(out?.result?.heading).toBe('This looks mild');
   });
@@ -457,7 +546,196 @@ describe('needsMoreQuestions', () => {
   });
 
   it('is false for a turn that parseModelTurn already held back', () => {
-    const held = parseModelTurn(turnJson({ done: true, result: result() }), 2)!;
+    const held = parse(turnJson({ done: true, result: result() }), 2, 'English')!;
     expect(needsMoreQuestions(held, 2)).toBe(false);
+  });
+});
+
+const MUST_DROP = [
+  'Take two tablets of paracetamol',
+  'Give one tablet at night',
+  'do goli',
+  'ek goli raat ko',
+  'दो गोली लें',
+  'एक गोली रात को',
+  'आधी गोली',
+  'half a tablet',
+  'twice daily',
+  '3 times a day',
+  'two times a day',
+  'every 6 hours',
+  'हर 6 घंटे',
+  'roz do baar',
+  'रोज़ दो बार',
+  'din me do baar',
+  'din mein 2 se 3 baar',
+  '500 milligrams',
+  '2 grams',
+  '2 gm',
+  '1 teaspoon syrup',
+  '2 tsp',
+  '2 chammach',
+  '2 चम्मच',
+  '500 एमजी',
+  '५०० mg',
+  '1-0-1',
+  'BD after food',
+  'Give Crocin 650',
+  'Paracetamol 500',
+];
+
+const MUST_KEEP = [
+  'Rest for 2 days',
+  'Drink water in small sips',
+  'Call 112 or 108 now',
+  'Dial 108 for an ambulance',
+  'Do not take any medicine without asking a doctor',
+  'Check the temperature again tonight',
+  'आराम करें',
+];
+
+describe('DOSE_ANY (result lines)', () => {
+  it.each(MUST_DROP)('matches %j', (line) => {
+    expect(DOSE_ANY.test(line)).toBe(true);
+  });
+
+  it.each(MUST_KEEP)('does not match %j', (line) => {
+    expect(DOSE_ANY.test(line)).toBe(false);
+  });
+
+  it('keeps DOSE itself as agreed, so it still matches the plain forms', () => {
+    expect(DOSE.test('500 mg')).toBe(true);
+    expect(DOSE_ANY.test('Take 500 mg paracetamol')).toBe(true);
+  });
+
+  it('treats the shorthand letters as case-sensitive', () => {
+    expect(DOSE_ANY.test('Take it BD')).toBe(true);
+    expect(DOSE_ANY.test('He felt odd and has a bd file')).toBe(false);
+  });
+
+  it.each(MUST_DROP)('drops %j from every result list', (line) => {
+    const out = parse(
+      turnJson({
+        done: true,
+        result: result({
+          light: 'yellow',
+          reasons: [line, 'No warning signs'],
+          doNow: ['Rest well', line],
+          watchFor: [line],
+          howToWatch: [line, 'Check again tonight'],
+        }),
+      }),
+      5,
+    );
+    expect(out?.result?.reasons).toEqual(['No warning signs']);
+    expect(out?.result?.doNow).toEqual(['Rest well']);
+    expect(out?.result?.watchFor).toEqual([]);
+    expect(out?.result?.howToWatch).toEqual(['Check again tonight']);
+  });
+
+  it.each(MUST_KEEP)('keeps %j in a result list', (line) => {
+    const out = parse(turnJson({ done: true, result: result({ doNow: [line] }) }), 5);
+    expect(out?.result?.doNow).toEqual([line]);
+  });
+});
+
+describe('DOSE_INSTRUCTION (messages and options)', () => {
+  it.each([
+    'Give him 2 tablets of paracetamol now.',
+    'Do goli le lo.',
+    'दो गोली खिलाएँ।',
+    'Take 500 mg twice a day.',
+    'Ek goli lein',
+    'Give Crocin 650',
+    'Take it twice a day',
+    'Take 2.5 ml of syrup',
+    'दो चम्मच दें',
+  ])('blocks %j', (text) => {
+    expect(DOSE_INSTRUCTION.test(text)).toBe(true);
+  });
+
+  it.each([
+    'Loose motion din mein kitni baar ho rahe hain?',
+    'Ulti din mein kitni baar hui hai?',
+    'दिन में कितनी बार दस्त हो रहे हैं?',
+    'Has the baby passed urine at least once a day?',
+    'Is she still taking Metformin 500 mg?',
+    '5 drops of blood in stool?',
+    'Did she take 2 tablets of paracetamol?',
+    'Call 112 now and take her to the nearest hospital.',
+    'Take her to a doctor. Rest for 2 days.',
+    'Is there any cough?',
+    'Not sure',
+  ])('lets %j through', (text) => {
+    expect(DOSE_INSTRUCTION.test(text)).toBe(false);
+  });
+
+  it('needs the verb and the amount in the same clause', () => {
+    expect(DOSE_INSTRUCTION.test('Give him water. He had 2 tablets earlier.')).toBe(false);
+  });
+
+  it('makes a turn null when the message tells someone to take a dose', () => {
+    expect(parse(turnJson({ message: 'Give him 2 tablets of paracetamol now.' }), 3)).toBeNull();
+  });
+
+  it('lets the must-pass questions through as messages', () => {
+    const q = 'Loose motion din mein kitni baar ho rahe hain?';
+    expect(parse(turnJson({ message: q }), 3)?.message).toBe(q);
+  });
+});
+
+describe('red is never lost', () => {
+  const red = (over: Record<string, unknown> = {}) =>
+    turnJson({ done: true, options: [], result: result({ light: 'red', ...over }) });
+
+  it('keeps a red result and drops its dosed lines', () => {
+    const out = parse(red({ doNow: ['Call 112 now', 'Give 2 tablets', '500 mg'] }), 1);
+    expect(out?.done).toBe(true);
+    expect(out?.result?.light).toBe('red');
+    expect(out?.result?.doNow).toEqual(['Call 112 now']);
+  });
+
+  it('blanks a dosed heading or doctor line instead of returning null', () => {
+    const out = parse(red({ heading: 'Take 2 tablets', doctor: 'Give 10 ml syrup' }), 0);
+    expect(out?.result?.light).toBe('red');
+    expect(out?.result?.heading).toBe('');
+    expect(out?.result?.doctor).toBe('');
+  });
+
+  it('leaves doNow empty when every line was dosed', () => {
+    const out = parse(red({ doNow: ['Take 2 tablets', '1-0-1'] }), 2);
+    expect(out?.result?.doNow).toEqual([]);
+  });
+
+  it('keeps a red turn whose message carries a dose', () => {
+    const out = parse(
+      JSON.stringify({ message: 'Give 2 tablets now', options: [], done: true, result: result({ light: 'red' }) }),
+      2,
+    );
+    expect(out?.done).toBe(true);
+    expect(out?.message).toBe('');
+    expect(out?.result?.light).toBe('red');
+  });
+
+  it('keeps a red result with a missing heading or lists', () => {
+    const out = parse(
+      turnJson({ done: true, options: [], result: { light: 'red', doNow: ['Call 112 now'] } }),
+      0,
+    );
+    expect(out?.result).toEqual({
+      light: 'red',
+      heading: '',
+      reasons: [],
+      doNow: ['Call 112 now'],
+      watchFor: [],
+      howToWatch: [],
+      doctor: '',
+    });
+  });
+
+  it('still returns null for a non-red result with a dosed heading', () => {
+    expect(
+      parse(turnJson({ done: true, result: result({ light: 'yellow', heading: 'Take 2 tablets' }) }), 5),
+    ).toBeNull();
   });
 });
