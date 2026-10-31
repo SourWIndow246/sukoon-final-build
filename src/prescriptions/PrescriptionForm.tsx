@@ -61,6 +61,13 @@ function firstChoice(members: Member[], wanted: string | undefined): string | nu
   return members.length === 1 ? members[0].id : null;
 }
 
+/** The medicines with the one still being typed added too, unless it is blank or already there. */
+function withPending(medicines: string[], draft: string): string[] {
+  const pending = draft.trim().replace(/\s+/g, ' ');
+  if (pending === '' || medicines.some((m) => m.toLowerCase() === pending.toLowerCase())) return medicines;
+  return [...medicines, pending];
+}
+
 /**
  * Adds a prescription from a past doctor visit: who it is for, a photo, the doctor, the date, the
  * medicines written on it and any notes. Sukoon keeps these as the person wrote them; it does not
@@ -75,6 +82,8 @@ export function PrescriptionForm({ members, initialMemberId, onClose }: Prescrip
   const [doctor, setDoctor] = useState('');
   const [dateText, setDateText] = useState(() => visitDateText());
   const [medicines, setMedicines] = useState<string[]>([]);
+  // What is typed in the medicines box but not yet added with its Add button.
+  const [medicineDraft, setMedicineDraft] = useState('');
   const [notes, setNotes] = useState('');
   const [photoPath, setPhotoPath] = useState<string | null>(null);
   const [photoMessage, setPhotoMessage] = useState<string | null>(null);
@@ -153,7 +162,7 @@ export function PrescriptionForm({ members, initialMemberId, onClose }: Prescrip
         memberId,
         visitDate,
         doctor: doctor.trim(),
-        medicines,
+        medicines: withPending(medicines, medicineDraft),
         notes: notes.trim(),
         photoPath,
       });
@@ -225,7 +234,13 @@ export function PrescriptionForm({ members, initialMemberId, onClose }: Prescrip
           </Field>
 
           <Field label={MEDICINES} testID="field-medicines">
-            <TagInput label={MEDICINES} onChange={setMedicines} suggestions={NO_SUGGESTIONS} value={medicines} />
+            <TagInput
+              label={MEDICINES}
+              onChange={setMedicines}
+              onDraftChange={setMedicineDraft}
+              suggestions={NO_SUGGESTIONS}
+              value={medicines}
+            />
           </Field>
 
           <Field label={NOTES} testID="field-notes">
