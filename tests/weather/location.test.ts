@@ -40,6 +40,15 @@ describe('approximatePosition', () => {
     expect(mocked.getCurrentPositionAsync).not.toHaveBeenCalled();
   });
 
+  it('only trusts a last known position from the past hour', async () => {
+    mocked.getForegroundPermissionsAsync.mockResolvedValue(granted);
+    mocked.getLastKnownPositionAsync.mockResolvedValue(fix(28.6, 77.2));
+
+    await approximatePosition();
+
+    expect(mocked.getLastKnownPositionAsync).toHaveBeenCalledWith({ maxAge: 60 * 60 * 1000 });
+  });
+
   it('asks for a low-accuracy position when there is no last known one', async () => {
     mocked.getForegroundPermissionsAsync.mockResolvedValue(granted);
     mocked.getLastKnownPositionAsync.mockResolvedValue(null);
