@@ -1,5 +1,8 @@
+import * as fs from 'fs';
+import * as path from 'path';
+
 import type { ChatRequest, ModelTurn } from '../../supabase/functions/_shared/careChat';
-import { MAX_CHARS, MIN_ANSWERS } from '../../supabase/functions/_shared/careChat';
+import { CONTINUE_LINE, MAX_CHARS, MAX_MESSAGES, MIN_ANSWERS } from '../../supabase/functions/_shared/careChat';
 import { AI_EXPECTED, AiEngine, toProfile } from '../../src/ai/AiEngine';
 import { AI_BANNER, AI_RESULT_TAG } from '../../src/ai/aiCopy';
 import { closingMessage, emergencyResult, openingMessage, practiceResult } from '../../src/domain/careCopy';
@@ -191,7 +194,83 @@ describe('answers', () => {
   });
 });
 
+describe('what fits in one request', () => {
+  it('sends every message at 1,500 characters or less, also from a resumed long message', async () => {
+    const { engine, send } = setup([ask('Q2')]);
+    await engine.resume(ctx(), [
+      { role: 'assistant', text: 'Hello', options: [] },
+      { role: 'user', text: 'y'.repeat(2000), options: [] },
+      { role: 'assistant', text: 'z'.repeat(1800), options: [] },
+    ]);
+    await engine.reply('w'.repeat(1700));
+    const sent = send.mock.calls[0][0].transcript;
+    expect(sent).toHaveLength(4);
+    for (const m of sent) expect(m.text.length).toBeLessThanOrEqual(MAX_CHARS);
+  });
+
+  it('clips after the name swap, so a swap that lengthens the text is still clipped', async () => {
+    const short = member({ id: 'al', name: 'Al', relation: 'Grandmother-in-law' });
+    const { engine, send } = setup([ask('Q1')]);
+    await engine.start(ctx({ member: short }));
+    await engine.reply('Al '.repeat(500).trim());
+    const text = send.mock.calls[0][0].transcript[1].text;
+    expect(text).toHaveLength(MAX_CHARS);
+    expect(text.startsWith('Grandmother-in-law Grandmother-in-law')).toBe(true);
+  });
+
+  it('sends only the newest 40 messages', async () => {
+    const stored = Array.from({ length: 45 }, (_, i) => ({
+      role: i % 2 === 0 ? ('assistant' as const) : ('user' as const),
+      text: `m${i}`,
+      options: [] as string[],
+    }));
+    const { engine, send } = setup([ask('Next')]);
+    await engine.resume(ctx(), stored.slice(0, 45)); // ends on an assistant message (index 44)
+    await engine.reply('latest');
+    const sent = send.mock.calls[0][0].transcript;
+    expect(sent).toHaveLength(MAX_MESSAGES);
+    expect(sent[0].text).toBe('m6');
+    expect(sent[MAX_MESSAGES - 1]).toEqual({ role: 'user', text: 'latest' });
+  });
+
+  it('keeps the stored transcript whole for the next send', async () => {
+    const { engine, send } = setup([ask('Q1'), ask('Q2')]);
+    await engine.start(ctx());
+    await engine.reply('x'.repeat(2000));
+    await engine.reply('b');
+    expect(send.mock.calls[1][0].transcript[1].text).toHaveLength(MAX_CHARS);
+  });
+});
+
 describe('the name stays on the phone', () => {
+  it('does not use regex lookbehind or Unicode property escapes, which Hermes may lack', () => {
+    const source = fs.readFileSync(path.join(__dirname, '../../src/ai/AiEngine.ts'), 'utf8');
+    expect(source).not.toContain('(?<');
+    expect(source).not.toContain('\\p{');
+  });
+
+  it('swaps a Devanagari name as a whole word and keeps a longer word that contains it', async () => {
+    const devi = member({ id: 'devi', name: 'आशा देवी', relation: 'Mother' });
+    const { engine, send } = setup([ask('Q1')]);
+    await engine.start(ctx({ member: devi }));
+    await engine.reply('आशा को बुखार है, आशाजी भी हैं, देवी।');
+    expect(sentTexts(send.mock.calls[0][0])[1]).toBe('user:Mother को बुखार है, आशाजी भी हैं, Mother।');
+  });
+
+  it('keeps a word that only starts or ends with the name, and an accented neighbour', async () => {
+    const { engine, send } = setup([ask('Q1')]);
+    await engine.start(ctx());
+    await engine.reply('Ashanti, Basha, Ashaé and Asha-ji are all different');
+    expect(sentTexts(send.mock.calls[0][0])[1]).toBe('user:Ashanti, Basha, Ashaé and Mother-ji are all different');
+  });
+
+  it('swaps a name at the start, the end and twice in a row', async () => {
+    const { engine, send } = setup([ask('Q1')]);
+    await engine.start(ctx());
+    await engine.reply('Asha Asha Verma');
+    expect(sentTexts(send.mock.calls[0][0])[1]).toBe('user:Mother Mother');
+  });
+
   it('is swapped for the relation in everything sent, whole or in part, in any case', async () => {
     const { engine, send } = setup([ask('Q1'), ask('Q2')]);
     await engine.start(ctx({ lastCheckin: { endedAt: '2026-10-30T09:00:00.000Z', light: 'green', complaint: 'Asha had a cough' } }));
@@ -241,20 +320,20 @@ describe('the urgent backstop', () => {
     const harm = setup([]);
     await harm.engine.start(ctx());
     const harmTurn = await harm.engine.reply('I want to die');
-    expect(harmTurn.result).toEqual(emergencyResult('English', true));
+    expect(harmTurn.result).toEqual({ ...emergencyResult('English', true), practice: false });
     expect(harmTurn.result?.doNow[0]).toContain('Tele-MANAS');
     expect(harmTurn.message).toBe(closingMessage('red', 'English'));
 
     const plain = setup([]);
     await plain.engine.start(ctx());
-    expect((await plain.engine.reply('I cannot breathe')).result).toEqual(emergencyResult('English', false));
+    expect((await plain.engine.reply('I cannot breathe')).result).toEqual({ ...emergencyResult('English', false), practice: false });
   });
 
   it('answers in the language of the reply', async () => {
     const { engine } = setup([]);
     await engine.start(ctx());
     const turn = await engine.reply('saans nahi aa rahi');
-    expect(turn.result).toEqual(emergencyResult('Hinglish', false));
+    expect(turn.result).toEqual({ ...emergencyResult('Hinglish', false), practice: false });
   });
 
   it('catches an urgent answer mid-chat without sending it, counting only the answers before it', async () => {
@@ -355,7 +434,7 @@ describe('a result', () => {
     await engine.start(ctx());
     const held = await engine.reply('fever');
     expect(held.result).toBeUndefined();
-    expect(held.message).toBe('Thank you, here is what I suggest.');
+    expect(held.message).toBe(CONTINUE_LINE.English);
     expect(held.options).toEqual([]);
     const next = await engine.reply('two days');
     expect(next).toMatchObject({ message: 'Q2', answered: 1 });
@@ -373,6 +452,23 @@ describe('a result', () => {
     const turn = await engine.reply('fever');
     expect(turn.options).toEqual(['ok', 'a', 'b', 'c']);
     expect(turn.result).toBeUndefined();
+  });
+
+  it('closes with the app wording when a result arrives with an empty message', async () => {
+    const t = setup([ask('Q1'), ask('Q2'), ask('Q3'), ask('Q4'), { ...finish(), message: '  ' }]);
+    await t.engine.start(ctx());
+    await t.engine.reply('fever');
+    for (const answer of ['a', 'b', 'c']) await t.engine.reply(answer);
+    const turn = await t.engine.reply('d');
+    expect(turn.result?.light).toBe('yellow');
+    expect(turn.message).toBe(closingMessage('yellow', 'English'));
+  });
+
+  it('closes a red result with an empty message in the red wording', async () => {
+    const { engine } = setup([{ ...finish({ light: 'red' }), message: '' }]);
+    await engine.start(ctx());
+    const turn = await engine.reply('fever');
+    expect(turn.message).toBe(closingMessage('red', 'English'));
   });
 
   it('rejects a turn with no message', async () => {

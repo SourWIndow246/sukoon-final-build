@@ -11,6 +11,7 @@ import type {
   ModelTurn,
 } from '../../supabase/functions/_shared/careChat';
 import {
+  CONTINUE_LINE,
   MAX_CHARS,
   MAX_MESSAGES,
   MAX_OPTIONS,
@@ -91,42 +92,48 @@ function toSuggestion(raw: Record<string, unknown>, light: Light, lang: Lang, me
   return suggestion;
 }
 
-/** The result in a model turn, if it has a usable one that may end the check-in now. */
-function resultOf(raw: ModelTurn, answered: number, lang: Lang, member: Member): TriageSuggestion | undefined {
+/**
+ * The result in a model turn, if it has a usable one that may end the check-in now. `held` is true
+ * when it was kept back because a green or yellow finish came before enough answers.
+ */
+function resultOf(
+  raw: ModelTurn,
+  answered: number,
+  lang: Lang,
+  member: Member,
+): { result?: TriageSuggestion; held: boolean } {
   const result: unknown = raw.result;
-  if (raw.done !== true || typeof result !== 'object' || result === null) return undefined;
+  if (raw.done !== true || typeof result !== 'object' || result === null) return { held: false };
   const light = (result as { light?: unknown }).light;
-  if (typeof light !== 'string' || !LIGHTS.includes(light)) return undefined;
+  if (typeof light !== 'string' || !LIGHTS.includes(light)) return { held: false };
   // The server holds an early green or yellow back; this is the same rule, for a turn that slips by.
-  if (needsMoreQuestions(raw, answered)) return undefined;
-  return toSuggestion(result as Record<string, unknown>, light as Light, lang, member);
+  if (needsMoreQuestions(raw, answered)) return { held: true };
+  return { result: toSuggestion(result as Record<string, unknown>, light as Light, lang, member), held: false };
 }
 
 const clip = (text: string) => text.slice(0, MAX_CHARS);
 
-/** A letter or a combining mark. Built at run time so an engine without Unicode property escapes falls back. */
-const LETTER = ((): string => {
-  try {
-    new RegExp('\\p{L}', 'u');
-    return '[\\p{L}\\p{M}]';
-  } catch {
-    return '[A-Za-z\\u00C0-\\u024F\\u0900-\\u097F]';
-  }
-})();
+/**
+ * What counts as a letter when looking for whole words: Latin (with accents) and Devanagari with its
+ * vowel signs. Plain ranges only: the engine on the phone may lack regex lookbehind and Unicode
+ * property escapes, and a throw here would break every send.
+ */
+const LETTER = 'A-Za-z\\u00C0-\\u024F\\u1E00-\\u1EFF\\u0900-\\u0963\\u0971-\\u097F';
 
 const escapeForRegExp = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
 /**
  * The text with the member's name (the whole name, then each word of it) replaced by their relation.
  * The opening line says the name, so every line sent to the AI goes through this: the name stays on
- * the phone.
+ * the phone. A word that only contains the name ("Ashanti") is left alone. The character before a
+ * match is captured and put back, instead of being looked behind for.
  */
 function withoutName(text: string, member: Member): string {
   const words = member.name.split(/\s+/).filter((word) => word.length >= 2);
   const names = [member.name.trim(), ...words].filter((name) => name !== '').sort((a, b) => b.length - a.length);
   if (names.length === 0) return text;
-  const pattern = new RegExp(`(?<!${LETTER})(?:${names.map(escapeForRegExp).join('|')})(?!${LETTER})`, 'giu');
-  return text.replace(pattern, () => member.relation);
+  const pattern = new RegExp(`(^|[^${LETTER}])(?:${names.map(escapeForRegExp).join('|')})(?![${LETTER}])`, 'gi');
+  return text.replace(pattern, (_match, before: string) => before + member.relation);
 }
 
 export class AiEngine implements CareEngine {
@@ -196,23 +203,26 @@ export class AiEngine implements CareEngine {
         answered: answeredCount(session.transcript),
         expected: AI_EXPECTED,
         ...complaint,
-        result: emergencyResult(lang, hasSelfHarmWords(reply)),
+        result: { ...emergencyResult(lang, hasSelfHarmWords(reply)), practice: false },
       });
     }
 
-    const transcript: Message[] = [...session.transcript, { role: 'user', text: clip(reply) }];
+    const transcript: Message[] = [...session.transcript, { role: 'user', text: reply }];
     const raw = await this.send(this.request(session, lang, transcript)); // a failure leaves the session as it was
 
     const answered = answeredCount(transcript);
-    const result = resultOf(raw, answered, lang, session.ctx.member);
-    const message = textOf(raw.message) || (result ? closingMessage(result.light, lang) : '');
+    const { result, held } = resultOf(raw, answered, lang, session.ctx.member);
+    // A held-back finish shows the follow-up question, not the model's closing line.
+    const message = held
+      ? CONTINUE_LINE[lang]
+      : textOf(raw.message) || (result ? closingMessage(result.light, lang) : '');
     if (message === '') throw new Error('AiEngine: the reply had no message');
 
     session.lang = lang;
-    session.transcript = [...transcript, { role: 'assistant', text: clip(message) }];
+    session.transcript = [...transcript, { role: 'assistant', text: message }];
     const turn: EngineTurn = {
       message,
-      options: result ? [] : textsOf(raw.options).slice(0, MAX_OPTIONS),
+      options: result || held ? [] : textsOf(raw.options).slice(0, MAX_OPTIONS),
       answered,
       expected: AI_EXPECTED,
       ...complaint,
@@ -234,7 +244,10 @@ export class AiEngine implements CareEngine {
       lang,
       profile: toProfile(member),
       // Only the newest messages fit in one request; a longer chat is not worth failing over.
-      transcript: transcript.slice(-MAX_MESSAGES).map((m) => ({ role: m.role, text: withoutName(m.text, member) })),
+      // Each message is clipped last, after the name swap, which can make a line longer.
+      transcript: transcript
+        .slice(-MAX_MESSAGES)
+        .map((m) => ({ role: m.role, text: clip(withoutName(m.text, member)) })),
     };
     if (weather) req.weather = pickWeather(weather);
     if (latestPrescription) {
@@ -245,7 +258,7 @@ export class AiEngine implements CareEngine {
       };
     }
     if (lastCheckin) {
-      req.lastCheckin = { complaint: withoutName(lastCheckin.complaint, member), light: lastCheckin.light, endedAt: lastCheckin.endedAt };
+      req.lastCheckin = { complaint: clip(withoutName(lastCheckin.complaint, member)), light: lastCheckin.light, endedAt: lastCheckin.endedAt };
     }
     return req;
   }
