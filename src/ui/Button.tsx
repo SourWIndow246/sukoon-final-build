@@ -48,7 +48,7 @@ function look(variant: ButtonVariant, c: Palette) {
   }
 }
 
-/** The one button every screen uses: 48 dp tall at least, springs down when pressed. */
+/** The one button every screen uses: 48 dp tall at least (56 with Easy reading), springs down when pressed. */
 export function Button({
   label,
   onPress,
@@ -59,7 +59,7 @@ export function Button({
   style,
   testID,
 }: ButtonProps) {
-  const { c } = useTheme();
+  const { c, easyReading } = useTheme();
   const blocked = disabled || loading;
   const press = usePressScale(blocked);
   const { background, border, label: labelColor } = look(variant, c);
@@ -76,6 +76,7 @@ export function Button({
       testID={testID}
       style={[
         styles.button,
+        easyReading && styles.tall,
         { backgroundColor: background, borderColor: border },
         disabled && styles.disabled,
         style,
@@ -106,6 +107,7 @@ const styles = StyleSheet.create({
     borderWidth: tokens.border.strong,
     borderRadius: tokens.radius.md,
   },
+  tall: { minHeight: tokens.touch + tokens.space[1] },
   disabled: { opacity: tokens.opacity.disabled },
   label: { flexShrink: 1, textAlign: 'center' },
 });

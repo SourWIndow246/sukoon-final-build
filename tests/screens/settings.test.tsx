@@ -54,7 +54,7 @@ describe('Settings: what is on the page', () => {
     await screen.findByRole('header', { name: 'Plan' }); // language and plan appear once they are read
 
     const headings = screen.getAllByRole('header').map((heading) => heading.props.children);
-    expect(headings).toEqual(['Settings', 'Appearance', 'Chat language', 'Plan', 'About Sukoon']);
+    expect(headings).toEqual(['Settings', 'Appearance', 'Easy reading', 'Chat language', 'Plan', 'About Sukoon']);
     expect(screen.getByRole('tab', { name: 'Settings' })).toBeSelected();
   });
 });

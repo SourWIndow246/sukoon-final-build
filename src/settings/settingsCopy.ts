@@ -3,6 +3,8 @@
 export const SETTINGS_TITLE = 'Settings';
 
 export const APPEARANCE = 'Appearance';
+export const EASY_READING = 'Easy reading';
+export const EASY_READING_HINT = 'Bigger, bolder text that is easier to read.';
 export const CHAT_LANGUAGE = 'Chat language';
 export const CHAT_LANGUAGE_HINT = 'Sukoon will start new chats in this language.';
 export const PLAN = 'Plan';
