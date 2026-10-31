@@ -336,7 +336,7 @@ describe('Records', () => {
     await openDashboard();
 
     expect(screen.getByRole('header', { name: 'Medical records' })).toBeOnTheScreen();
-    expect(screen.getByText('Documents arrive in the next update')).toBeOnTheScreen();
+    expect(screen.getByText('Scanned reports and documents arrive in the next update.')).toBeOnTheScreen();
   });
 });
 
