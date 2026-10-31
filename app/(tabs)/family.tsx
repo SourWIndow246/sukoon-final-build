@@ -18,6 +18,7 @@ import { useRiseIn } from '../../src/ui/motion';
 import { Screen } from '../../src/ui/Screen';
 import { Sheet } from '../../src/ui/Sheet';
 import { Text } from '../../src/ui/Text';
+import { deletePhotos } from '../../src/prescriptions/photos';
 import { useToast } from '../../src/ui/Toast';
 
 type FamilyData = { members: Member[]; plus: boolean };
@@ -112,8 +113,9 @@ export default function Family() {
     if (!target || removing) return;
     setRemoving(true);
     setRemoveError(null);
+    let photos: string[];
     try {
-      await removeMember(db, target.id);
+      photos = await removeMember(db, target.id);
     } catch {
       // Shown in the sheet itself: a toast would sit behind it.
       setRemoveError(`Could not remove ${target.name}. Please try again.`);
@@ -122,6 +124,8 @@ export default function Family() {
     }
     setRemoving(false);
     setSheetOpen(false);
+    // Their prescription photos have no one to belong to now.
+    deletePhotos(photos);
     // Drop them from what is showing, rather than reading the list again and risking a stale grid.
     setData((current) =>
       current && { ...current, members: current.members.filter((member) => member.id !== target.id) },

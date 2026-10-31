@@ -12,12 +12,15 @@ import Paywall from '../../app/paywall';
 import { listMembers, saveMember } from '../../src/db/members';
 import { setSetting } from '../../src/db/settings';
 import { startCheckin } from '../../src/db/checkins';
+import { addPrescription } from '../../src/db/prescriptions';
 import type { OpenDb } from '../../src/db/Db';
 import { ids, member } from '../db/fixtures';
+import { deleted, files, resetFiles, stuck } from '../export/fakeFileSystem';
 import { closeDb, freshDb } from './currentDb';
 import { renderScreens } from './harness';
 
 jest.mock('../../src/db/DbProvider', () => jest.requireActual('./currentDb').dbProviderMock);
+jest.mock('expo-file-system', () => jest.requireActual('../export/fakeFileSystem').fileSystemMock);
 
 let db: OpenDb;
 
@@ -284,6 +287,69 @@ describe('Family screen: edit and remove', () => {
     expect((await listMembers(db)).map((m) => m.id)).toEqual(['mummy']);
     expect(await db.all('SELECT id FROM checkins')).toEqual([]);
     expect(await screen.findByText('Papa removed')).toBeOnTheScreen();
+  });
+
+  const PAPA_PHOTO = 'file:///data/document/prescriptions/papa.jpg';
+  const MUMMY_PHOTO = 'file:///data/document/prescriptions/mummy.jpg';
+
+  async function seedPhotos() {
+    resetFiles();
+    files.add(PAPA_PHOTO);
+    files.add(MUMMY_PHOTO);
+    const d = { newId: ids('rx'), now: () => '2026-10-29T10:00:00.000Z' };
+    const rx = (memberId: string, photoPath: string | null) => ({
+      memberId,
+      visitDate: '2026-10-12',
+      doctor: '',
+      medicines: [],
+      notes: '',
+      photoPath,
+    });
+    await addPrescription(db, rx('papa', PAPA_PHOTO), d);
+    await addPrescription(db, rx('papa', null), d);
+    await addPrescription(db, rx('mummy', MUMMY_PHOTO), d);
+  }
+
+  it('deletes the prescriptions, and their photo files, of the person removed', async () => {
+    await seedPhotos();
+    await renderFamily();
+    const panel = await openActionsFor(/^Papa/);
+    await fireEvent.press(within(panel).getByRole('button', { name: 'Remove' }));
+
+    await fireEvent.press(await screen.findByRole('button', { name: 'Yes, remove' }));
+
+    expect(await screen.findByText('Papa removed')).toBeOnTheScreen();
+    expect(deleted).toEqual([PAPA_PHOTO]);
+    expect(files.has(PAPA_PHOTO)).toBe(false);
+    expect(files.has(MUMMY_PHOTO)).toBe(true); // somebody else's photo is left alone
+    expect(await db.all('SELECT member_id FROM prescriptions')).toEqual([{ member_id: 'mummy' }]);
+  });
+
+  it('keeps the photo files when the removal fails', async () => {
+    await seedPhotos();
+    await renderFamily();
+    const panel = await openActionsFor(/^Papa/);
+    await fireEvent.press(within(panel).getByRole('button', { name: 'Remove' }));
+    jest.spyOn(db, 'tx').mockRejectedValue(new Error('disk full'));
+
+    await fireEvent.press(await screen.findByRole('button', { name: 'Yes, remove' }));
+
+    expect(await screen.findByText('Could not remove Papa. Please try again.')).toBeOnTheScreen();
+    expect(deleted).toEqual([]);
+    expect(files.has(PAPA_PHOTO)).toBe(true);
+  });
+
+  it('still removes the person when a photo file will not go', async () => {
+    await seedPhotos();
+    stuck.add(PAPA_PHOTO);
+    await renderFamily();
+    const panel = await openActionsFor(/^Papa/);
+    await fireEvent.press(within(panel).getByRole('button', { name: 'Remove' }));
+
+    await fireEvent.press(await screen.findByRole('button', { name: 'Yes, remove' }));
+
+    expect(await screen.findByText('Papa removed')).toBeOnTheScreen();
+    expect((await listMembers(db)).map((m) => m.id)).toEqual(['mummy']);
   });
 
   it('frees a place on the add tile after a removal', async () => {

@@ -43,6 +43,13 @@
           "isAndroidBackgroundLocationEnabled": false
         }
       ],
+      [
+        "expo-image-picker",
+        {
+          "cameraPermission": "Sukoon uses the camera to photograph prescriptions.",
+          "photosPermission": false
+        }
+      ],
       "expo-asset"
     ]
   }

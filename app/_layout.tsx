@@ -82,6 +82,8 @@ function ThemedRoot() {
           <Stack.Screen name="paywall" options={{ presentation: 'modal' }} />
           {/* Adding or editing a family member also opens over the screen that asked for it. */}
           <Stack.Screen name="member/edit" options={{ presentation: 'modal' }} />
+          {/* So does adding a prescription from the Care chat tab. */}
+          <Stack.Screen name="prescription/new" options={{ presentation: 'modal' }} />
         </Stack>
       </AccountDb>
     </GestureHandlerRootView>

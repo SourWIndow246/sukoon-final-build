@@ -930,6 +930,11 @@ describe('design-system rules', () => {
   const settingsFiles = readdirSync(settingsDir)
     .filter((file) => /\.(ts|tsx)$/.test(file))
     .map((file) => ({ file: `src/settings/${file}`, text: readFileSync(join(settingsDir, file), 'utf8') }));
+  // The prescriptions form and its photos.
+  const prescriptionDir = join(__dirname, '../../src/prescriptions');
+  const prescriptionFiles = readdirSync(prescriptionDir)
+    .filter((file) => /\.(ts|tsx)$/.test(file))
+    .map((file) => ({ file: `src/prescriptions/${file}`, text: readFileSync(join(prescriptionDir, file), 'utf8') }));
   const exportDir = join(__dirname, '../../src/export');
   const exportFiles = readdirSync(exportDir)
     .filter((file) => /\.(ts|tsx)$/.test(file))
@@ -950,6 +955,7 @@ describe('design-system rules', () => {
     'app/paywall.tsx',
     'app/member/edit.tsx',
     'app/member/[id].tsx',
+    'app/prescription/new.tsx',
     'app/chat/[memberId].tsx',
     'app/result/[checkinId].tsx',
     'src/actions/emergency.ts',
@@ -957,7 +963,7 @@ describe('design-system rules', () => {
     'src/theme/ThemeSync.tsx',
   ]
     .map((file) => ({ file, text: readFileSync(join(__dirname, '../..', file), 'utf8') }))
-    .concat(memberFiles, dashboardFiles, chatFiles, resultFiles, historyFiles, settingsFiles, exportFiles);
+    .concat(memberFiles, dashboardFiles, chatFiles, resultFiles, historyFiles, settingsFiles, exportFiles, prescriptionFiles);
 
   it('checks every file of the member editor', () => {
     expect(memberFiles.map((f) => f.file)).toEqual(
@@ -1039,6 +1045,17 @@ describe('design-system rules', () => {
     );
     expect(exportFiles.map((f) => f.file)).toEqual(
       expect.arrayContaining(['src/export/exportMemberReport.ts', 'src/export/reportFiles.ts', PRINTED_PAGE]),
+    );
+  });
+
+  it('checks every file of the prescriptions form', () => {
+    expect(prescriptionFiles.map((f) => f.file)).toEqual(
+      expect.arrayContaining([
+        'src/prescriptions/PrescriptionForm.tsx',
+        'src/prescriptions/photos.ts',
+        'src/prescriptions/prescriptionCopy.ts',
+        'src/prescriptions/visitDate.ts',
+      ]),
     );
   });
 

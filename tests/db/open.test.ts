@@ -130,7 +130,7 @@ describe('openDb', () => {
     expect(key).toMatch(/^[0-9a-f]{64}$/);
     expect(connection.statements[0]).toBe(`PRAGMA key = "x'${key}'"`);
     expect(connection.statements.filter((s) => s.startsWith('PRAGMA key'))).toHaveLength(1);
-    expect(await db.first<{ user_version: number }>('PRAGMA user_version')).toEqual({ user_version: 2 });
+    expect(await db.first<{ user_version: number }>('PRAGMA user_version')).toEqual({ user_version: 3 });
     await db.close();
   });
 
@@ -196,7 +196,7 @@ describe('openDb', () => {
 
     const db = await openDb(USER);
 
-    expect(await db.first('PRAGMA user_version')).toEqual({ user_version: 2 });
+    expect(await db.first('PRAGMA user_version')).toEqual({ user_version: 3 });
     await db.close();
   });
 });
@@ -297,7 +297,7 @@ describe('an old database this phone cannot read', () => {
     expect(mockConnections[0].closed).toBe(true);
     expect(mockConnections[1].fileName).toBe(NAME);
     expect(mockConnections[1].statements[0]).toBe(`PRAGMA key = "x'${mockStore.get(keyName(USER))}'"`);
-    expect(await db.first('PRAGMA user_version')).toEqual({ user_version: 2 });
+    expect(await db.first('PRAGMA user_version')).toEqual({ user_version: 3 });
     await db.close();
   });
 
