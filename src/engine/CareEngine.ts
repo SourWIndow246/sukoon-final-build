@@ -28,10 +28,11 @@ export type CareContext = {
    */
   weather?: Weather;
   /**
-   * The most recent prescription saved for this person, if any: only its date and doctor, which
-   * the opening line mentions. It does not change what the interview asks or concludes.
+   * The most recent prescription saved for this person, if any: its date and doctor, which the
+   * opening line mentions. It does not change what the practice interview asks or concludes. The
+   * medicines on it are optional and only the AI engine reads them.
    */
-  latestPrescription?: { visitDate: string; doctor: string };
+  latestPrescription?: { visitDate: string; doctor: string; medicines?: string[] };
 };
 
 /** One thing the assistant says, and where the interview has got to. */
@@ -65,4 +66,10 @@ export type EngineTurn = {
 export interface CareEngine {
   start(ctx: CareContext): Promise<EngineTurn>;
   reply(text: string): Promise<EngineTurn>;
+  /**
+   * Optional. Carries on a check-in that was left unfinished, from the messages saved with it, with
+   * no replay and no network. Returns the last assistant message with its saved options and how many
+   * questions have been answered. An engine without it is resumed by replaying the person's replies.
+   */
+  resume?(ctx: CareContext, stored: { role: 'user' | 'assistant'; text: string; options: string[] }[]): Promise<EngineTurn>;
 }

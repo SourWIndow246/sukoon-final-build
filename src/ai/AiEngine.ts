@@ -1,0 +1,254 @@
+// The AI care engine: the same `CareEngine` interface as the practice engine, with the questions
+// and the result coming from the `care-chat` function. The urgent backstop runs here on the phone
+// before every send, so an emergency never waits for the network and is never sent anywhere.
+//
+// The server checks the request, filters out doses and holds back an early green or yellow result.
+// This engine trusts the shape it gets back but copes with a missing or odd field.
+
+import type {
+  ChatProfile,
+  ChatRequest,
+  ModelTurn,
+} from '../../supabase/functions/_shared/careChat';
+import {
+  MAX_CHARS,
+  MAX_MESSAGES,
+  MAX_OPTIONS,
+  answeredCount,
+  needsMoreQuestions,
+} from '../../supabase/functions/_shared/careChat';
+import { closingMessage, emergencyResult, openingMessage, practiceResult } from '../domain/careCopy';
+import { conversationLanguage, detectLanguage } from '../domain/language';
+import type { Lang, Light, Member, TriageSuggestion } from '../domain/types';
+import { hasSelfHarmWords, hasUrgentWords } from '../domain/urgent';
+import type { Weather } from '../weather/weather';
+import type { CareContext, CareEngine, EngineTurn } from '../engine/CareEngine';
+import { sendCareChat } from './careChatClient';
+
+/** How many questions the progress line expects. The AI decides when to stop; this is only a guide. */
+export const AI_EXPECTED = 8;
+
+type Message = ChatRequest['transcript'][number];
+
+/** What the app knows about a member that the AI may see: never the name. */
+export function toProfile(member: Member): ChatProfile {
+  return {
+    relation: member.relation,
+    age: member.age,
+    gender: member.gender,
+    kind: member.kind,
+    conditions: [...member.conditions],
+    allergies: [...member.allergies],
+    medicines: [...member.medicines],
+    familyFlags: [...member.familyFlags],
+  };
+}
+
+/** Where one check-in has got to. */
+type Session = {
+  ctx: CareContext;
+  lang: Lang;
+  /** Everything said so far, starting with the opening line; only a successful send extends it. */
+  transcript: Message[];
+  /** The turn most recently returned. */
+  turn: EngineTurn;
+  done: boolean;
+};
+
+const LIGHTS: readonly string[] = ['green', 'yellow', 'red'];
+
+function textsOf(value: unknown): string[] {
+  if (!Array.isArray(value)) return [];
+  return value.filter((item): item is string => typeof item === 'string').map((item) => item.trim()).filter((item) => item !== '');
+}
+
+function textOf(value: unknown): string {
+  return typeof value === 'string' ? value.trim() : '';
+}
+
+/** The model's result as a suggestion, with gaps filled from the app's own copy. */
+function toSuggestion(raw: Record<string, unknown>, light: Light, lang: Lang, member: Member): TriageSuggestion {
+  const suggestion: TriageSuggestion = {
+    light,
+    heading: textOf(raw.heading),
+    reasons: textsOf(raw.reasons),
+    doNow: textsOf(raw.doNow),
+    watchFor: textsOf(raw.watchFor),
+    howToWatch: textsOf(raw.howToWatch),
+    doctor: textOf(raw.doctor),
+    practice: false,
+  };
+  if (light === 'red') {
+    const emergency = emergencyResult(lang);
+    return {
+      ...suggestion,
+      heading: suggestion.heading || emergency.heading,
+      doNow: suggestion.doNow.length > 0 ? suggestion.doNow : emergency.doNow,
+      doctor: suggestion.doctor || emergency.doctor,
+    };
+  }
+  if (suggestion.doNow.length === 0) suggestion.doNow = practiceResult(light, lang, member).doNow;
+  return suggestion;
+}
+
+/** The result in a model turn, if it has a usable one that may end the check-in now. */
+function resultOf(raw: ModelTurn, answered: number, lang: Lang, member: Member): TriageSuggestion | undefined {
+  const result: unknown = raw.result;
+  if (raw.done !== true || typeof result !== 'object' || result === null) return undefined;
+  const light = (result as { light?: unknown }).light;
+  if (typeof light !== 'string' || !LIGHTS.includes(light)) return undefined;
+  // The server holds an early green or yellow back; this is the same rule, for a turn that slips by.
+  if (needsMoreQuestions(raw, answered)) return undefined;
+  return toSuggestion(result as Record<string, unknown>, light as Light, lang, member);
+}
+
+const clip = (text: string) => text.slice(0, MAX_CHARS);
+
+/** A letter or a combining mark. Built at run time so an engine without Unicode property escapes falls back. */
+const LETTER = ((): string => {
+  try {
+    new RegExp('\\p{L}', 'u');
+    return '[\\p{L}\\p{M}]';
+  } catch {
+    return '[A-Za-z\\u00C0-\\u024F\\u0900-\\u097F]';
+  }
+})();
+
+const escapeForRegExp = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+/**
+ * The text with the member's name (the whole name, then each word of it) replaced by their relation.
+ * The opening line says the name, so every line sent to the AI goes through this: the name stays on
+ * the phone.
+ */
+function withoutName(text: string, member: Member): string {
+  const words = member.name.split(/\s+/).filter((word) => word.length >= 2);
+  const names = [member.name.trim(), ...words].filter((name) => name !== '').sort((a, b) => b.length - a.length);
+  if (names.length === 0) return text;
+  const pattern = new RegExp(`(?<!${LETTER})(?:${names.map(escapeForRegExp).join('|')})(?!${LETTER})`, 'giu');
+  return text.replace(pattern, () => member.relation);
+}
+
+export class AiEngine implements CareEngine {
+  private session: Session | undefined;
+
+  /** `send` reaches the model; tests pass a stand-in, the app passes `sendCareChat`. */
+  constructor(private readonly send: (req: ChatRequest) => Promise<ModelTurn> = sendCareChat) {}
+
+  async start(ctx: CareContext): Promise<EngineTurn> {
+    const turn: EngineTurn = {
+      message: openingMessage(ctx.member.name, ctx.lastCheckin, ctx.now, ctx.lang, ctx.weather, ctx.latestPrescription),
+      options: [],
+      answered: 0,
+      expected: AI_EXPECTED,
+    };
+    this.session = {
+      ctx,
+      lang: ctx.lang,
+      transcript: [{ role: 'assistant', text: turn.message }],
+      turn,
+      done: false,
+    };
+    return turn;
+  }
+
+  async resume(
+    ctx: CareContext,
+    stored: { role: 'user' | 'assistant'; text: string; options: string[] }[],
+  ): Promise<EngineTurn> {
+    // A person's reply with no answer saved after it was never answered: the check-in is at the
+    // assistant's last message, and the person says it again.
+    let end = stored.length;
+    while (end > 0 && stored[end - 1].role === 'user') end -= 1;
+    const kept = stored.slice(0, end);
+    if (kept.length === 0) return this.start(ctx);
+
+    const transcript = kept.map(({ role, text }): Message => ({ role, text }));
+    const turn: EngineTurn = {
+      message: kept[kept.length - 1].text,
+      options: [...kept[kept.length - 1].options],
+      answered: answeredCount(transcript),
+      expected: AI_EXPECTED,
+    };
+    const userTexts = transcript.filter((m) => m.role === 'user').map((m) => m.text);
+    this.session = { ctx, lang: conversationLanguage(userTexts, ctx.lang), transcript, turn, done: false };
+    return turn;
+  }
+
+  async reply(text: string): Promise<EngineTurn> {
+    const session = this.session;
+    if (!session) throw new Error('AiEngine: call start() before reply()');
+
+    const reply = text.trim();
+    // A finished check-in stays finished, and a blank reply answers nothing.
+    if (session.done || reply === '') return session.turn;
+
+    const lang = detectLanguage(reply, session.lang);
+    const isComplaint = !session.transcript.some((m) => m.role === 'user');
+    const complaint = isComplaint ? { complaint: reply } : {};
+
+    // The backstop first: an emergency is red at once and never leaves the phone.
+    if (hasUrgentWords(reply)) {
+      session.lang = lang;
+      return this.settle(session, {
+        message: closingMessage('red', lang),
+        options: [],
+        answered: answeredCount(session.transcript),
+        expected: AI_EXPECTED,
+        ...complaint,
+        result: emergencyResult(lang, hasSelfHarmWords(reply)),
+      });
+    }
+
+    const transcript: Message[] = [...session.transcript, { role: 'user', text: clip(reply) }];
+    const raw = await this.send(this.request(session, lang, transcript)); // a failure leaves the session as it was
+
+    const answered = answeredCount(transcript);
+    const result = resultOf(raw, answered, lang, session.ctx.member);
+    const message = textOf(raw.message) || (result ? closingMessage(result.light, lang) : '');
+    if (message === '') throw new Error('AiEngine: the reply had no message');
+
+    session.lang = lang;
+    session.transcript = [...transcript, { role: 'assistant', text: clip(message) }];
+    const turn: EngineTurn = {
+      message,
+      options: result ? [] : textsOf(raw.options).slice(0, MAX_OPTIONS),
+      answered,
+      expected: AI_EXPECTED,
+      ...complaint,
+    };
+    if (result) turn.result = result;
+    return this.settle(session, turn);
+  }
+
+  /** Remembers the turn just returned; a turn with a result ends the check-in. */
+  private settle(session: Session, turn: EngineTurn): EngineTurn {
+    session.turn = turn;
+    session.done = turn.result !== undefined;
+    return turn;
+  }
+
+  private request(session: Session, lang: Lang, transcript: Message[]): ChatRequest {
+    const { member, weather, latestPrescription, lastCheckin } = session.ctx;
+    const req: ChatRequest = {
+      lang,
+      profile: toProfile(member),
+      // Only the newest messages fit in one request; a longer chat is not worth failing over.
+      transcript: transcript.slice(-MAX_MESSAGES).map((m) => ({ role: m.role, text: withoutName(m.text, member) })),
+    };
+    if (weather) req.weather = pickWeather(weather);
+    if (latestPrescription) {
+      req.prescription = {
+        visitDate: latestPrescription.visitDate,
+        doctor: latestPrescription.doctor,
+        medicines: latestPrescription.medicines ?? [],
+      };
+    }
+    if (lastCheckin) {
+      req.lastCheckin = { complaint: withoutName(lastCheckin.complaint, member), light: lastCheckin.light, endedAt: lastCheckin.endedAt };
+    }
+    return req;
+  }
+}
+
+const pickWeather = (w: Weather) => ({ tempC: w.tempC, feelsLikeC: w.feelsLikeC, humidity: w.humidity });
