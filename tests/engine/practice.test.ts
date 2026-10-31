@@ -1261,9 +1261,35 @@ describe('PracticeEngine weather', () => {
     expect(turn.message).not.toContain('Weather');
   });
 
-  it.each([1, 2])('hot weather with intake option %d and otherwise mild answers ends yellow, not green', async (intake) => {
-    const turns = await interview(new PracticeEngine(), ctx({ weather: HOT }), 'I feel tired', scored(0, 0, intake));
+  it('hot weather with "Drinking or eating less" and otherwise mild answers ends yellow', async () => {
+    const turns = await interview(new PracticeEngine(), ctx({ weather: HOT }), 'I feel tired', scored(0, 0, 1));
     expect(last(turns).result?.light).toBe('yellow');
+  });
+
+  it('hot weather with "Much less urine" and otherwise mild answers ends red', async () => {
+    const turns = await interview(new PracticeEngine(), ctx({ weather: HOT }), 'I feel tired', scored(0, 0, 2));
+    expect(last(turns).result?.light).toBe('red');
+  });
+
+  it('the same answers with no weather end yellow (option 1) and yellow (option 2)', async () => {
+    for (const intake of [1, 2]) {
+      const turns = await interview(new PracticeEngine(), ctx(), 'I feel tired', scored(0, 0, intake));
+      expect({ intake, light: last(turns).result?.light }).toEqual({ intake, light: 'yellow' });
+    }
+  });
+
+  it('the same answers on a cool day also end yellow, so only the heat adds the point', async () => {
+    for (const intake of [1, 2]) {
+      const turns = await interview(new PracticeEngine(), ctx({ weather: MILD_DAY }), 'I feel tired', scored(0, 0, intake));
+      expect({ intake, light: last(turns).result?.light }).toEqual({ intake, light: 'yellow' });
+    }
+  });
+
+  it('hot weather with "Not sure" about drinking scores as before: yellow', async () => {
+    const hot = await interview(new PracticeEngine(), ctx({ weather: HOT }), 'I feel tired', scored(0, 0, 3));
+    const none = await interview(new PracticeEngine(), ctx(), 'I feel tired', scored(0, 0, 3));
+    expect(last(hot).result?.light).toBe('yellow');
+    expect(last(none).result?.light).toBe('yellow');
   });
 
   it('hot weather with "All as usual" stays green', async () => {
@@ -1287,11 +1313,18 @@ describe('PracticeEngine weather', () => {
     expect(turn.result?.doNow[0]).toBe(heatTip('Hinglish'));
   });
 
-  it('a yellow result in hot weather starts doNow with heatTip', async () => {
+  it('a yellow result in hot weather has heatTip second, right after its first line', async () => {
     const turns = await interview(new PracticeEngine(), ctx({ weather: HOT }), 'I feel tired', scored(1, 0, 0));
     const result = last(turns).result;
+    const [first, ...rest] = practiceResult('yellow', 'English', papa).doNow;
     expect(result?.light).toBe('yellow');
-    expect(result?.doNow).toEqual([heatTip('English'), ...practiceResult('yellow', 'English', papa).doNow]);
+    expect(result?.doNow).toEqual([first, heatTip('English'), ...rest]);
+  });
+
+  it('a yellow result on a cold day has coldTip second', async () => {
+    const turns = await interview(new PracticeEngine(), ctx({ weather: COLD }), 'I feel tired', scored(1, 0, 0));
+    const [first, ...rest] = practiceResult('yellow', 'English', papa).doNow;
+    expect(last(turns).result?.doNow).toEqual([first, coldTip('English'), ...rest]);
   });
 
   it('a cold day starts doNow with coldTip, and a mild day adds nothing', async () => {

@@ -208,6 +208,8 @@ const OPTION_POINTS: Record<number, readonly number[]> = {
 /** Question 7, drinking / eating / urine: the options that mean "less than usual". */
 const INTAKE_QUESTION = 6;
 const LESS_INTAKE_OPTIONS: readonly number[] = [1, 2];
+/** Hot weather makes drinking or eating less, or much less urine, count for one point more. */
+const HEAT_POINT = 1;
 
 /** The "I will describe them / it" option of questions 6 and 8, by question. */
 const DESCRIBE_OPTION: Record<number, number> = { 5: 1, 7: 1 };
@@ -239,8 +241,7 @@ type Session = {
   describing: boolean;
   /**
    * The result can never be green: "Not sure" (or unclear twice) at the emergency question, a
-   * leading no beside a sign it does not deny, a description that names a sign, or drinking and
-   * eating less (or much less urine) in hot weather.
+   * leading no beside a sign it does not deny, or a description that names a sign.
    */
   neverGreen: boolean;
   /** The turn most recently returned. */
@@ -315,9 +316,10 @@ export class PracticeEngine implements CareEngine {
       // counts as the most concerning option: green needs every scored answer tapped.
       if (option === -1 && !session.askedAgain) return this.askAgain(session, pleaseTapBestLine(session.lang));
       session.score += option === -1 ? Math.max(...points) : (points[option] ?? 0);
-      // Drinking or eating less in hot weather is a reason to be careful, whatever the rest says.
+      // In hot weather (feels like 38 or more), "Drinking or eating less" or "Much less urine" adds
+      // one more point: those answers are more worrying when the body is losing water to the heat.
       const lessIntake = asked === INTAKE_QUESTION && LESS_INTAKE_OPTIONS.includes(option);
-      if (lessIntake && session.weather !== undefined && isHot(session.weather)) session.neverGreen = true;
+      if (lessIntake && session.weather !== undefined && isHot(session.weather)) session.score += HEAT_POINT;
       return this.next(session);
     }
 
@@ -375,15 +377,19 @@ export class PracticeEngine implements CareEngine {
     return { ...turn, message: `${line} ${turn.message}` };
   }
 
-  /** The result for a light. A green or yellow one starts with a tip when it is very hot or cold. */
+  /**
+   * The result for a light. When it is very hot or cold, a green result starts with a tip and a
+   * yellow one has it right after its first line. Red has none: it is only about getting help.
+   */
   private resultFor(session: Session, light: Light, selfHarm: boolean) {
     if (light === 'red') return emergencyResult(session.lang, selfHarm);
     const result = practiceResult(light, session.lang, session.member);
     const { weather } = session;
     if (weather === undefined) return result;
-    if (isHot(weather)) return { ...result, doNow: [heatTip(session.lang), ...result.doNow] };
-    if (isCold(weather)) return { ...result, doNow: [coldTip(session.lang), ...result.doNow] };
-    return result;
+    const tip = isHot(weather) ? heatTip(session.lang) : isCold(weather) ? coldTip(session.lang) : undefined;
+    if (tip === undefined) return result;
+    const at = light === 'green' ? 0 : 1;
+    return { ...result, doNow: [...result.doNow.slice(0, at), tip, ...result.doNow.slice(at)] };
   }
 
   /** The last turn: the closing line and the result. */

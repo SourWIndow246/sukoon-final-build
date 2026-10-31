@@ -96,10 +96,20 @@ describe('resumeCheckin', () => {
     let original: EngineTurn | undefined;
     for (const text of CALM.slice(0, 6)) original = await send(first, checkinId, text);
 
-    const resumed = await resumeCheckin(db, await offerFor(papa), new PracticeEngine());
+    const replayEngine = new PracticeEngine();
+    const start = jest.spyOn(replayEngine, 'start');
+    const resumed = await resumeCheckin(db, await offerFor(papa), replayEngine);
 
     expect(resumed.turn).toEqual(original);
     expect(resumed.messages.at(-1)?.text).toBe(original?.message);
+    // The engine was started again with the stored weather, so its replayed opening says it...
+    const replayedOpening = (await start.mock.results[0].value) as EngineTurn;
+    expect(replayedOpening.message).toContain(weatherLine(HOT, 'English'));
+    expect(replayedOpening.message).toBe(resumed.messages[0].text);
+    // ...and so does the stored opening the screen shows.
+    expect(resumed.messages[0].text).toContain(weatherLine(HOT, 'English'));
+    expect((await messagesFor(db, resumed.checkinId))[0].text).toContain(weatherLine(HOT, 'English'));
+    expect(resumed.messages.map((m) => m.text)).toEqual((await messagesFor(db, resumed.checkinId)).map((m) => m.text));
 
     // And on to the end: the heat tip is in the result of the resumed check-in too.
     let end: EngineTurn = resumed.turn;
