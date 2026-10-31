@@ -6,7 +6,9 @@ import {
   pleaseTapBestLine,
   pleaseTapLine,
   practiceResult,
+  prescriptionLine,
   selfHarmLine,
+  weatherLine,
 } from '../../src/domain/careCopy';
 import type { Light, Lang, TriageSuggestion } from '../../src/domain/types';
 import { member } from '../db/fixtures';
@@ -55,6 +57,50 @@ describe('openingMessage', () => {
     expect(openingMessage('Papa', previous, NOW, 'Hindi')).toBe(
       'Papa, 20 दिन पहले आपने बताया था: "acidity"। वह अब कैसी है, और आज क्या तकलीफ़ है?',
     );
+  });
+
+  describe('context first, the question last', () => {
+    const HOT = { tempC: 41, feelsLikeC: 44, humidity: 30, at: '2026-10-29T06:30:00.000Z' };
+    const RX = { visitDate: '2026-10-12', doctor: 'Dr Sharma' };
+    const previous = { endedAt: endedDaysBefore(20), complaint: 'acidity' };
+    const QUESTION_ONLY = {
+      English: "Let's talk. What is troubling Papa today?",
+      Hinglish: 'Aaiye baat karein. Papa ko aaj kya takleef hai?',
+      Hindi: 'आइए बात करें। Papa को आज क्या तकलीफ़ है?',
+    } as const;
+    const RECALL = {
+      English: ['Papa, 20 days ago you told me: "acidity".', 'How is that now, and what is troubling you today?'],
+      Hinglish: ['Papa, 20 din pehle aapne bataya tha: "acidity".', 'Woh ab kaisi hai, aur aaj kya takleef hai?'],
+      Hindi: ['Papa, 20 दिन पहले आपने बताया था: "acidity"।', 'वह अब कैसी है, और आज क्या तकलीफ़ है?'],
+    } as const;
+
+    it.each(['English', 'Hinglish', 'Hindi'] as const)(
+      'with no earlier check-in: weather, then prescription, then the question (%s)',
+      (lang) => {
+        expect(openingMessage('Papa', undefined, NOW, lang, HOT, RX)).toBe(
+          [weatherLine(HOT, lang), prescriptionLine(RX, lang), QUESTION_ONLY[lang]].join(' '),
+        );
+      },
+    );
+
+    it.each(['English', 'Hinglish', 'Hindi'] as const)(
+      'with an earlier check-in: the recall, weather, prescription, then the question (%s)',
+      (lang) => {
+        const [recall, question] = RECALL[lang];
+        expect(openingMessage('Papa', previous, NOW, lang, HOT, RX)).toBe(
+          [recall, weatherLine(HOT, lang), prescriptionLine(RX, lang), question].join(' '),
+        );
+      },
+    );
+
+    it('each mention alone still ends on the question', () => {
+      expect(openingMessage('Papa', previous, NOW, 'English', undefined, RX)).toBe(
+        `${RECALL.English[0]} ${prescriptionLine(RX, 'English')} ${RECALL.English[1]}`,
+      );
+      expect(openingMessage('Papa', undefined, NOW, 'English', HOT)).toBe(
+        `${weatherLine(HOT, 'English')} ${QUESTION_ONLY.English}`,
+      );
+    });
   });
 
   it('says "yesterday" and "today" the way timeAgo does', () => {
