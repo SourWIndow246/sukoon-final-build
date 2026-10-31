@@ -13,8 +13,6 @@ import { Text } from '../ui/Text';
 
 type AiConsentSheetProps = {
   visible: boolean;
-  /** How the person relates to the account holder, e.g. "Mother": whose details would be sent. */
-  relation: string;
   onAllow: () => void;
   onDecline: () => void;
   /** Leaving without answering (a tap outside, the back button). Nothing is saved. */
@@ -31,7 +29,6 @@ type AiConsentSheetProps = {
  */
 export function AiConsentSheet({
   visible,
-  relation,
   onAllow,
   onDecline,
   onDismiss,
@@ -44,7 +41,7 @@ export function AiConsentSheet({
         <Text variant="title" accessibilityRole="header">
           {AI_CONSENT_TITLE}
         </Text>
-        <Text>{aiConsentBody(relation)}</Text>
+        <Text>{aiConsentBody()}</Text>
         {error ? <Text accessibilityLiveRegion="polite">{error}</Text> : null}
         <Button label={AI_CONSENT_ALLOW} disabled={busy} onPress={onAllow} />
         <Button label={AI_CONSENT_DECLINE} variant="secondary" disabled={busy} onPress={onDecline} />

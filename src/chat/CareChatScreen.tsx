@@ -88,7 +88,7 @@ function CareChat({ memberId, close }: { memberId: string; close: () => void }) 
 }
 
 /** Before the chat: `asking` while the one-time question about the smart chat is on the screen. */
-type Gate = { step: 'checking' } | { step: 'asking'; relation: string } | { step: 'open' };
+type Gate = { step: 'checking' } | { step: 'asking' } | { step: 'open' };
 
 /**
  * The care chat, behind one question. When the smart (AI) chat could be used and the person has not
@@ -111,7 +111,7 @@ export function CareChatScreen({ memberId }: { memberId: string }) {
       if (!(await needsAiConsent(db))) return settle({ step: 'open' });
       // A missing person needs no question: the chat says so.
       const member = await getMember(db, memberId);
-      settle(member === null ? { step: 'open' } : { step: 'asking', relation: member.relation });
+      settle(member === null ? { step: 'open' } : { step: 'asking' });
     })().catch(() => settle({ step: 'open' })); // unreadable: the chat decides, and without the answer it is the practice chat
     return () => {
       alive = false;
@@ -140,7 +140,6 @@ export function CareChatScreen({ memberId }: { memberId: string }) {
     <Screen>
       <AiConsentSheet
         visible={gate.step === 'asking'}
-        relation={gate.step === 'asking' ? gate.relation : ''}
         busy={saving}
         error={error}
         onAllow={() => void answer('on')}

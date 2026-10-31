@@ -872,9 +872,7 @@ describe('Care chat: emergency buttons in the chat', () => {
 describe('Care chat: choosing the smart chat', () => {
   const CONSENT_TITLE = "Use Sukoon's smart chat?";
   const CONSENT_BODY =
-    "To understand the conversation, Sukoon sends it and Father's health details (age, conditions, medicines, allergies) to Google's Gemini AI. We remove their name from what we send. You can change this in Settings.";
-  const SELF_BODY =
-    "To understand the conversation, Sukoon sends it and their health details (age, conditions, medicines, allergies) to Google's Gemini AI. We remove their name from what we send. You can change this in Settings.";
+    "To understand free replies, Sukoon sends the conversation and your family member's health details (age, conditions, medicines, allergies) to Google's Gemini AI. We take their name out of what we send. This applies to everyone in your family; you can change it in Settings.";
   const AI_BANNER = 'Smart chat by AI — not a doctor';
   const PRACTICE = 'Practice conversation — not a medical assessment';
   const AI_TAG = 'AI suggestion — not a medical assessment';
@@ -904,13 +902,13 @@ describe('Care chat: choosing the smart chat', () => {
       expect(mockSend).not.toHaveBeenCalled();
     });
 
-    it('says "their" instead of "Self\'s" when the chat is about the account holder', async () => {
+    it('says the same words for the account holder, with no relation in them', async () => {
       signIn();
       await saveMember(db, member({ id: 'me', name: 'Asha', age: 40, relation: 'Self' }));
 
       await openChat('me');
 
-      expect(await screen.findByText(SELF_BODY)).toBeOnTheScreen();
+      expect(await screen.findByText(CONSENT_BODY)).toBeOnTheScreen();
       expect(screen.queryByText(/Self's/)).not.toBeOnTheScreen();
     });
 
