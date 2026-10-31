@@ -9,10 +9,12 @@
 import { DISCLAIMER } from '../auth/consent';
 import { PRACTICE_BANNER, PRACTICE_RESULT } from '../chat/chatCopy';
 import type { CheckinMessage } from '../db/checkins';
+import { weatherLine } from '../domain/careCopy';
 import { formatDate, formatDateTime } from '../domain/dateText';
 import { lightLabel } from '../domain/lightWords';
 import type { Light, Member, TriageSuggestion } from '../domain/types';
 import { ageText } from '../member/dashboard/format';
+import type { Weather } from '../weather/weather';
 
 /** One check-in as the report needs it. `s` is the result, missing while a check-in is unfinished. */
 export type ReportCheckin = {
@@ -23,6 +25,8 @@ export type ReportCheckin = {
   messages: Pick<CheckinMessage, 'role' | 'text'>[];
   /** The check-in was the practice conversation. A result that says so counts too. */
   practice?: boolean;
+  /** The weather the check-in was made in, when there was any. */
+  weather?: Weather;
 };
 
 const ENTITIES: Record<string, string> = {
@@ -130,6 +134,7 @@ function checkinSection(checkin: ReportCheckin): string {
     '<section class="checkin">',
     `<h3>${escapeHtml(when)} &mdash; ${escapeHtml(word)}${practice ? `<span class="tag">${PRACTICE_RESULT}</span>` : ''}</h3>`,
     practice ? `<p class="quiet">${PRACTICE_BANNER}</p>` : '',
+    checkin.weather === undefined ? '' : `<p class="quiet">${escapeHtml(weatherLine(checkin.weather, 'English'))}</p>`,
     result(checkin.s),
     conversation(checkin.messages),
     '</section>',

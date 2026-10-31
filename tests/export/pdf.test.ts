@@ -2,6 +2,7 @@
 // typed, and that it never uses the word the app promises not to.
 
 import { DISCLAIMER } from '../../src/auth/consent';
+import { weatherLine } from '../../src/domain/careCopy';
 import { memberReportHtml, type ReportCheckin } from '../../src/export/pdf';
 import { member, suggestion } from '../db/fixtures';
 
@@ -273,5 +274,31 @@ describe('gender in the profile', () => {
     expect(page).toMatch(/<th>Gender<\/th><td>—<\/td>/);
     expect(page).not.toContain('Unspecified');
     expect(page).not.toMatch(/<th>Gender<\/th><td>Other<\/td>/);
+  });
+});
+
+describe('weather in a check-in', () => {
+  const weather = { tempC: 41, feelsLikeC: 44, humidity: 30, at: '2026-10-20T10:00:00.000Z' };
+
+  it('shows the weather line for a check-in that had weather', () => {
+    const html = memberReportHtml(mother, [checkin({ weather })], generatedAt);
+
+    expect(html).toContain(weatherLine(weather, 'English'));
+    expect(html).toContain('Weather near you now: 41°C, feels like 44°C.');
+  });
+
+  it('shows no weather line for a check-in without weather', () => {
+    const html = memberReportHtml(mother, [checkin()], generatedAt);
+
+    expect(html).not.toContain('Weather near you');
+  });
+
+  it('escapes the weather line like every other line', () => {
+    const odd = { ...weather, tempC: '<script>alert(1)</script>' as unknown as number };
+
+    const html = memberReportHtml(mother, [checkin({ weather: odd })], generatedAt);
+
+    expect(html).not.toContain('<script>');
+    expect(html).toContain('&lt;script&gt;alert(1)&lt;/script&gt;');
   });
 });

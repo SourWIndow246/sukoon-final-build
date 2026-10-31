@@ -8,10 +8,12 @@ import { getAnimatedStyle } from 'react-native-reanimated';
 
 import { callEmergency, nearestEmergency } from '../../src/actions/emergency';
 import { DISCLAIMER } from '../../src/auth/consent';
+import { weatherLine } from '../../src/domain/careCopy';
 import type { Light } from '../../src/domain/types';
 import { ResultView } from '../../src/result/ResultView';
 import { ThemeProvider } from '../../src/theme/ThemeProvider';
 import { tokens } from '../../src/theme/tokens';
+import type { Weather } from '../../src/weather/weather';
 import { ToastProvider } from '../../src/ui/Toast';
 import { member, suggestion } from '../db/fixtures';
 
@@ -51,13 +53,19 @@ async function advance(ms: number) {
 const papa = member({ id: 'papa', name: 'Papa', age: 62, face: 2, relation: 'Father' });
 const onBack = jest.fn();
 
-type Options = { practice?: boolean; overrides?: Parameters<typeof suggestion>[1] };
+type Options = { practice?: boolean; overrides?: Parameters<typeof suggestion>[1]; weather?: Weather | null };
 
-async function renderResult(light: Light, { practice = false, overrides }: Options = {}) {
+async function renderResult(light: Light, { practice = false, overrides, weather }: Options = {}) {
   return render(
     <ThemeProvider>
       <ToastProvider>
-        <ResultView member={papa} suggestion={suggestion(light, overrides)} practice={practice} onBack={onBack} />
+        <ResultView
+          member={papa}
+          suggestion={suggestion(light, overrides)}
+          practice={practice}
+          weather={weather}
+          onBack={onBack}
+        />
       </ToastProvider>
     </ThemeProvider>,
   );
@@ -167,6 +175,23 @@ describe('Result: who and what', () => {
     await renderResult(light);
 
     expect(screen.getByRole('button', { name: 'Export for your doctor' })).toBeOnTheScreen();
+  });
+});
+
+describe('Result: weather', () => {
+  const weather: Weather = { tempC: 41, feelsLikeC: 44, humidity: 30, at: '2026-10-29T06:30:00.000Z' };
+
+  it('shows the weather the check-in was made in', async () => {
+    await renderResult('green', { weather });
+
+    expect(screen.getByText(weatherLine(weather, 'English'))).toBeOnTheScreen();
+    expect(screen.getByTestId('result-weather')).toBeOnTheScreen();
+  });
+
+  it.each([undefined, null])('shows no weather line when the check-in had none (%s)', async (none) => {
+    await renderResult('green', { weather: none });
+
+    expect(screen.queryByTestId('result-weather')).not.toBeOnTheScreen();
   });
 });
 

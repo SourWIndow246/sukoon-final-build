@@ -10,6 +10,7 @@ import { addMessage, type MessageRole } from '../db/checkins';
 import { conversationLanguage } from '../domain/language';
 import type { Lang, Member, TriageSuggestion } from '../domain/types';
 import type { CareEngine, EngineTurn } from '../engine/CareEngine';
+import { currentWeather } from '../weather/weather';
 import {
   beginCheckin,
   openCheckin,
@@ -220,7 +221,7 @@ export function useCareChat(memberId: string, engine: CareEngine): CareChat {
       live.current = freshLive();
       patch(runId, INITIAL);
       try {
-        const opening = await openCheckin(db, memberId, engineRef.current);
+        const opening = await openCheckin(db, memberId, engineRef.current, () => currentWeather(db));
         if (opening.kind === 'missing') return setStatus(runId, 'missing');
         if (opening.kind === 'ready') return show(runId, opening.session);
 
@@ -343,7 +344,10 @@ export function useCareChat(memberId: string, engine: CareEngine): CareChat {
         const { offer } = live.current;
         if (live.current.status !== 'resume' || offer === null) return;
         try {
-          show(runId, await beginCheckin(db, offer.member, engineRef.current, offer.startLanguage));
+          show(
+            runId,
+            await beginCheckin(db, offer.member, engineRef.current, offer.startLanguage, await currentWeather(db)),
+          );
         } catch {
           setStatus(runId, 'failed');
         }
@@ -360,7 +364,7 @@ export function useCareChat(memberId: string, engine: CareEngine): CareChat {
         try {
           // The language setting may have changed since this chat opened.
           const startLanguage = await readStartLanguage(db);
-          show(runId, await beginCheckin(db, member, next, startLanguage));
+          show(runId, await beginCheckin(db, member, next, startLanguage, await currentWeather(db)));
         } catch {
           setStatus(runId, 'failed');
         }

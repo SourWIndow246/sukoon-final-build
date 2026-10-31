@@ -19,6 +19,7 @@ import { getMember } from '../db/members';
 import { getSetting } from '../db/settings';
 import type { Lang, Member } from '../domain/types';
 import type { CareEngine, EngineTurn } from '../engine/CareEngine';
+import type { Weather } from '../weather/weather';
 
 const LANGUAGES: readonly string[] = ['English', 'Hindi', 'Hinglish'] satisfies Lang[];
 
@@ -67,21 +68,31 @@ export async function persistTurn(db: Db, checkinId: string, turn: EngineTurn): 
   });
 }
 
-/** Start the engine for this person, telling it about their last finished check-in. */
-async function startEngine(db: Db, engine: CareEngine, member: Member, lang: Lang): Promise<EngineTurn> {
+/** Start the engine for this person, telling it about their last finished check-in and the weather. */
+async function startEngine(
+  db: Db,
+  engine: CareEngine,
+  member: Member,
+  lang: Lang,
+  weather: Weather | null,
+): Promise<EngineTurn> {
   const last = await lastFinishedFor(db, member.id);
-  return engine.start({ member, lastCheckin: last ?? undefined, now: new Date(), lang });
+  return engine.start({ member, lastCheckin: last ?? undefined, now: new Date(), lang, weather: weather ?? undefined });
 }
 
-/** A brand new check-in, with the engine's opening line saved as its first message. */
+/**
+ * A brand new check-in, with the engine's opening line saved as its first message. The weather it
+ * begins in (none when off or unavailable) is saved on the check-in, so it can be replayed.
+ */
 export async function beginCheckin(
   db: Db,
   member: Member,
   engine: CareEngine,
   startLanguage: Lang,
+  weather: Weather | null = null,
 ): Promise<OpenSession> {
-  const turn = await startEngine(db, engine, member, startLanguage);
-  const checkinId = await startCheckin(db, member.id, true);
+  const turn = await startEngine(db, engine, member, startLanguage, weather);
+  const checkinId = await startCheckin(db, member.id, true, undefined, weather);
   await persistTurn(db, checkinId, turn);
   return { member, checkinId, messages: [{ role: 'assistant', text: turn.message }], turn, startLanguage };
 }
@@ -89,14 +100,15 @@ export async function beginCheckin(
 /**
  * Carry on a check-in left open. The engine has no memory of its own, so it is started again and
  * given the person's stored answers in order; it is deterministic, so it ends up exactly where it
- * was. Nothing already stored is saved again.
+ * was. Nothing already stored is saved again. The weather is the check-in's own, as stored when it
+ * began, never today's: a replay must say what it said the first time.
  */
 export async function resumeCheckin(
   db: Db,
   { member, checkin, stored, startLanguage }: ResumeOffer,
   engine: CareEngine,
 ): Promise<OpenSession> {
-  let turn = await startEngine(db, engine, member, startLanguage);
+  let turn = await startEngine(db, engine, member, startLanguage, checkin.weather);
   for (const message of stored) {
     if (message.role === 'user') turn = await engine.reply(message.text);
   }
@@ -115,9 +127,15 @@ export async function resumeCheckin(
 /**
  * Open the chat for a member. A practice check-in left open with something said in it is offered
  * back to the person. One with nothing said yet is simply carried on, dated from now, so opening
- * and closing the chat never piles up empty check-ins. Anything else starts a new check-in.
+ * and closing the chat never piles up empty check-ins. Anything else starts a new check-in, with
+ * the weather `weatherNow` finds, which is only asked for then.
  */
-export async function openCheckin(db: Db, memberId: string, engine: CareEngine): Promise<Opening> {
+export async function openCheckin(
+  db: Db,
+  memberId: string,
+  engine: CareEngine,
+  weatherNow: () => Promise<Weather | null> = async () => null,
+): Promise<Opening> {
   const member = await getMember(db, memberId);
   if (member === null) return { kind: 'missing' };
 
@@ -125,7 +143,7 @@ export async function openCheckin(db: Db, memberId: string, engine: CareEngine):
   // unfinishedFor does not look at the practice flag; only a practice check-in can be resumed here.
   const unfinished = await unfinishedFor(db, memberId);
   if (unfinished === null || !unfinished.practice) {
-    return { kind: 'ready', session: await beginCheckin(db, member, engine, startLanguage) };
+    return { kind: 'ready', session: await beginCheckin(db, member, engine, startLanguage, await weatherNow()) };
   }
 
   const stored = await messagesFor(db, unfinished.id);

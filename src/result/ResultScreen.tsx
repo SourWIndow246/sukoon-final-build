@@ -49,6 +49,7 @@ export function ResultScreen({ checkinId }: { checkinId: string }) {
       member={data.member}
       suggestion={data.suggestion}
       practice={data.checkin.practice}
+      weather={data.checkin.weather}
       onBack={close}
     />
   );
