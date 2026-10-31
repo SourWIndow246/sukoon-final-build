@@ -340,17 +340,54 @@ describe('smart (AI) check-ins', () => {
     expect((await getCheckin(db, opening.session.checkinId))?.practice).toBe(false);
   });
 
-  it('offers an unfinished smart check-in back, whatever kind a new one would be', async () => {
+  it('offers an unfinished smart check-in back only while a new one would be smart too', async () => {
     const id = await leaveAiOpen();
     const makeEngine = jest.fn(() => new PracticeEngine());
 
-    const opening = await openCheckin(db, 'papa', makeEngine, 'practice');
+    const opening = await openCheckin(db, 'papa', makeEngine, 'ai');
 
     expect(opening.kind).toBe('ask');
     if (opening.kind !== 'ask') return;
     expect(opening.offer.checkin).toMatchObject({ id, practice: false });
     expect(kindOf(opening.offer.checkin)).toBe('ai');
     expect(makeEngine).not.toHaveBeenCalled();
+  });
+
+  describe('when the smart chat is no longer chosen (switched off, signed out or no Supabase)', () => {
+    it.each([
+      ['with the last reply saved', undefined],
+      ['with a last answer that never got its reply', 'A day'],
+    ])('does not offer or resume an unfinished smart check-in %s; it opens a practice one and calls no AI', async (_name, trailing) => {
+      const id = await leaveAiOpen();
+      if (trailing !== undefined) await addMessage(db, id, { role: 'user', text: trailing });
+      const before = await messagesFor(db, id);
+      const { engine: smart, send: model } = aiEngine();
+      const makeEngine = jest.fn((kind: 'practice' | 'ai') => (kind === 'ai' ? smart : new PracticeEngine()));
+
+      const opening = await openCheckin(db, 'papa', makeEngine, 'practice');
+
+      expect(opening.kind).toBe('ready');
+      if (opening.kind !== 'ready') return;
+      expect(opening.session.kind).toBe('practice');
+      expect(opening.session.checkinId).not.toBe(id);
+      expect(makeEngine).toHaveBeenCalledTimes(1);
+      expect(makeEngine).toHaveBeenCalledWith('practice');
+      expect(model).not.toHaveBeenCalled();
+      expect((await getCheckin(db, opening.session.checkinId))?.practice).toBe(true);
+      // The smart check-in is left exactly as it was, still unfinished, for History.
+      expect(await getCheckin(db, id)).toMatchObject({ endedAt: null, practice: false });
+      expect(await messagesFor(db, id)).toEqual(before);
+    });
+
+    it('still offers an unfinished practice check-in back, to be replayed with no network', async () => {
+      const first = new PracticeEngine();
+      const { checkinId } = await beginCheckin(db, papa, first, 'practice', 'English');
+      await send(first, checkinId, CALM[0]);
+
+      const opening = await openCheckin(db, 'papa', () => new PracticeEngine(), 'ai');
+
+      expect(opening.kind).toBe('ask');
+    });
   });
 
   it('replaces a smart check-in with nothing said, like a practice one', async () => {
@@ -400,7 +437,11 @@ describe('smart (AI) check-ins', () => {
       const resumed = await resumeCheckin(db, await offerFor(papa), again);
 
       expect(model).toHaveBeenCalledTimes(1);
-      expect(model.mock.calls[0][0].transcript.at(-1)).toEqual({ role: 'user', text: 'A day' });
+      const sent = model.mock.calls[0][0].transcript;
+      expect(sent.at(-1)).toEqual({ role: 'user', text: 'A day' });
+      // The resent answer is in what the model gets exactly once, not once from storage and again as the reply.
+      expect(sent.filter((m) => m.role === 'user' && m.text === 'A day')).toHaveLength(1);
+      expect(sent.map((m) => m.role)).toEqual(['assistant', 'user', 'assistant', 'user']);
       expect(resumed.turn.message).toBe('Any fever?');
       expect(resumed.unanswered).toBeUndefined();
       expect(resumed.messages.at(-1)).toEqual({ role: 'assistant', text: 'Any fever?' });

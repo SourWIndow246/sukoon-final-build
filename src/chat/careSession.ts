@@ -190,10 +190,12 @@ export async function resumeCheckin(
 
 /**
  * Open the chat for a member. A check-in left open with something said in it is offered back to the
- * person, to be carried on by the engine of its own kind (practice or AI, whatever is chosen now).
- * One with nothing said yet is replaced by a new one, so opening and closing the chat never piles up
- * empty check-ins and the opening is always current. Anything else starts a new check-in too, with
- * `makeEngine(newKind)`. A new check-in gets the weather `weatherNow` finds, which is only asked for then.
+ * person and carried on by the engine of its own kind. A smart (AI) one is offered only while the
+ * smart chat is what is chosen now (`newKind` is 'ai'): once it is switched off, or nobody is signed
+ * in, nothing of it is resumed or sent, and a new practice check-in opens instead, leaving the old
+ * one as it was. One with nothing said yet is replaced by a new one, so opening and closing the chat
+ * never piles up empty check-ins and the opening is always current. Anything else starts a new
+ * check-in too, with `makeEngine(newKind)`. A new check-in gets the weather `weatherNow` finds, which is only asked for then.
  */
 export async function openCheckin(
   db: Db,
@@ -214,7 +216,11 @@ export async function openCheckin(
 
   const stored = await messagesFor(db, unfinished.id);
   const offer: ResumeOffer = { member, checkin: unfinished, stored, startLanguage };
-  if (stored.some((message) => message.role === 'user')) return { kind: 'ask', offer };
+  if (stored.some((message) => message.role === 'user')) {
+    // Withdrawn consent stops all sending, including the answer a smart check-in was left waiting on.
+    if (kindOf(unfinished) === 'ai' && newKind !== 'ai') return { kind: 'ready', session: await begin() };
+    return { kind: 'ask', offer };
+  }
 
   // Nothing was said, so there is nothing to carry on. Replace it with a fresh one: dated from now,
   // and opening with today's weather, latest prescription and language, which may have changed since
