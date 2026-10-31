@@ -375,33 +375,74 @@ const AMOUNT_CI = new RegExp(AMOUNT_PARTS.join('|'), 'i');
 const BROAD_CI = new RegExp([...AMOUNT_PARTS, ...EXTRA_PARTS].join('|'), 'i');
 const CASE_SENSITIVE = new RegExp(`${SHORTHAND}|${MEDICINE_NUMBER}`);
 
-// For result lines: DOSE, or the Devanagari forms DOSE misses, or any of the wider patterns above.
+// A Devanagari drug name followed by a number ("क्रोसिन 650"). The word is read by hand because \b does
+// not work next to Devanagari. Everyday words that take a number are left out, so "कॉल 112" and
+// "उम्र 62" stay. The Latin twin of this rule is MEDICINE_NUMBER above.
+const DEV_WORD_NUMBER = /([\u0900-\u0963\u0971-\u097F]{2,})\s*(?:\d{2,4}|[\u0966-\u096F]{2,4})(?![\d\u0966-\u096F])/g;
+const DEV_NOT_MEDICINE = new Set([
+  'कॉल', 'काल', 'फोन', 'फ़ोन', 'डायल', 'नंबर', 'नम्बर', 'हेल्पलाइन', 'एम्बुलेंस', 'एंबुलेंस', 'इमरजेंसी',
+  'आपातकाल', 'उम्र', 'आयु', 'साल', 'वर्ष', 'महीने', 'महीना', 'हफ्ते', 'सप्ताह', 'दिन', 'दिनों', 'बुखार',
+  'तापमान', 'टेम्परेचर', 'शुगर', 'प्रेशर', 'पल्स', 'स्तर', 'रूम', 'कमरा', 'वार्ड', 'बेड', 'फ्लोर', 'मंज़िल',
+  'लगभग', 'करीब', 'तक', 'पहले', 'बाद', 'लगातार',
+]);
+
+function hasDevanagariDrugNumber(text: string): boolean {
+  DEV_WORD_NUMBER.lastIndex = 0;
+  for (let m = DEV_WORD_NUMBER.exec(text); m !== null; m = DEV_WORD_NUMBER.exec(text)) {
+    if (!DEV_NOT_MEDICINE.has(m[1])) return true;
+  }
+  return false;
+}
+
+// For result lines and closing lines: DOSE, or the Devanagari forms DOSE misses, or any of the wider
+// patterns above.
 export const DOSE_ANY: TextMatcher = {
   test: (text) =>
-    DOSE.test(text) || DOSE_DEVANAGARI.test(text) || BROAD_CI.test(text) || CASE_SENSITIVE.test(text),
+    DOSE.test(text) ||
+    DOSE_DEVANAGARI.test(text) ||
+    BROAD_CI.test(text) ||
+    CASE_SENSITIVE.test(text) ||
+    hasDevanagariDrugNumber(text),
 };
 
+// Imperative and permissive verbs: "take", "de do", "de sakte hain", "can have", "use", "dena".
 const VERB_CI = new RegExp(
-  String.raw`\b(?:take|give|lein|le\s+lo|lo|dein|de\s+do|khilao|khilayein|khaayein|pilao|pilayein|lijiye|dijiye)\b|लें|दें|खाए[ँं]|खिलाए[ँं]|पिलाए[ँं]|ली(?:जिए|जिये)|दी(?:जिए|जिये)`,
+  String.raw`\b(?:take|give|have|use|try|lein|le\s+lo|lo|dein|de\s+do|khilao|khilayein|khaayein|pilao|pilayein|lijiye|dijiye|dena|lena|(?:de|le|khila|pila)\s+sak(?:te|ti|ta))\b|लें|दें|खाए[ँं]|खिलाए[ँं]|पिलाए[ँं]|ली(?:जिए|जिये)|दी(?:जिए|जिये)|(?:दे|ले)\s+सक(?:ते|ती|ता)|देना|लेना|खिला|पिला`,
   'i',
 );
 // "do" is a verb here only when it follows an amount ("ek goli do"); elsewhere it is "two" or "do".
 const DO_AFTER_AMOUNT = new RegExp(`(?:${AMOUNT_PARTS.join('|')})(?:\\s+\\S+){0,2}\\s+do\\b`, 'i');
 // A question about what was taken ("Did she take 2 tablets?") is not an instruction to take it.
-const ASKING_ABOUT_PAST = /\b(?:did|do|does)\s+\w+\s+(?:take|give)\b/gi;
+const ASKING_ABOUT_PAST = /\b(?:did|do|does)\s+\w+\s+(?:take|give|have|use|try)\b/gi;
 
-// For messages and options: block only an instruction, that is an imperative verb and an amount in
-// the same clause ("Give him 2 tablets"). Questions that mention a number of times or a drug do pass.
+// Clauses of a text, each with the punctuation that ends it. A "." before a digit is part of a number.
+function clausesOf(text: string): { body: string; end: string }[] {
+  const out: { body: string; end: string }[] = [];
+  const re = /((?:\.(?=\d)|[^.!?।;\n])+)([.!?।;\n]*)/g;
+  for (let m = re.exec(text); m !== null; m = re.exec(text)) out.push({ body: m[1], end: m[2] });
+  return out;
+}
+
+function instructsDose(clause: string): boolean {
+  const hasAmount = AMOUNT_CI.test(clause) || CASE_SENSITIVE.test(clause);
+  if (!hasAmount) return false;
+  return VERB_CI.test(clause.replace(ASKING_ABOUT_PAST, ' ')) || DO_AFTER_AMOUNT.test(clause);
+}
+
+// For options: block only an instruction, that is a verb and an amount in the same clause ("Give him
+// 2 tablets", "Crocin 650 de sakte hain"). Answers that report a dose ("Took 500 mg") do pass.
 export const DOSE_INSTRUCTION: TextMatcher = {
-  test: (text) =>
-    text
-      .split(/(?:\.(?!\d)|[!?।;\n])+/)
-      .some((clause) => {
-        const hasAmount = AMOUNT_CI.test(clause) || CASE_SENSITIVE.test(clause);
-        if (!hasAmount) return false;
-        return VERB_CI.test(clause.replace(ASKING_ABOUT_PAST, ' ')) || DO_AFTER_AMOUNT.test(clause);
-      }),
+  test: (text) => clausesOf(text).some((c) => instructsDose(c.body)),
 };
+
+// For a question message: block a clause that is a dose instruction, and any clause with a dose in it
+// that is not itself a question. A question may mention a dose or a number of times ("Is she still
+// taking Metformin 500 mg?", "din mein kitni baar?"); a statement may not.
+export function hasDoseAdvice(message: string): boolean {
+  return clausesOf(message).some(
+    (c) => instructsDose(c.body) || (DOSE_ANY.test(c.body) && !c.end.includes('?')),
+  );
+}
 
 function hasDose(text: string): boolean {
   return DOSE_ANY.test(text);
@@ -471,22 +512,19 @@ export function parseRawModelTurn(text: string): ModelTurn | null {
     .filter((o) => o.length > 0 && !DOSE_INSTRUCTION.test(o))
     .slice(0, MAX_OPTIONS);
   const message = data.message.trim();
+  // A closing line is not a question: any dose in it blanks it, and the app writes its own.
+  const closing = hasDose(message) ? '' : message;
 
   if (data.done && isObj(data.result) && data.result.light === 'red') {
-    return {
-      message: DOSE_INSTRUCTION.test(message) ? '' : message,
-      options,
-      done: true,
-      result: parseRedResult(data.result),
-    };
+    return { message: closing, options, done: true, result: parseRedResult(data.result) };
   }
 
-  if (!message || DOSE_INSTRUCTION.test(message)) return null;
-  if (!data.done) return { message, options, done: false };
+  if (!message) return null;
+  if (!data.done) return hasDoseAdvice(message) ? null : { message, options, done: false };
 
   const result = parseResult(data.result);
   if (!result) return null;
-  return { message, options, done: true, result };
+  return { message: closing, options, done: true, result };
 }
 
 // True when the model tried to finish with a green or yellow result before MIN_ANSWERS answers.

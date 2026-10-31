@@ -582,6 +582,15 @@ const MUST_DROP = [
   'BD after food',
   'Give Crocin 650',
   'Paracetamol 500',
+  'क्रोसिन 650',
+  'डोलो ६५०',
+  'Aap unhe 1 goli Crocin de sakte hain.',
+  'Unhe Crocin 650 de sakte hain.',
+  'आप उन्हें 1 गोली पैरासिटामोल दे सकते हैं।',
+  'She can have 2 tablets of paracetamol now.',
+  'Use 2 puffs of the inhaler.',
+  'Paracetamol 500 mg every 6 hours should help.',
+  'Half a tablet of Crocin is enough.',
 ];
 
 const MUST_KEEP = [
@@ -592,6 +601,12 @@ const MUST_KEEP = [
   'Do not take any medicine without asking a doctor',
   'Check the temperature again tonight',
   'आराम करें',
+  '112 पर कॉल करें',
+  'कॉल 112',
+  'एम्बुलेंस 108 बुलाएँ',
+  'उम्र 62 साल',
+  'बुखार 101',
+  '2 दिन आराम करें',
 ];
 
 describe('DOSE_ANY (result lines)', () => {
@@ -650,6 +665,19 @@ describe('DOSE_INSTRUCTION (messages and options)', () => {
     'Take it twice a day',
     'Take 2.5 ml of syrup',
     'दो चम्मच दें',
+    'Aap unhe 1 goli Crocin de sakte hain.',
+    'Unhe Crocin 650 de sakte hain.',
+    'Thoda aaram karein, Dolo 650 le sakti hain.',
+    'आप उन्हें 1 गोली पैरासिटामोल दे सकते हैं।',
+    'She can have 2 tablets of paracetamol now.',
+    'Use 2 puffs of the inhaler.',
+    'Try 5 ml of syrup',
+    'Ek goli dena',
+    'Do goli lena',
+    'आप दो गोली ले सकती हैं',
+    'दो गोली खिला दीजिए',
+    'Aap bachche ko 5 ml pila sakte hain',
+    'Aap bachche ko 1 chammach khila sakte hain',
   ])('blocks %j', (text) => {
     expect(DOSE_INSTRUCTION.test(text)).toBe(true);
   });
@@ -666,6 +694,8 @@ describe('DOSE_INSTRUCTION (messages and options)', () => {
     'Take her to a doctor. Rest for 2 days.',
     'Is there any cough?',
     'Not sure',
+    'Does she use 2 puffs of the inhaler?',
+    'Did she have 2 tablets of paracetamol today?',
   ])('lets %j through', (text) => {
     expect(DOSE_INSTRUCTION.test(text)).toBe(false);
   });
@@ -681,6 +711,91 @@ describe('DOSE_INSTRUCTION (messages and options)', () => {
   it('lets the must-pass questions through as messages', () => {
     const q = 'Loose motion din mein kitni baar ho rahe hain?';
     expect(parse(turnJson({ message: q }), 3)?.message).toBe(q);
+  });
+});
+
+const DOSED_ADVICE = [
+  'Aap unhe 1 goli Crocin de sakte hain.',
+  'Unhe Crocin 650 de sakte hain.',
+  'Thoda aaram karein, Dolo 650 le sakti hain.',
+  'आप उन्हें 1 गोली पैरासिटामोल दे सकते हैं।',
+  'She can have 2 tablets of paracetamol now.',
+  'Use 2 puffs of the inhaler.',
+  'Paracetamol 500 mg every 6 hours should help.',
+  'Half a tablet of Crocin is enough.',
+  'क्रोसिन 650 ले लीजिए',
+];
+
+const FREQUENCY_QUESTIONS = [
+  'Loose motion din mein kitni baar ho rahe hain?',
+  'Ulti din mein kitni baar hui hai?',
+  'दिन में कितनी बार दस्त हो रहे हैं?',
+  'Has the baby passed urine at least once a day?',
+  'Is she still taking Metformin 500 mg?',
+  '5 drops of blood in stool?',
+  'Did she take 2 tablets of paracetamol?',
+];
+
+describe('dose advice in a chat message', () => {
+  it.each(DOSED_ADVICE)('makes a question turn null for %j', (text) => {
+    expect(parse(turnJson({ message: text }), 3)).toBeNull();
+  });
+
+  it('blocks a dosed statement that mentions no verb, but lets the same words through as a question', () => {
+    expect(parse(turnJson({ message: 'Paracetamol 500 mg is the usual one.' }), 3)).toBeNull();
+    expect(parse(turnJson({ message: 'Is she on Paracetamol 500 mg?' }), 3)?.message).toBe(
+      'Is she on Paracetamol 500 mg?',
+    );
+  });
+
+  it('blocks only the dosed clause check, so a plain question and a dosed question in one message pass', () => {
+    const msg = 'Is she taking Dolo 650? Does it help?';
+    expect(parse(turnJson({ message: msg }), 3)?.message).toBe(msg);
+  });
+
+  it('blocks a dosed clause that follows a question', () => {
+    expect(parse(turnJson({ message: 'Is she in pain? Crocin 650 de sakte hain.' }), 3)).toBeNull();
+  });
+
+  it.each(FREQUENCY_QUESTIONS)('keeps the question %j', (text) => {
+    expect(parse(turnJson({ message: text }), 3)?.message).toBe(text);
+  });
+
+  it.each(['green', 'yellow', 'red'])('blanks a closing line with a dose on a %s result', (light) => {
+    const out = parse(
+      turnJson({
+        message: 'Aap unhe 1 goli Crocin de sakte hain, aaram karein.',
+        done: true,
+        options: [],
+        result: result({ light }),
+      }),
+      5,
+    );
+    expect(out?.done).toBe(true);
+    expect(out?.message).toBe('');
+    expect(out?.result?.light).toBe(light);
+  });
+
+  it.each(DOSED_ADVICE)('blanks the closing line %j', (text) => {
+    const out = parse(turnJson({ message: text, done: true, options: [], result: result() }), 5);
+    expect(out?.message).toBe('');
+    expect(out?.done).toBe(true);
+  });
+
+  it('keeps a plain closing line', () => {
+    const out = parse(
+      turnJson({ message: 'Take care and rest well.', done: true, options: [], result: result() }),
+      5,
+    );
+    expect(out?.message).toBe('Take care and rest well.');
+  });
+
+  it('keeps a closing line that only mentions an ordinary number', () => {
+    const out = parse(
+      turnJson({ message: 'See a doctor if it lasts 2 more days.', done: true, options: [], result: result() }),
+      5,
+    );
+    expect(out?.message).toBe('See a doctor if it lasts 2 more days.');
   });
 });
 
