@@ -2,7 +2,7 @@
 // and no error or log ever carries the request (which holds health details) or the response.
 
 import type { ChatRequest, ModelTurn } from '../../supabase/functions/_shared/careChat';
-import { getSupabase } from '../auth/supabase';
+import { getSupabase, readCachedUserId } from '../auth/supabase';
 
 /**
  * How long to wait for one reply. The function's own worst case is about 35 s (a model call, then
@@ -10,13 +10,37 @@ import { getSupabase } from '../auth/supabase';
  */
 export const CARE_CHAT_TIMEOUT_MS = 40_000;
 
+/**
+ * How long the sign-in step may take inside that budget. Supabase's getSession() renews an expired
+ * token first, and with no signal that keeps retrying for about half a minute, so offline the person
+ * would wait that long to be told. Five seconds is plenty for a renewal that can happen at all.
+ */
+export const SESSION_TIMEOUT_MS = 5_000;
+
 const FAILED = 'The AI chat could not be reached.';
+
+/** Rejects if `work` has not finished after `ms`; the timer is always cleared. */
+async function within<T>(work: Promise<T>, ms: number): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const late = new Promise<never>((_resolve, reject) => {
+    timer = setTimeout(() => reject(new Error(FAILED)), ms);
+  });
+  try {
+    return await Promise.race([work, late]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
 
 async function call(req: ChatRequest): Promise<ModelTurn> {
   const client = getSupabase();
   if (!client) throw new Error(FAILED);
 
-  const { data: auth } = await client.auth.getSession();
+  // Is anyone signed in? Answered from storage, with no network, so it is instant offline too.
+  if ((await readCachedUserId()) === null) throw new Error(FAILED);
+
+  // Make sure the saved token is fresh before the call, but never wait long for it.
+  const { data: auth } = await within(client.auth.getSession(), SESSION_TIMEOUT_MS);
   if (!auth?.session) throw new Error(FAILED);
 
   const { data, error } = await client.functions.invoke('care-chat', { body: req });
@@ -27,16 +51,10 @@ async function call(req: ChatRequest): Promise<ModelTurn> {
 
 /** Sends one chat request and returns the model's turn. Throws an `Error` on any failure. */
 export async function sendCareChat(req: ChatRequest): Promise<ModelTurn> {
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  const timeout = new Promise<never>((_resolve, reject) => {
-    timer = setTimeout(() => reject(new Error(FAILED)), CARE_CHAT_TIMEOUT_MS);
-  });
   try {
-    return await Promise.race([call(req), timeout]);
+    return await within(call(req), CARE_CHAT_TIMEOUT_MS);
   } catch {
     // One plain message for every failure: a library error may quote the request or the reply.
     throw new Error(FAILED);
-  } finally {
-    clearTimeout(timer);
   }
 }
