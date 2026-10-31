@@ -39,6 +39,7 @@ const data = {
   member: papa,
   familyHistory: [{ condition: 'diabetes', relative: 'Dadi' }],
   checkins: [],
+  prescriptions: [],
 };
 
 // Top to bottom, as they sit on the page.

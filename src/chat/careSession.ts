@@ -16,6 +16,7 @@ import {
 } from '../db/checkins';
 import type { Db } from '../db/Db';
 import { getMember } from '../db/members';
+import { latestPrescription } from '../db/prescriptions';
 import { getSetting } from '../db/settings';
 import type { Lang, Member } from '../domain/types';
 import type { CareEngine, EngineTurn } from '../engine/CareEngine';
@@ -68,7 +69,11 @@ export async function persistTurn(db: Db, checkinId: string, turn: EngineTurn): 
   });
 }
 
-/** Start the engine for this person, telling it about their last finished check-in and the weather. */
+/**
+ * Start the engine for this person, telling it about their last finished check-in, the weather and
+ * their latest prescription. The prescription only changes the opening words, never the interview,
+ * so one saved between a check-in's start and its resume does not change where a replay ends.
+ */
 async function startEngine(
   db: Db,
   engine: CareEngine,
@@ -77,7 +82,16 @@ async function startEngine(
   weather: Weather | null,
 ): Promise<EngineTurn> {
   const last = await lastFinishedFor(db, member.id);
-  return engine.start({ member, lastCheckin: last ?? undefined, now: new Date(), lang, weather: weather ?? undefined });
+  const prescription = await latestPrescription(db, member.id);
+  return engine.start({
+    member,
+    lastCheckin: last ?? undefined,
+    now: new Date(),
+    lang,
+    weather: weather ?? undefined,
+    latestPrescription:
+      prescription === null ? undefined : { visitDate: prescription.visitDate, doctor: prescription.doctor },
+  });
 }
 
 /**

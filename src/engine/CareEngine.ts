@@ -27,6 +27,11 @@ export type CareContext = {
    * had. A resumed check-in is given the weather it began with, so a replay says the same things.
    */
   weather?: Weather;
+  /**
+   * The most recent prescription saved for this person, if any: only its date and doctor, which
+   * the opening line mentions. It does not change what the interview asks or concludes.
+   */
+  latestPrescription?: { visitDate: string; doctor: string };
 };
 
 /** One thing the assistant says, and where the interview has got to. */

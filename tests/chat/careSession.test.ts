@@ -13,7 +13,8 @@ import { addMessage, getCheckin, messagesFor, unfinishedFor } from '../../src/db
 import type { OpenDb } from '../../src/db/Db';
 import { migrate } from '../../src/db/migrations';
 import { saveMember } from '../../src/db/members';
-import { heatTip, weatherLine } from '../../src/domain/careCopy';
+import { addPrescription } from '../../src/db/prescriptions';
+import { heatTip, prescriptionLine, weatherLine } from '../../src/domain/careCopy';
 import { questionBanks } from '../../src/domain/questions';
 import type { Member } from '../../src/domain/types';
 import type { CareEngine, EngineTurn } from '../../src/engine/CareEngine';
@@ -85,6 +86,58 @@ describe('beginCheckin', () => {
 
     expect((await getCheckin(db, session.checkinId))?.weather).toBeNull();
     expect(session.turn.message).not.toContain('Weather');
+  });
+});
+
+describe('the latest prescription', () => {
+  const rx = (visitDate: string, doctor: string) => ({
+    memberId: 'papa',
+    visitDate,
+    doctor,
+    medicines: ['Paracetamol'],
+    notes: '',
+    photoPath: null,
+  });
+
+  it('beginCheckin passes the latest prescription to the engine', async () => {
+    await addPrescription(db, rx('2026-08-01', 'Dr Rao'));
+    await addPrescription(db, rx('2026-10-12', 'Dr Sharma'));
+    const engine = new PracticeEngine();
+    const start = jest.spyOn(engine, 'start');
+
+    const session = await beginCheckin(db, papa, engine, 'English', HOT);
+
+    expect(start.mock.calls[0][0].latestPrescription).toEqual({ visitDate: '2026-10-12', doctor: 'Dr Sharma' });
+    const line = prescriptionLine({ visitDate: '2026-10-12', doctor: 'Dr Sharma' }, 'English');
+    expect(session.turn.message.endsWith(line)).toBe(true);
+    expect((await messagesFor(db, session.checkinId))[0].text).toBe(session.turn.message);
+  });
+
+  it('passes nothing, and opens as before, when the person has no prescription', async () => {
+    const engine = new PracticeEngine();
+    const start = jest.spyOn(engine, 'start');
+
+    const session = await beginCheckin(db, papa, engine, 'English');
+
+    expect(start.mock.calls[0][0].latestPrescription).toBeUndefined();
+    expect(session.turn.message).not.toContain('prescription');
+  });
+
+  it('a resumed check-in is given the latest prescription too, and still ends on the same turn', async () => {
+    const first = new PracticeEngine();
+    const { checkinId } = await beginCheckin(db, papa, first, 'English');
+    let original: EngineTurn | undefined;
+    for (const text of CALM.slice(0, 4)) original = await send(first, checkinId, text);
+    await addPrescription(db, rx('2026-10-12', 'Dr Sharma'));
+    const replayEngine = new PracticeEngine();
+    const start = jest.spyOn(replayEngine, 'start');
+
+    const resumed = await resumeCheckin(db, await offerFor(papa), replayEngine);
+
+    expect(start.mock.calls[0][0].latestPrescription).toEqual({ visitDate: '2026-10-12', doctor: 'Dr Sharma' });
+    expect(resumed.turn).toEqual(original);
+    // What was said the first time is what stays on screen.
+    expect(resumed.messages[0].text).not.toContain('prescription');
   });
 });
 

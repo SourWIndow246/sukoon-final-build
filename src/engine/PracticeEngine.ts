@@ -253,7 +253,7 @@ export class PracticeEngine implements CareEngine {
 
   async start(ctx: CareContext): Promise<EngineTurn> {
     const turn: EngineTurn = {
-      message: openingMessage(ctx.member.name, ctx.lastCheckin, ctx.now, ctx.lang, ctx.weather),
+      message: openingMessage(ctx.member.name, ctx.lastCheckin, ctx.now, ctx.lang, ctx.weather, ctx.latestPrescription),
       options: [],
       answered: 0,
       expected: QUESTION_COUNT,

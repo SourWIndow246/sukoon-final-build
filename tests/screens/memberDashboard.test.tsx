@@ -12,9 +12,11 @@ import MemberDashboard from '../../app/member/[id]';
 import { finishCheckin, setComplaint, startCheckin } from '../../src/db/checkins';
 import type { OpenDb } from '../../src/db/Db';
 import { saveMember } from '../../src/db/members';
+import { addPrescription } from '../../src/db/prescriptions';
 import type { Light } from '../../src/domain/types';
+import { CLOSE_PHOTO, OPEN_PHOTO, PRESCRIPTIONS } from '../../src/prescriptions/prescriptionCopy';
 import { tokens } from '../../src/theme/tokens';
-import { member, suggestion } from '../db/fixtures';
+import { ids, member, suggestion } from '../db/fixtures';
 import { closeDb, freshDb } from './currentDb';
 import { renderScreens } from './harness';
 
@@ -618,5 +620,89 @@ describe('Back', () => {
     await fireEvent.press(screen.getByRole('button', { name: 'Back' }));
 
     await waitFor(() => expect(screen).toHavePathname('/family'));
+  });
+});
+
+describe('Prescriptions', () => {
+  const newId = ids('rx');
+  const add = (p: Parameters<typeof addPrescription>[1]) =>
+    addPrescription(db, p, { newId, now: () => '2026-10-30T09:00:00.000Z' });
+  const rx = (memberId: string, visitDate: string, rest: object = {}) => ({
+    memberId,
+    visitDate,
+    doctor: '',
+    medicines: [],
+    notes: '',
+    photoPath: null,
+    ...rest,
+  });
+
+  it('lists prescriptions with date, doctor and medicines', async () => {
+    await add(rx('papa', '2026-08-01', { doctor: 'Dr Rao', medicines: ['Atorvastatin'] }));
+    await add(rx('papa', '2026-10-12', { doctor: 'Dr Sharma', medicines: ['Paracetamol', 'Cetirizine'] }));
+    await openDashboard();
+
+    expect(screen.getByRole('header', { name: PRESCRIPTIONS })).toBeOnTheScreen();
+    expect(screen.getByText('12 Oct 2026')).toBeOnTheScreen();
+    expect(screen.getByText('Dr Sharma')).toBeOnTheScreen();
+    expect(screen.getByText('Paracetamol, Cetirizine')).toBeOnTheScreen();
+    expect(screen.getByText('1 Aug 2026')).toBeOnTheScreen();
+    expect(screen.getByText('Dr Rao')).toBeOnTheScreen();
+    expect(screen.getByText('Atorvastatin')).toBeOnTheScreen();
+    // Newest visit first.
+    const tree = JSON.stringify(screen.toJSON());
+    expect(tree.indexOf('12 Oct 2026')).toBeLessThan(tree.indexOf('1 Aug 2026'));
+  });
+
+  it("shows only this person's prescriptions", async () => {
+    await add(rx('dadi', '2026-10-12', { doctor: 'Dr Not Papa' }));
+    await add(rx('papa', '2026-10-11', { doctor: 'Dr Papa' }));
+    await openDashboard();
+
+    expect(screen.getByText('Dr Papa')).toBeOnTheScreen();
+    expect(screen.queryByText('Dr Not Papa')).not.toBeOnTheScreen();
+  });
+
+  it('still shows a prescription that has no doctor and no medicines', async () => {
+    await add(rx('papa', '2026-10-12'));
+    await openDashboard();
+
+    expect(screen.getByText('12 Oct 2026')).toBeOnTheScreen();
+  });
+
+  it('shows no photo button for a prescription without a photo', async () => {
+    await add(rx('papa', '2026-10-12', { doctor: 'Dr Sharma' }));
+    await openDashboard();
+
+    expect(screen.queryByRole('button', { name: OPEN_PHOTO })).not.toBeOnTheScreen();
+  });
+
+  it('tapping a photo thumbnail opens it full size, with a Close button', async () => {
+    const photo = 'file:///docs/prescriptions/a.jpg';
+    await add(rx('papa', '2026-10-12', { doctor: 'Dr Sharma', photoPath: photo }));
+    await openDashboard();
+    expect(screen.queryByRole('button', { name: CLOSE_PHOTO })).not.toBeOnTheScreen();
+
+    const thumbnail = screen.getByRole('button', { name: OPEN_PHOTO });
+    expect(StyleSheet.flatten(thumbnail.props.style).minHeight).toBeGreaterThanOrEqual(tokens.touch);
+    expect(StyleSheet.flatten(thumbnail.props.style).minWidth).toBeGreaterThanOrEqual(tokens.touch);
+    await fireEvent.press(thumbnail);
+
+    expect(screen.getByTestId('photo-viewer-image').props.source).toEqual({ uri: photo });
+    const close = screen.getByRole('button', { name: CLOSE_PHOTO });
+    expect(StyleSheet.flatten(close.props.style).minHeight).toBeGreaterThanOrEqual(tokens.touch);
+
+    await fireEvent.press(close);
+
+    expect(screen.queryByTestId('photo-viewer-image')).not.toBeOnTheScreen();
+    expect(screen.queryByRole('button', { name: CLOSE_PHOTO })).not.toBeOnTheScreen();
+  });
+
+  it('shows nothing about prescriptions when there are none', async () => {
+    await openDashboard();
+
+    expect(screen.queryByText(PRESCRIPTIONS)).not.toBeOnTheScreen();
+    expect(screen.queryByText(/prescription/i)).not.toBeOnTheScreen();
+    expect(screen.queryByTestId('section-prescriptions')).not.toBeOnTheScreen();
   });
 });
