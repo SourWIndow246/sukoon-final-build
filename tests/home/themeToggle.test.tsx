@@ -1,6 +1,7 @@
 // The Home light/dark switch: a sun or moon button at the right of the wordmark. Real theme, toast
 // and a real in-memory database, as in the other screen tests.
 
+import { useEffect } from 'react';
 import { StyleSheet } from 'react-native';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react-native';
 
@@ -30,10 +31,18 @@ function ModeProbe() {
   return <Text testID="probe">{`${mode}/${preference}`}</Text>;
 }
 
-async function renderToggle(initialMode: ThemeMode = 'dark') {
+/** Turns Easy reading on as soon as it is on the screen. */
+function EasyReadingOn() {
+  const { restoreEasyReading } = useTheme();
+  useEffect(() => restoreEasyReading(true), [restoreEasyReading]);
+  return null;
+}
+
+async function renderToggle(initialMode: ThemeMode = 'dark', easyReading = false) {
   return render(
     <ThemeProvider initialMode={initialMode}>
       <ToastProvider>
+        {easyReading && <EasyReadingOn />}
         <ThemeToggle />
         <ModeProbe />
       </ToastProvider>
@@ -98,7 +107,17 @@ describe('Home theme switch', () => {
 
     const style = StyleSheet.flatten(screen.getByRole('button', { name: 'Switch to light mode' }).props.style);
 
-    expect(style.width).toBeGreaterThanOrEqual(tokens.touch);
-    expect(style.height).toBeGreaterThanOrEqual(tokens.touch);
+    expect(style.width).toBe(tokens.touch);
+    expect(style.height).toBe(tokens.touch);
+  });
+
+  it('with Easy reading on the button is 56 dp square, as the other controls are', async () => {
+    await renderToggle('dark', true);
+
+    await waitFor(() => {
+      const style = StyleSheet.flatten(screen.getByRole('button', { name: 'Switch to light mode' }).props.style);
+      expect(style.width).toBe(tokens.touch + tokens.space[1]);
+      expect(style.height).toBe(tokens.touch + tokens.space[1]);
+    });
   });
 });
