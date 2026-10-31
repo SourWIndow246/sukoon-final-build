@@ -40,6 +40,19 @@ describe('app.json', () => {
   it('keeps the app out of Android cloud backups', () => {
     expect(expo.android.allowBackup).toBe(false);
   });
+
+  // Only approximate location and the camera are promised. The location and image-picker libraries
+  // declare more in their own manifests, so the build blocks what Sukoon does not use: precise
+  // location, and the gallery storage permissions that older Androids get from the picker.
+  it('blocks precise location and the gallery storage permissions', () => {
+    expect(expo.android.blockedPermissions).toEqual(
+      expect.arrayContaining([
+        'android.permission.ACCESS_FINE_LOCATION',
+        'android.permission.READ_EXTERNAL_STORAGE',
+        'android.permission.WRITE_EXTERNAL_STORAGE',
+      ]),
+    );
+  });
 });
 
 // Final review M2: the judges' first sight of the app was Expo's blue placeholder.
