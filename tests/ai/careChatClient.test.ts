@@ -3,12 +3,13 @@
 // replaced throughout: nothing here may touch the network.
 
 import type { ChatRequest, ModelTurn } from '../../supabase/functions/_shared/careChat';
-import { getSupabase } from '../../src/auth/supabase';
-import { CARE_CHAT_TIMEOUT_MS, sendCareChat } from '../../src/ai/careChatClient';
+import { getSupabase, readCachedUserId } from '../../src/auth/supabase';
+import { CARE_CHAT_TIMEOUT_MS, SESSION_TIMEOUT_MS, sendCareChat } from '../../src/ai/careChatClient';
 
-jest.mock('../../src/auth/supabase', () => ({ getSupabase: jest.fn() }));
+jest.mock('../../src/auth/supabase', () => ({ getSupabase: jest.fn(), readCachedUserId: jest.fn() }));
 
 const mockGetSupabase = getSupabase as jest.Mock;
+const mockReadCachedUserId = readCachedUserId as jest.Mock;
 
 const REQUEST: ChatRequest = {
   lang: 'English',
@@ -40,6 +41,8 @@ function fakeClient(over: Partial<Fakes> = {}): Fakes {
 
 beforeEach(() => {
   mockGetSupabase.mockReset();
+  mockReadCachedUserId.mockReset();
+  mockReadCachedUserId.mockResolvedValue('user-1');
 });
 
 afterEach(() => {
@@ -58,10 +61,46 @@ describe('sendCareChat', () => {
     await expect(sendCareChat(REQUEST)).rejects.toThrow(Error);
   });
 
-  it('throws, without calling the function, when nobody is signed in', async () => {
+  it('throws, without touching the session or the function, when no account is saved on the phone', async () => {
+    mockReadCachedUserId.mockResolvedValue(null);
+    const { getSession, invoke } = fakeClient();
+    await expect(sendCareChat(REQUEST)).rejects.toThrow(Error);
+    expect(getSession).not.toHaveBeenCalled();
+    expect(invoke).not.toHaveBeenCalled();
+  });
+
+  it('throws, without calling the function, when the saved session cannot be renewed', async () => {
     const { invoke } = fakeClient({ getSession: jest.fn(async () => ({ data: { session: null }, error: null })) });
     await expect(sendCareChat(REQUEST)).rejects.toThrow(Error);
     expect(invoke).not.toHaveBeenCalled();
+  });
+
+  it('gives the session step its own short limit, well inside the whole budget', () => {
+    expect(SESSION_TIMEOUT_MS).toBe(5_000);
+    expect(SESSION_TIMEOUT_MS).toBeLessThan(CARE_CHAT_TIMEOUT_MS);
+  });
+
+  it('fails after the session limit, not the full timeout, when the session never comes back', async () => {
+    jest.useFakeTimers();
+    const { invoke } = fakeClient({ getSession: jest.fn(() => new Promise(() => undefined)) });
+    let outcome = 'pending';
+    sendCareChat(REQUEST).then(
+      () => (outcome = 'resolved'),
+      () => (outcome = 'rejected'),
+    );
+    await jest.advanceTimersByTimeAsync(SESSION_TIMEOUT_MS - 1);
+    expect(outcome).toBe('pending');
+    await jest.advanceTimersByTimeAsync(1);
+    expect(outcome).toBe('rejected');
+    expect(invoke).not.toHaveBeenCalled();
+  });
+
+  it('does not let a quick session cut the function call short', async () => {
+    jest.useFakeTimers();
+    fakeClient({ invoke: jest.fn(() => new Promise((resolve) => setTimeout(() => resolve({ data: { turn: TURN }, error: null }), 30_000))) });
+    const pending = sendCareChat(REQUEST);
+    await jest.advanceTimersByTimeAsync(30_000);
+    await expect(pending).resolves.toEqual(TURN);
   });
 
   it('throws when the function reports an error, without repeating what it said', async () => {
