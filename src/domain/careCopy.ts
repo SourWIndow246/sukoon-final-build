@@ -29,8 +29,9 @@ function shortComplaint(complaint: string): string {
 }
 
 /**
- * The first thing the chat says. Time-aware: with a usable previous check-in it recalls what
- * the person said and how long ago, otherwise it simply asks what is wrong today.
+ * The first thing the chat says. Time-aware: with a usable previous check-in it first recalls what
+ * the person said and how long ago. Then the weather and the latest prescription, if any, and last
+ * the question, so what a reader has to answer is the last thing they read.
  */
 export function openingMessage(
   name: string,
@@ -40,36 +41,54 @@ export function openingMessage(
   weather?: Weather,
   prescription?: PrescriptionMention,
 ): string {
+  const { recall, question } = openingParts(name, previous, now, lang);
   return [
-    openingQuestion(name, previous, now, lang),
+    recall,
     weather === undefined ? '' : weatherLine(weather, lang),
     prescription === undefined ? '' : prescriptionLine(prescription, lang),
+    question,
   ]
     .filter((part) => part !== '')
     .join(' ');
 }
 
-/** The opening line without the weather. */
-function openingQuestion(name: string, previous: PreviousCheckin | undefined, now: Date, lang: Lang): string {
+/** The opening without the weather and prescription: a recall of the last check-in (if usable), then the question. */
+function openingParts(
+  name: string,
+  previous: PreviousCheckin | undefined,
+  now: Date,
+  lang: Lang,
+): { recall: string; question: string } {
   const endedAt = previous ? new Date(previous.endedAt) : undefined;
   const complaint = previous ? shortComplaint(previous.complaint) : '';
 
   if (previous && endedAt && !Number.isNaN(endedAt.getTime()) && complaint !== '') {
     const ago = timeAgo(endedAt, now, lang);
-    return pick(
-      lang,
-      `${name}, ${ago} you told me: "${complaint}". How is that now, and what is troubling you today?`,
-      `${name}, ${ago} आपने बताया था: "${complaint}"। वह अब कैसी है, और आज क्या तकलीफ़ है?`,
-      `${name}, ${ago} aapne bataya tha: "${complaint}". Woh ab kaisi hai, aur aaj kya takleef hai?`,
-    );
+    return {
+      recall: pick(
+        lang,
+        `${name}, ${ago} you told me: "${complaint}".`,
+        `${name}, ${ago} आपने बताया था: "${complaint}"।`,
+        `${name}, ${ago} aapne bataya tha: "${complaint}".`,
+      ),
+      question: pick(
+        lang,
+        'How is that now, and what is troubling you today?',
+        'वह अब कैसी है, और आज क्या तकलीफ़ है?',
+        'Woh ab kaisi hai, aur aaj kya takleef hai?',
+      ),
+    };
   }
 
-  return pick(
-    lang,
-    `Let's talk. What is troubling ${name} today?`,
-    `आइए बात करें। ${name} को आज क्या तकलीफ़ है?`,
-    `Aaiye baat karein. ${name} ko aaj kya takleef hai?`,
-  );
+  return {
+    recall: '',
+    question: pick(
+      lang,
+      `Let's talk. What is troubling ${name} today?`,
+      `आइए बात करें। ${name} को आज क्या तकलीफ़ है?`,
+      `Aaiye baat karein. ${name} ko aaj kya takleef hai?`,
+    ),
+  };
 }
 
 /** Where the weather is mentioned: in the opening line, on the result and in the doctor's PDF. */

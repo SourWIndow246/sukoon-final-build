@@ -1246,8 +1246,9 @@ describe('PracticeEngine weather', () => {
     const turn = await new PracticeEngine().start(ctx({ lang, weather: HOT }));
     expect(turn.message).toContain(weatherLine(HOT, lang));
     expect(turn.message).toBe(openingMessage('Papa', undefined, NOW, lang, HOT));
-    // The opening is still the same question first.
-    expect(turn.message.startsWith(openingMessage('Papa', undefined, NOW, lang))).toBe(true);
+    // The context comes first and the question is the last thing read.
+    expect(turn.message.endsWith(openingMessage('Papa', undefined, NOW, lang))).toBe(true);
+    expect(turn.message.startsWith(weatherLine(HOT, lang))).toBe(true);
   });
 
   it('writes the weather line in each language', () => {
@@ -1379,15 +1380,19 @@ describe('PracticeEngine prescription', () => {
     const turn = await new PracticeEngine().start(ctx({ lang, latestPrescription: RX }));
     expect(turn.message).toContain(prescriptionLine(RX, lang));
     expect(turn.message).toBe(openingMessage('Papa', undefined, NOW, lang, undefined, RX));
-    expect(turn.message.startsWith(openingMessage('Papa', undefined, NOW, lang))).toBe(true);
+    // The question is still the last thing read.
+    expect(turn.message.endsWith(openingMessage('Papa', undefined, NOW, lang))).toBe(true);
+    expect(turn.message.startsWith(prescriptionLine(RX, lang))).toBe(true);
   });
 
-  it('comes after the weather line', async () => {
+  it('comes after the weather line and before the question', async () => {
     const turn = await new PracticeEngine().start(ctx({ weather: HOT, latestPrescription: RX }));
     const weather = turn.message.indexOf(weatherLine(HOT, 'English'));
+    const rx = turn.message.indexOf(prescriptionLine(RX, 'English'));
     expect(weather).toBeGreaterThan(-1);
-    expect(turn.message.indexOf(prescriptionLine(RX, 'English'))).toBeGreaterThan(weather);
-    expect(turn.message.endsWith(prescriptionLine(RX, 'English'))).toBe(true);
+    expect(rx).toBeGreaterThan(weather);
+    expect(turn.message.indexOf(openingMessage('Papa', undefined, NOW, 'English'))).toBeGreaterThan(rx);
+    expect(turn.message.endsWith(openingMessage('Papa', undefined, NOW, 'English'))).toBe(true);
   });
 
   it.each(LANGS)('a doctor name is optional: the line still reads (%s)', async (lang) => {

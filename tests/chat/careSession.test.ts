@@ -110,7 +110,9 @@ describe('the latest prescription', () => {
 
     expect(start.mock.calls[0][0].latestPrescription).toEqual({ visitDate: '2026-10-12', doctor: 'Dr Sharma' });
     const line = prescriptionLine({ visitDate: '2026-10-12', doctor: 'Dr Sharma' }, 'English');
-    expect(session.turn.message.endsWith(line)).toBe(true);
+    expect(session.turn.message).toContain(line);
+    // The question an elderly reader must answer is the last thing they read.
+    expect(session.turn.message.endsWith('What is troubling Papa today?')).toBe(true);
     expect((await messagesFor(db, session.checkinId))[0].text).toBe(session.turn.message);
   });
 
