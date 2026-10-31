@@ -95,7 +95,7 @@ describe('the root error boundary', () => {
 
     expect(await screen.findByRole('header', { name: PROBLEM })).toBeOnTheScreen();
     expect(screen.getByRole('button', { name: 'Try again' })).toBeOnTheScreen();
-    expect(screen.getByRole('button', { name: 'Sign out' })).toBeOnTheScreen();
+    expect(screen.getByRole('button', { name: 'Log out' })).toBeOnTheScreen();
     expect(screen.queryByText('file is not a database')).not.toBeOnTheScreen(); // no raw error text
   });
 
@@ -113,7 +113,7 @@ describe('the root error boundary', () => {
     expect(openDb).toHaveBeenCalledTimes(2);
   });
 
-  it('signs out of this phone on "Sign out" and goes back to sign-in', async () => {
+  it('signs out of this phone on "Log out" and goes back to sign-in', async () => {
     jest.mocked(openDb).mockRejectedValue(new Error('file is not a database'));
     await renderRouter(routes, { initialUrl: '/(tabs)/family' });
     await screen.findByRole('header', { name: PROBLEM });
@@ -121,7 +121,7 @@ describe('the root error boundary', () => {
     (secureStorage.getItem as jest.Mock).mockResolvedValue(null);
 
     await act(async () => {
-      fireEvent.press(screen.getByRole('button', { name: 'Sign out' }));
+      fireEvent.press(screen.getByRole('button', { name: 'Log out' }));
     });
 
     expect(mockAuth.signOut).toHaveBeenCalledWith({ scope: 'local' });
