@@ -14,7 +14,7 @@ import type { OpenDb } from '../../src/db/Db';
 import { saveMember } from '../../src/db/members';
 import { addPrescription } from '../../src/db/prescriptions';
 import type { Light } from '../../src/domain/types';
-import { CLOSE_PHOTO, OPEN_PHOTO, PRESCRIPTIONS } from '../../src/prescriptions/prescriptionCopy';
+import { CLOSE_PHOTO, PRESCRIPTIONS, openPhotoLabel } from '../../src/prescriptions/prescriptionCopy';
 import { tokens } from '../../src/theme/tokens';
 import { ids, member, suggestion } from '../db/fixtures';
 import { closeDb, freshDb } from './currentDb';
@@ -674,7 +674,7 @@ describe('Prescriptions', () => {
     await add(rx('papa', '2026-10-12', { doctor: 'Dr Sharma' }));
     await openDashboard();
 
-    expect(screen.queryByRole('button', { name: OPEN_PHOTO })).not.toBeOnTheScreen();
+    expect(screen.queryByRole('button', { name: /Open the photo/ })).not.toBeOnTheScreen();
   });
 
   it('tapping a photo thumbnail opens it full size, with a Close button', async () => {
@@ -683,7 +683,7 @@ describe('Prescriptions', () => {
     await openDashboard();
     expect(screen.queryByRole('button', { name: CLOSE_PHOTO })).not.toBeOnTheScreen();
 
-    const thumbnail = screen.getByRole('button', { name: OPEN_PHOTO });
+    const thumbnail = screen.getByRole('button', { name: 'Open the photo of the prescription from 12 Oct 2026' });
     expect(StyleSheet.flatten(thumbnail.props.style).minHeight).toBeGreaterThanOrEqual(tokens.touch);
     expect(StyleSheet.flatten(thumbnail.props.style).minWidth).toBeGreaterThanOrEqual(tokens.touch);
     await fireEvent.press(thumbnail);
@@ -696,6 +696,18 @@ describe('Prescriptions', () => {
 
     expect(screen.queryByTestId('photo-viewer-image')).not.toBeOnTheScreen();
     expect(screen.queryByRole('button', { name: CLOSE_PHOTO })).not.toBeOnTheScreen();
+  });
+
+  it('names each thumbnail by the visit it belongs to, so a screen reader can tell them apart', async () => {
+    await add(rx('papa', '2026-08-01', { doctor: 'Dr Rao', photoPath: 'file:///docs/prescriptions/a.jpg' }));
+    await add(rx('papa', '2026-10-12', { doctor: 'Dr Sharma', photoPath: 'file:///docs/prescriptions/b.jpg' }));
+    await openDashboard();
+
+    expect(screen.getAllByTestId('prescription-thumbnail').map((t) => t.props.accessibilityLabel)).toEqual([
+      'Open the photo of the prescription from 12 Oct 2026',
+      'Open the photo of the prescription from 1 Aug 2026',
+    ]);
+    expect(openPhotoLabel('1 Aug 2026')).toBe('Open the photo of the prescription from 1 Aug 2026');
   });
 
   it('shows nothing about prescriptions when there are none', async () => {
