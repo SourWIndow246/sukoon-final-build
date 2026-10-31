@@ -18,6 +18,7 @@ import { LanguageSection } from './LanguageSection';
 import { PlanSection } from './PlanSection';
 import { LOAD_FAILED, SETTINGS_TITLE } from './settingsCopy';
 import { SignOutSection } from './SignOutSection';
+import { WeatherSection } from './WeatherSection';
 
 type SavedSettings = { language: Lang; plus: boolean };
 
@@ -28,10 +29,10 @@ async function loadSettings(db: Db): Promise<SavedSettings> {
 }
 
 /**
- * Settings: Log out first, then how the app looks and how big the text is, which language new chats
- * start in, the demo plan, and what Sukoon is. The language and plan are read again each time the
- * tab comes back into view, so Plus switched on in the paywall shows on return. The look and text
- * size are the theme's own, so they need no reading.
+ * Settings: Log out first, then how the app looks, how big the text is, and whether chats check the
+ * local weather, then which language new chats start in, the demo plan, and what Sukoon is. The
+ * language and plan are read again each time the tab comes back into view, so Plus switched on in
+ * the paywall shows on return. The look and text size are the theme's own, so they need no reading.
  */
 export function SettingsScreen() {
   const db = useDb();
@@ -43,6 +44,7 @@ export function SettingsScreen() {
         <SignOutSection />
         <AppearanceSection />
         <EasyReadingSection />
+        <WeatherSection />
         {data === null ? (
           error ? (
             <View style={styles.problem}>
