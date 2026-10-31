@@ -31,8 +31,8 @@ describe('migrate', () => {
 
     await migrate(db);
 
-    expect(await tableNames()).toEqual(['checkins', 'member_parents', 'members', 'messages', 'settings']);
-    expect(await userVersion()).toBe(2);
+    expect(await tableNames()).toEqual(['checkins', 'member_parents', 'members', 'messages', 'prescriptions', 'settings']);
+    expect(await userVersion()).toBe(3);
   });
 
   it('is harmless to run twice, and keeps the data already saved', async () => {
@@ -41,7 +41,7 @@ describe('migrate', () => {
 
     await migrate(db);
 
-    expect(await userVersion()).toBe(2);
+    expect(await userVersion()).toBe(3);
     expect((await getMember(db, 'papa'))?.conditions).toEqual(['asthma']);
   });
 
