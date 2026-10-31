@@ -33,6 +33,17 @@ describe('parseVisitDate', () => {
     },
   );
 
+  it.each([
+    ['१२/१०/२०२६', '2026-10-12'],
+    ['१/२/२०२६', '2026-02-01'],
+    ['१२-१०-२०२६', '2026-10-12'],
+    ['12/१०/2026', '2026-10-12'], // mixed digits, as a keyboard that switches script produces
+    ['३१/०२/२०२६', null],
+    ['०१/०१/२०९९', null],
+  ])('reads Devanagari digits: parseVisitDate(%j)', (text, expected) => {
+    expect(parseVisitDate(text, TODAY)).toBe(expected);
+  });
+
   it('uses the real clock when no date is given', () => {
     expect(parseVisitDate('01/01/2099')).toBeNull();
     expect(parseVisitDate('01/01/2020')).toBe('2020-01-01');

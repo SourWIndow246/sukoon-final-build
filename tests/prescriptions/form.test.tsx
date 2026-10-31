@@ -275,6 +275,18 @@ describe('Add a prescription: saving', () => {
     expect((await listPrescriptions(db, 'papa'))[0].medicines).toEqual(['Paracetamol']);
   });
 
+  it('saves a date typed with Devanagari digits', async () => {
+    await seedFamily();
+    await openForm();
+
+    await fireEvent.press(chip('Papa'));
+    await type(VISIT_DATE, '१२/०१/२०२६');
+    await press(SAVE);
+
+    expect(await screen.findByText(SAVED)).toBeOnTheScreen();
+    expect((await listPrescriptions(db, 'papa'))[0].visitDate).toBe('2026-01-12');
+  });
+
   it('saves with only the member and the date', async () => {
     await seedFamily();
     await openForm();

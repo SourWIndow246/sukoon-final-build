@@ -3,6 +3,12 @@
 const DAY_FIRST = /^(\d{1,2})[/-](\d{1,2})[/-](\d{4})$/;
 const EARLIEST_YEAR = 1900;
 
+const DEVANAGARI_DIGITS = /[०-९]/g;
+
+/** "१२/१०/२०२६" as "12/10/2026": a Hindi keyboard types its own digits, and \d does not match them. */
+const withLatinDigits = (text: string) =>
+  text.replace(DEVANAGARI_DIGITS, (digit) => String(digit.charCodeAt(0) - '०'.charCodeAt(0)));
+
 const two = (n: number) => String(n).padStart(2, '0');
 
 /** Today's date (or `date`'s) written the way people type it: "05/01/2026". */
@@ -11,13 +17,13 @@ export function visitDateText(date: Date = new Date()): string {
 }
 
 /**
- * "12/10/2026" (or "12-10-2026", "1/2/2026") as "2026-10-12". Null for text that is not a date,
- * a day the calendar does not have (31/02/2026), a date before 1900 or a day that has not
- * happened yet: a visit is always in the past or today. `today` is a parameter so tests can
- * fix the day.
+ * "12/10/2026" (or "12-10-2026", "1/2/2026", or in Devanagari digits "१२/१०/२०२६") as "2026-10-12".
+ * Null for text that is not a date, a day the calendar does not have (31/02/2026), a date before
+ * 1900 or a day that has not happened yet: a visit is always in the past or today. `today` is a
+ * parameter so tests can fix the day.
  */
 export function parseVisitDate(text: string, today: Date = new Date()): string | null {
-  const match = DAY_FIRST.exec(text.trim());
+  const match = DAY_FIRST.exec(withLatinDigits(text).trim());
   if (match === null) return null;
   const [day, month, year] = [Number(match[1]), Number(match[2]), Number(match[3])];
   if (year < EARLIEST_YEAR) return null;
