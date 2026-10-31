@@ -502,23 +502,25 @@ export function parseRawModelTurn(text: string): ModelTurn | null {
     return null;
   }
   if (!isObj(data)) return null;
-  if (typeof data.message !== 'string' || !Array.isArray(data.options) || typeof data.done !== 'boolean') {
-    return null;
-  }
 
-  const options = data.options
+  const message = typeof data.message === 'string' ? data.message.trim() : '';
+  const options = (Array.isArray(data.options) ? data.options : [])
     .filter((o): o is string => typeof o === 'string')
     .map((o) => o.trim())
     .filter((o) => o.length > 0 && !DOSE_INSTRUCTION.test(o))
     .slice(0, MAX_OPTIONS);
-  const message = data.message.trim();
   // A closing line is not a question: any dose in it blanks it, and the app writes its own.
   const closing = hasDose(message) ? '' : message;
 
-  if (data.done && isObj(data.result) && data.result.light === 'red') {
+  // Red is checked first and is kept whatever `done`, `options` or `message` look like, so a red
+  // answer is never lost to a shape slip.
+  if (isObj(data.result) && data.result.light === 'red') {
     return { message: closing, options, done: true, result: parseRedResult(data.result) };
   }
 
+  if (typeof data.message !== 'string' || !Array.isArray(data.options) || typeof data.done !== 'boolean') {
+    return null;
+  }
   if (!message) return null;
   if (!data.done) return hasDoseAdvice(message) ? null : { message, options, done: false };
 
@@ -543,10 +545,10 @@ export const CONTINUE_LINE: Record<ChatLang, string> = {
   Hindi: 'शुक्रिया। ठीक से समझने के लिए बताइए: यह कब से हो रहा है, और अब बेहतर हो रहा है या बिगड़ रहा है?',
 };
 
-// Parses the model's text into a safe turn, or null when it is unusable (bad JSON, wrong shape, a
-// dose instruction in a non-red message, or a dosed heading or doctor line on a non-red result).
+// Parses the model's text into a safe turn, or null when it is unusable (bad JSON, wrong shape,
+// dose advice in a question, or a dosed heading or doctor line on a non-red result).
 // A non-red finish before MIN_ANSWERS comes back as an unfinished turn carrying CONTINUE_LINE and no
-// result; the caller decides whether to ask the model again first. A red result is always kept.
+// result; the caller decides whether to ask the model again first. A red result is always kept, whatever done says.
 export function parseModelTurn(text: string, answered: number, lang: ChatLang): ModelTurn | null {
   const turn = parseRawModelTurn(text);
   if (!turn) return null;

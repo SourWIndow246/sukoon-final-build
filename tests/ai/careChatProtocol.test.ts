@@ -472,9 +472,16 @@ describe('parseModelTurn', () => {
     ).toBeNull();
   });
 
-  it('ignores a result on a turn that is not done', () => {
+  it('ignores a non-red result on a turn that is not done', () => {
     const out = parse(turnJson({ done: false, result: result() }), 5);
     expect(out).toEqual({ message: 'Is there any cough?', options: ['Yes', 'No', 'Not sure'], done: false });
+  });
+
+  it('keeps a red result as a finished turn even when done is false', () => {
+    const out = parse(turnJson({ done: false, result: result({ light: 'red', heading: 'Get help now' }) }), 1);
+    expect(out?.done).toBe(true);
+    expect(out?.result?.light).toBe('red');
+    expect(out?.result?.heading).toBe('Get help now');
   });
 
   it('holds back an early green with 2 answers and asks the plain follow-up instead', () => {
@@ -802,6 +809,35 @@ describe('dose advice in a chat message', () => {
 describe('red is never lost', () => {
   const red = (over: Record<string, unknown> = {}) =>
     turnJson({ done: true, options: [], result: result({ light: 'red', ...over }) });
+
+  it('keeps a red result whatever the shape of options, message or done', () => {
+    const redResult = result({ light: 'red', doNow: ['Call 112 now'] });
+    const cases: Record<string, unknown>[] = [
+      { message: 'Please get help now.', options: null, done: true, result: redResult },
+      { message: 'Please get help now.', done: true, result: redResult },
+      { options: [], done: true, result: redResult },
+      { message: 7, options: 'Yes', done: 'yes', result: redResult },
+      { message: 'Please get help now.', options: [], result: redResult },
+    ];
+    for (const c of cases) {
+      const out = parse(JSON.stringify(c), 0);
+      expect(out?.done).toBe(true);
+      expect(out?.result?.light).toBe('red');
+      expect(out?.result?.doNow).toEqual(['Call 112 now']);
+      expect(Array.isArray(out?.options)).toBe(true);
+      expect(typeof out?.message).toBe('string');
+    }
+  });
+
+  it('keeps the message of a red turn that is missing options', () => {
+    const out = parse(JSON.stringify({ message: 'Please get help now.', done: false, result: result({ light: 'red' }) }), 2);
+    expect(out?.message).toBe('Please get help now.');
+    expect(out?.options).toEqual([]);
+  });
+
+  it('still returns null for a non-red result without options', () => {
+    expect(parse(JSON.stringify({ message: 'Hello', done: true, result: result() }), 5)).toBeNull();
+  });
 
   it('keeps a red result and drops its dosed lines', () => {
     const out = parse(red({ doNow: ['Call 112 now', 'Give 2 tablets', '500 mg'] }), 1);
