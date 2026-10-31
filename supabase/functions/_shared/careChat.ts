@@ -99,6 +99,8 @@ export function validateRequest(body: unknown): ChatRequest | string {
   if (
     typeof p.relation !== 'string' ||
     !isNum(p.age) ||
+    p.age < 0 ||
+    p.age > 120 ||
     typeof p.gender !== 'string' ||
     typeof p.kind !== 'string' ||
     !conditions ||
@@ -175,10 +177,15 @@ export function validateRequest(body: unknown): ChatRequest | string {
   return req;
 }
 
-// The person's replies after the first message (the complaint).
+// The person's answers: user messages that directly follow an assistant message, not counting the
+// first user message (the complaint). Several user messages in a row answer nothing.
 export function answeredCount(transcript: { role: 'user' | 'assistant'; text: string }[]): number {
-  const userMessages = transcript.filter((m) => m.role === 'user').length;
-  return Math.max(0, userMessages - 1);
+  const firstUser = transcript.findIndex((m) => m.role === 'user');
+  let count = 0;
+  for (let i = firstUser + 1; firstUser >= 0 && i < transcript.length; i++) {
+    if (transcript[i].role === 'user' && transcript[i - 1].role === 'assistant') count++;
+  }
+  return count;
 }
 
 const LANGUAGE_LINE: Record<ChatLang, string> = {
@@ -194,13 +201,13 @@ export function systemInstruction(lang: ChatLang): string {
     'You are Sukoon, a calm triage helper for Indian families. You help one person work out how worried to be about a family member who feels unwell, and what to do next. You are not a doctor, you do not examine anyone, and you must never present yourself as one.',
     '',
     'HOW TO TALK',
-    '- Ask ONE short question at a time, in at most two short sentences. Use plain, warm, everyday words. Do not use medical jargon.',
+    '- Ask ONE short question at a time, in at most two short sentences. The only exception: you may ask up to two short questions together, only to screen for emergencies (for example one about breathing and one about chest pain), with options that cover both, such as "None of these". Use plain, warm, everyday words. Do not use medical jargon.',
     '- With each question give at most 4 tap options, each a few words long. Include a "Not sure" style option when it fits. If a free answer suits better, give no options.',
     '- Use what you are told about the member (age, conditions, allergies, medicines they already take, family history, weather, latest prescription, last check-in) to ask better questions. Be extra careful with babies, young children, older people and anyone pregnant or with a long-term condition. In hot weather, weigh heat and drinking less water.',
     '- If a last check-in is given and it is relevant, you may briefly ask how that went.',
     '',
     'SAFETY ORDER',
-    '- Always ask about emergency warning signs first, before anything else: great trouble breathing, chest pain that will not go away, fainting or being hard to wake, sudden weakness on one side of the body or a drooping face or slurred speech, bleeding that will not stop.',
+    '- Always ask about emergency warning signs first, before anything else: great trouble breathing, chest pain that will not go away, fainting or being hard to wake, sudden weakness on one side of the body or a drooping face or slurred speech, bleeding that will not stop, fits or seizures, blue lips, swelling of the face or throat, fever in a baby under 3 months, sudden confusion, and poisoning (swallowing medicines, chemicals or anything harmful).',
     '- If any emergency warning sign is present, or you are seriously worried at any point, end at once with a red result. Tell them to call 112 (or 108 for an ambulance) or go to the nearest hospital now. Red may come at any time, even after one answer.',
     '- Otherwise ask at least 4 questions before you give a green or yellow result. The app counts the person replies after their first message, so do not finish early. When you are unsure between two lights, choose the more careful one.',
     '',
@@ -243,6 +250,7 @@ function contextText(req: ChatRequest): string {
     `Allergies: ${listOrNone(p.allergies)}`,
     `Medicines they already take: ${listOrNone(p.medicines)}`,
     `Family history: ${listOrNone(p.familyFlags)}`,
+    `Answers so far: ${answeredCount(req.transcript)}`,
   ];
   if (req.weather) {
     const w = req.weather;
@@ -303,16 +311,100 @@ export function geminiBody(req: ChatRequest): object {
   };
 }
 
+// An object with a regular expression's `test`, for filters that need more than one pattern.
+export type TextMatcher = { test(text: string): boolean };
+
+// The first, narrow dose pattern. Kept exactly as agreed. NOTE: its Devanagari alternatives (गोली,
+// दिन में ... बार) can never match, because JavaScript's \b only knows ASCII word characters and so
+// there is no word boundary after a Devanagari letter. DOSE_DEVANAGARI and DOSE_ANY make up for it.
 export const DOSE =
   /\b\d+(\.\d+)?\s?(mg|mcg|g|ml|tablets?|tabs?|capsules?|goli|गोली|drops?)\b|\b(once|twice|thrice)\s+(a|per)\s+day\b|\b(din mein|दिन में)\s+\S+\s+(baar|बार)\b/i;
 
-// DOSE cannot see Devanagari at the end of a word (JavaScript's \b only knows ASCII word characters),
-// so these catch the same patterns written in Devanagari.
 const DOSE_DEVANAGARI =
   /[\d०-९]+\s?(गोली|गोलियां|गोलियाँ|टैबलेट|कैप्सूल|मिली|मिलीग्राम|ड्रॉप|बूंद)|दिन में\s+\S+\s+बार/;
 
+// Building blocks. Latin patterns use \b; Devanagari ones cannot (see the note on DOSE).
+const DIGITS = String.raw`(?:\d+(?:\.\d+)?|[०-९]+(?:\.[०-९]+)?)`;
+// "g" is left out of the word-number units so "a g" is not read as an amount.
+const LATIN_UNITS_WORDY = String.raw`mg|mcg|milligrams?|micrograms?|grams?|gms?|ml|millilit(?:re|er)s?|tablets?|tabs?|capsules?|goli|golis|drops?|tsp|teaspoons?|tablespoons?|tbsp|spoons?|chammach|chammachs|sachets?|puffs?`;
+const LATIN_UNITS = `${LATIN_UNITS_WORDY}|g`;
+const DEV_UNITS = 'गोलियाँ|गोलियां|गोली|टैबलेट|कैप्सूल|मिलीग्राम|मिली|ड्रॉप|बूंद|बूँद|चम्मच|एमजी|एमएल|ग्राम';
+const WORDS_LATIN = 'one|two|three|four|five|half|a|an|ek|do|teen|char|aadha|aadhi|adha|adhi';
+const WORDS_DEV = 'एक|दो|तीन|चार|पाँच|पांच|आधा|आधी|आधे';
+const COUNT_WORDS_LATIN = 'one|two|three|four|five|six|ek|do|teen|char|paanch';
+const COUNT_WORDS_DEV = 'एक|दो|तीन|चार|पाँच|पांच|छह|छः|सात|आठ|नौ|दस|बारह';
+const ROZ_DEV = String.raw`रो(?:ज़?|ज़)`;
+
+// An amount: a number or a number word with a unit, or a clear "times a day".
+const AMOUNT_PARTS = [
+  String.raw`(?:\b\d+(?:\.\d+)?|[०-९]+(?:\.[०-९]+)?)\s*(?:${LATIN_UNITS})\b`,
+  String.raw`${DIGITS}\s*(?:${DEV_UNITS})`,
+  String.raw`\b(?:${WORDS_LATIN})\s+(?:a\s+)?(?:${LATIN_UNITS_WORDY})\b`,
+  String.raw`\b(?:${WORDS_LATIN})\s+(?:${DEV_UNITS})`,
+  String.raw`(?:${WORDS_DEV})\s*(?:${DEV_UNITS})`,
+  String.raw`(?:${WORDS_DEV})\s*(?:${LATIN_UNITS_WORDY})\b`,
+  String.raw`\b(?:\d+|one|two|three|four|five|six)\s*(?:times|x)\s*(?:(?:a|per)\s*day|daily)\b`,
+  String.raw`\b(?:once|twice|thrice)\s+(?:(?:a|per)\s+day|daily)\b`,
+  String.raw`\b\d+\s*daily\b`,
+  String.raw`\b(?:din|roz|rozana)\s+(?:(?:me|mein|mai|men)\s+)?(?:\d+|${COUNT_WORDS_LATIN})\s+(?:se\s+\S+\s+)?baar\b`,
+  String.raw`दिन\s+में\s+(?:[\d०-९]+|${COUNT_WORDS_DEV})\s+(?:से\s+\S+\s+)?बार`,
+  String.raw`${ROZ_DEV}\s+(?:[\d०-९]+|${COUNT_WORDS_DEV})\s+(?:से\s+\S+\s+)?बार`,
+];
+
+// Looser patterns that are fine to drop from a result line but too wide to block a whole message.
+const EXTRA_PARTS = [
+  String.raw`\bevery\s+\d+(?:\s*(?:-|to)\s*\d+)?\s+hours?\b`,
+  String.raw`हर\s+(?:[\d०-९]+|${COUNT_WORDS_DEV})\s+घंटे`,
+  String.raw`\b(?:din|roz|rozana)\s+(?:(?:me|mein|mai|men)\s+)?\S+\s+(?:se\s+\S+\s+)?baar\b`,
+  String.raw`(?:दिन\s+में?|${ROZ_DEV})\s+\S+\s+(?:से\s+\S+\s+)?बार`,
+  String.raw`\b[0-2]-[0-2]-[0-2]\b`,
+];
+
+// Case-sensitive: shorthand frequencies, and a capitalised medicine-like word followed by 2 to 4
+// digits ("Crocin 650"). The stop list keeps emergency numbers and ordinary measures ("Call 112").
+const SHORTHAND = String.raw`\b(?:BD|TDS|OD|QID|SOS|HS)\b`;
+const NOT_MEDICINE = [
+  'Call', 'Dial', 'Ring', 'Phone', 'Page', 'Room', 'Ward', 'Bed', 'Gate', 'Floor', 'Age', 'Aged',
+  'Day', 'Days', 'Week', 'Weeks', 'Month', 'Months', 'Year', 'Years', 'Temp', 'Temperature', 'Fever',
+  'Pulse', 'Sugar', 'Pressure', 'Above', 'Below', 'Over', 'Under', 'Around', 'About', 'Near',
+  'Nearly', 'Almost', 'Since', 'After', 'Before', 'Within', 'For', 'Until', 'Till', 'Rate', 'Level',
+].join('|');
+const MEDICINE_NUMBER = String.raw`\b(?!(?:${NOT_MEDICINE})\b)[A-Z][a-z]+\s+\d{2,4}\b`;
+
+const AMOUNT_CI = new RegExp(AMOUNT_PARTS.join('|'), 'i');
+const BROAD_CI = new RegExp([...AMOUNT_PARTS, ...EXTRA_PARTS].join('|'), 'i');
+const CASE_SENSITIVE = new RegExp(`${SHORTHAND}|${MEDICINE_NUMBER}`);
+
+// For result lines: DOSE, or the Devanagari forms DOSE misses, or any of the wider patterns above.
+export const DOSE_ANY: TextMatcher = {
+  test: (text) =>
+    DOSE.test(text) || DOSE_DEVANAGARI.test(text) || BROAD_CI.test(text) || CASE_SENSITIVE.test(text),
+};
+
+const VERB_CI = new RegExp(
+  String.raw`\b(?:take|give|lein|le\s+lo|lo|dein|de\s+do|khilao|khilayein|khaayein|pilao|pilayein|lijiye|dijiye)\b|लें|दें|खाए[ँं]|खिलाए[ँं]|पिलाए[ँं]|ली(?:जिए|जिये)|दी(?:जिए|जिये)`,
+  'i',
+);
+// "do" is a verb here only when it follows an amount ("ek goli do"); elsewhere it is "two" or "do".
+const DO_AFTER_AMOUNT = new RegExp(`(?:${AMOUNT_PARTS.join('|')})(?:\\s+\\S+){0,2}\\s+do\\b`, 'i');
+// A question about what was taken ("Did she take 2 tablets?") is not an instruction to take it.
+const ASKING_ABOUT_PAST = /\b(?:did|do|does)\s+\w+\s+(?:take|give)\b/gi;
+
+// For messages and options: block only an instruction, that is an imperative verb and an amount in
+// the same clause ("Give him 2 tablets"). Questions that mention a number of times or a drug do pass.
+export const DOSE_INSTRUCTION: TextMatcher = {
+  test: (text) =>
+    text
+      .split(/(?:\.(?!\d)|[!?।;\n])+/)
+      .some((clause) => {
+        const hasAmount = AMOUNT_CI.test(clause) || CASE_SENSITIVE.test(clause);
+        if (!hasAmount) return false;
+        return VERB_CI.test(clause.replace(ASKING_ABOUT_PAST, ' ')) || DO_AFTER_AMOUNT.test(clause);
+      }),
+};
+
 function hasDose(text: string): boolean {
-  return DOSE.test(text) || DOSE_DEVANAGARI.test(text);
+  return DOSE_ANY.test(text);
 }
 
 function cleanLines(value: unknown): string[] | null {
@@ -341,6 +433,24 @@ function parseResult(value: unknown): ModelResult | null {
   return { light: value.light as Light, heading, reasons, doNow, watchFor, howToWatch, doctor };
 }
 
+// A red result is never refused: dosed or missing parts are dropped or blanked and the app fills
+// them in from its own copy.
+function parseRedResult(r: Obj): ModelResult {
+  const line = (v: unknown) => {
+    const t = typeof v === 'string' ? v.trim() : '';
+    return hasDose(t) ? '' : t;
+  };
+  return {
+    light: 'red',
+    heading: line(r.heading),
+    reasons: cleanLines(r.reasons) ?? [],
+    doNow: cleanLines(r.doNow) ?? [],
+    watchFor: cleanLines(r.watchFor) ?? [],
+    howToWatch: cleanLines(r.howToWatch) ?? [],
+    doctor: line(r.doctor),
+  };
+}
+
 // Parses and dose-filters the model's text but does NOT apply the four-answer gate. The server uses
 // this with needsMoreQuestions to decide on a retry; everything else wants parseModelTurn.
 export function parseRawModelTurn(text: string): ModelTurn | null {
@@ -354,15 +464,24 @@ export function parseRawModelTurn(text: string): ModelTurn | null {
   if (typeof data.message !== 'string' || !Array.isArray(data.options) || typeof data.done !== 'boolean') {
     return null;
   }
-  const message = data.message.trim();
-  if (!message || hasDose(message)) return null;
 
   const options = data.options
     .filter((o): o is string => typeof o === 'string')
     .map((o) => o.trim())
-    .filter((o) => o.length > 0 && !hasDose(o))
+    .filter((o) => o.length > 0 && !DOSE_INSTRUCTION.test(o))
     .slice(0, MAX_OPTIONS);
+  const message = data.message.trim();
 
+  if (data.done && isObj(data.result) && data.result.light === 'red') {
+    return {
+      message: DOSE_INSTRUCTION.test(message) ? '' : message,
+      options,
+      done: true,
+      result: parseRedResult(data.result),
+    };
+  }
+
+  if (!message || DOSE_INSTRUCTION.test(message)) return null;
   if (!data.done) return { message, options, done: false };
 
   const result = parseResult(data.result);
@@ -376,14 +495,25 @@ export function needsMoreQuestions(turn: ModelTurn, answered: number): boolean {
   return turn.done && turn.result !== undefined && turn.result.light !== 'red' && answered < MIN_ANSWERS;
 }
 
-// Parses the model's text into a safe turn, or null when it is unusable (bad JSON, wrong shape, or a
-// dose in the message, heading or doctor line). A non-red finish before MIN_ANSWERS comes back as an
-// ordinary unfinished turn with no result; the caller decides whether to ask the model again.
-export function parseModelTurn(text: string, answered: number): ModelTurn | null {
+// What the person sees when a green or yellow finish is held back: a plain, useful follow-up
+// instead of the model's closing line.
+export const CONTINUE_LINE: Record<ChatLang, string> = {
+  English:
+    'Thank you. To be sure, please tell me: since when has this been happening, and is it getting better or worse?',
+  Hinglish:
+    'Shukriya. Theek se samajhne ke liye batayein: yeh kab se ho raha hai, aur ab behtar ho raha hai ya bigad raha hai?',
+  Hindi: 'शुक्रिया। ठीक से समझने के लिए बताइए: यह कब से हो रहा है, और अब बेहतर हो रहा है या बिगड़ रहा है?',
+};
+
+// Parses the model's text into a safe turn, or null when it is unusable (bad JSON, wrong shape, a
+// dose instruction in a non-red message, or a dosed heading or doctor line on a non-red result).
+// A non-red finish before MIN_ANSWERS comes back as an unfinished turn carrying CONTINUE_LINE and no
+// result; the caller decides whether to ask the model again first. A red result is always kept.
+export function parseModelTurn(text: string, answered: number, lang: ChatLang): ModelTurn | null {
   const turn = parseRawModelTurn(text);
   if (!turn) return null;
   if (needsMoreQuestions(turn, answered)) {
-    return { message: turn.message, options: turn.options, done: false };
+    return { message: CONTINUE_LINE[lang], options: [], done: false };
   }
   return turn;
 }
