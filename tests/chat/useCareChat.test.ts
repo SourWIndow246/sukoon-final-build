@@ -991,7 +991,7 @@ describe('coming back to an unfinished check-in', () => {
   });
 
   it('offers an unfinished smart-chat check-in back, and carries it on with an engine of its own kind', async () => {
-    // The choice is now practice (nothing allowed), but the check-in was begun with the AI.
+    await allowAi();
     await startCheckin(db, 'papa', false, { newId: () => 'smart', now: () => new Date().toISOString() });
     await addMessage(db, 'smart', { role: 'assistant', text: opening.message });
     await addMessage(db, 'smart', { role: 'user', text: 'stomach ache' });
@@ -1018,6 +1018,7 @@ describe('coming back to an unfinished check-in', () => {
   });
 
   it('shows the reply error with Retry when the answer left unanswered cannot be answered offline', async () => {
+    await allowAi();
     await startCheckin(db, 'papa', false, { newId: () => 'smart', now: () => new Date().toISOString() });
     await addMessage(db, 'smart', { role: 'assistant', text: opening.message });
     await addMessage(db, 'smart', { role: 'user', text: 'stomach ache' });
@@ -1048,6 +1049,7 @@ describe('coming back to an unfinished check-in', () => {
   });
 
   it('answers a saved answer that had no reply, once, when an engine that can resume carries on', async () => {
+    await allowAi();
     await startCheckin(db, 'papa', false, { newId: () => 'smart', now: () => new Date().toISOString() });
     await addMessage(db, 'smart', { role: 'assistant', text: opening.message });
     await addMessage(db, 'smart', { role: 'user', text: 'stomach ache' });
@@ -1079,7 +1081,8 @@ describe('coming back to an unfinished check-in', () => {
 
   it.each([
     ['the setting is off', async () => setSetting(db, 'aiChat', 'off')],
-    ['it was never answered', async () => undefined],
+    // Signed in and the AI reachable, but the question was never answered: no AI until it is.
+    ['it was never answered', async () => { supabase.mockReturnValue({} as ReturnType<typeof getSupabase>); cachedUser.mockResolvedValue('user-1'); }],
     ['nobody is signed in', async () => { await allowAi(); cachedUser.mockResolvedValue(null); }],
     ['the build has no Supabase', async () => { await allowAi(); supabase.mockReturnValue(null); }],
   ])('uses the practice chat for a new check-in when %s', async (_name, arrange) => {
@@ -1090,6 +1093,56 @@ describe('coming back to an unfinished check-in', () => {
     expect(makeEngine).not.toHaveBeenCalledWith('ai');
     expect(result.current.kind).toBe('practice');
     expect((await getCheckin(db, result.current.checkinId as string))?.practice).toBe(true);
+  });
+
+  describe('an unfinished smart check-in when the smart chat is no longer chosen', () => {
+    /** A smart check-in with an answer that never got its reply, so a wrongful resume would send it. */
+    async function leaveSmartWithTrailingAnswer() {
+      await startCheckin(db, 'papa', false, { newId: () => 'smart', now: () => new Date().toISOString() });
+      await addMessage(db, 'smart', { role: 'assistant', text: opening.message });
+      await addMessage(db, 'smart', { role: 'user', text: 'stomach ache' });
+    }
+
+    it.each([
+      ['switched off', async () => { await allowAi(); await setSetting(db, 'aiChat', 'off'); }],
+      ['never answered', async () => { await allowAi(); await db.run("DELETE FROM settings WHERE key = 'aiChat'"); }],
+      ['signed out', async () => { await allowAi(); cachedUser.mockResolvedValue(null); }],
+      ['without Supabase', async () => { await allowAi(); supabase.mockReturnValue(null); }],
+    ])('does not offer or resume it when %s; a practice check-in opens', async (_name, arrange) => {
+      await leaveSmartWithTrailingAnswer();
+      await arrange();
+      const smart = { ...fakeEngine(), resume: jest.fn(async () => opening) };
+      const { result, makeEngine } = await openChat(fakeEngine(), smart);
+
+      expect(result.current).toMatchObject({ status: 'chatting', kind: 'practice', error: null });
+      expect(result.current.checkinId).not.toBe('smart');
+      expect(makeEngine).toHaveBeenCalledTimes(1);
+      expect(makeEngine).toHaveBeenCalledWith('practice');
+      expect(smart.resume).not.toHaveBeenCalled();
+      expect(smart.reply).not.toHaveBeenCalled();
+      expect(await getCheckin(db, 'smart')).toMatchObject({ endedAt: null, practice: false });
+      expect(await savedTexts('smart')).toHaveLength(2);
+    });
+
+    it('opens a practice check-in instead when the choice is withdrawn between the offer and "Continue"', async () => {
+      await allowAi();
+      await leaveSmartWithTrailingAnswer();
+      const smart = { ...fakeEngine(firstQuestion), resume: jest.fn(async () => opening) };
+      const { result, makeEngine } = await openChat(smart);
+      expect(result.current.status).toBe('resume');
+      await setSetting(db, 'aiChat', 'off');
+
+      await act(async () => {
+        await result.current.continueLast();
+      });
+
+      expect(result.current).toMatchObject({ status: 'chatting', kind: 'practice' });
+      expect(result.current.checkinId).not.toBe('smart');
+      expect(makeEngine).not.toHaveBeenCalledWith('ai');
+      expect(smart.resume).not.toHaveBeenCalled();
+      expect(smart.reply).not.toHaveBeenCalled();
+      expect(await savedTexts('smart')).toHaveLength(2);
+    });
   });
 
   it('picks the engine again for "Start fresh" and for the next check-in', async () => {

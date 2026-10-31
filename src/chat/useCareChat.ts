@@ -346,13 +346,16 @@ export function useCareChat(memberId: string, makeEngine: (kind: EngineKind) => 
         const { offer } = live.current;
         if (live.current.status !== 'resume' || offer === null) return;
         try {
-          // The check-in's own kind decides, whatever is chosen now.
+          // A smart check-in is carried on only while the smart chat is still chosen; if that was
+          // withdrawn since the offer, nothing of it is sent and the chat opens afresh instead.
+          if (kindOf(offer.checkin) === 'ai' && (await chooseEngineKind(db)) !== 'ai') return await open(runId);
+          // Otherwise the check-in's own kind decides which engine carries it on.
           show(runId, await resumeCheckin(db, offer, makeEngineRef.current(kindOf(offer.checkin))));
         } catch {
           setStatus(runId, 'failed');
         }
       }, undefined),
-    [db, exclusive, setStatus, show],
+    [db, exclusive, open, setStatus, show],
   );
 
   const startFresh = useCallback(

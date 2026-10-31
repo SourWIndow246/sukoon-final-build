@@ -873,6 +873,8 @@ describe('Care chat: choosing the smart chat', () => {
   const CONSENT_TITLE = "Use Sukoon's smart chat?";
   const CONSENT_BODY =
     "To understand the conversation, Sukoon sends it and Father's health details (age, conditions, medicines, allergies) to Google's Gemini AI. We remove their name from what we send. You can change this in Settings.";
+  const SELF_BODY =
+    "To understand the conversation, Sukoon sends it and their health details (age, conditions, medicines, allergies) to Google's Gemini AI. We remove their name from what we send. You can change this in Settings.";
   const AI_BANNER = 'Smart chat by AI — not a doctor';
   const PRACTICE = 'Practice conversation — not a medical assessment';
   const AI_TAG = 'AI suggestion — not a medical assessment';
@@ -900,6 +902,16 @@ describe('Care chat: choosing the smart chat', () => {
       expect(await listCheckins(db)).toEqual([]);
       expect(await getSetting(db, 'aiChat')).toBeNull();
       expect(mockSend).not.toHaveBeenCalled();
+    });
+
+    it('says "their" instead of "Self\'s" when the chat is about the account holder', async () => {
+      signIn();
+      await saveMember(db, member({ id: 'me', name: 'Asha', age: 40, relation: 'Self' }));
+
+      await openChat('me');
+
+      expect(await screen.findByText(SELF_BODY)).toBeOnTheScreen();
+      expect(screen.queryByText(/Self's/)).not.toBeOnTheScreen();
     });
 
     it('"Allow" saves the answer and opens the smart chat', async () => {
@@ -1140,20 +1152,34 @@ describe('Care chat: choosing the smart chat', () => {
         expect(await listCheckins(db)).toHaveLength(1);
       });
 
-      it('is carried on by the AI even though the choice is now the practice chat', async () => {
-        await setSetting(db, 'aiChat', 'off');
-        await leaveSmartOpen();
+      it.each([
+        ['the choice is now the practice chat', undefined, async () => setSetting(db, 'aiChat', 'off')],
+        ['the choice is now the practice chat, with an answer waiting for its reply', 'A day', async () => setSetting(db, 'aiChat', 'off')],
+        ['nobody is signed in any more', undefined, async () => { mockUser.mockResolvedValue(null); }],
+        ['nobody is signed in any more, with an answer waiting for its reply', 'A day', async () => { mockUser.mockResolvedValue(null); }],
+        ['the build has no Supabase', 'A day', async () => { mockSupabase.mockReturnValue(null); }],
+      ])('is not offered or resumed, and nothing is sent, when %s: a practice chat opens', async (_name, trailing, arrange) => {
+        const id = await leaveSmartOpen(trailing);
+        await arrange();
 
         await openChat('papa');
-        await tap('Continue');
 
-        expect(await screen.findByText(FIRST_QUESTION)).toBeOnTheScreen();
-        expect(screen.getByTestId('ai-banner')).toBeOnTheScreen();
-        expect(screen.queryByTestId('practice-banner')).not.toBeOnTheScreen();
-        modelSays('Any fever?', ['Yes', 'No']);
-        await tap('A day');
-        expect(await screen.findByText('Any fever?')).toBeOnTheScreen();
-        expect(mockSend).toHaveBeenCalledTimes(1);
+        await screen.findByText(OPENING);
+        expect(screen.queryByText('Continue your last check-in?')).not.toBeOnTheScreen();
+        expect(screen.getByTestId('practice-banner')).toBeOnTheScreen();
+        expect(screen.queryByTestId('ai-banner')).not.toBeOnTheScreen();
+        expect(screen.queryByText(FIRST_QUESTION)).not.toBeOnTheScreen();
+        expect(screen.queryByText("Sukoon couldn't reply just now.")).not.toBeOnTheScreen();
+        expect(mockSend).not.toHaveBeenCalled();
+        // The smart check-in stays as it was, unfinished, for History; the new one is practice.
+        expect(await getCheckin(db, id)).toMatchObject({ endedAt: null, practice: false });
+        expect(await messagesFor(db, id)).toHaveLength(trailing === undefined ? 3 : 4);
+        expect((await listCheckins(db)).map((c) => c.practice).sort()).toEqual([false, true]);
+
+        // And the chat that opened is the practice chat all the way: still no call to the AI.
+        await say('stomach ache');
+        await screen.findByText(questionText(0));
+        expect(mockSend).not.toHaveBeenCalled();
       });
 
       it('shows the reply notice when the last answer is waiting for a reply that cannot come yet', async () => {
@@ -1176,10 +1202,11 @@ describe('Care chat: choosing the smart chat', () => {
       });
 
       it('starts fresh with the engine chosen now, leaving the smart check-in as it was', async () => {
-        await setSetting(db, 'aiChat', 'off');
         const old = await leaveSmartOpen();
 
         await openChat('papa');
+        expect(await screen.findByText('Continue your last check-in?')).toBeOnTheScreen();
+        await setSetting(db, 'aiChat', 'off'); // withdrawn while the offer is on the screen
         await tap('Start fresh');
 
         await screen.findByText(OPENING);

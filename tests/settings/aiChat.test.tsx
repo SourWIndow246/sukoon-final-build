@@ -39,7 +39,11 @@ describe('Settings: Smart chat (AI)', () => {
 
     expect(smartSwitch()).toBeOnTheScreen();
     expect(smartSwitch()).not.toBeChecked();
-    expect(screen.getByText("Uses Google's Gemini to understand free replies. Needs internet.")).toBeOnTheScreen();
+    expect(
+      screen.getByText(
+        "Uses Google's Gemini to understand free replies. Sends the conversation and health details, not the name. Needs internet.",
+      ),
+    ).toBeOnTheScreen();
     expect(await getSetting(db, 'aiChat')).toBeNull();
   });
 
