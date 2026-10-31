@@ -122,18 +122,43 @@ const LETTER = 'A-Za-z\\u00C0-\\u024F\\u1E00-\\u1EFF\\u0900-\\u0963\\u0971-\\u09
 
 const escapeForRegExp = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
+/** What stands in for a name that would otherwise end up in the relation itself. */
+const NAMELESS_RELATION = 'family member';
+
+/** Names shorter than this are never swapped: a one-letter name would garble every standalone letter. */
+const MIN_NAME_CHARS = 2;
+
 /**
- * The text with the member's name (the whole name, then each word of it) replaced by their relation.
- * The opening line says the name, so every line sent to the AI goes through this: the name stays on
- * the phone. A word that only contains the name ("Ashanti") is left alone. The character before a
- * match is captured and put back, instead of being looked behind for.
+ * `text` with the member's name (the whole name, then each word of it) replaced by `replacement`. A
+ * word that only contains the name ("Ashanti") is left alone. The character before a match is
+ * captured and put back, instead of being looked behind for.
  */
-function withoutName(text: string, member: Member): string {
-  const words = member.name.split(/\s+/).filter((word) => word.length >= 2);
-  const names = [member.name.trim(), ...words].filter((name) => name !== '').sort((a, b) => b.length - a.length);
+function replaceName(text: string, member: Member, replacement: string): string {
+  const full = member.name.trim();
+  const words = full.split(/\s+/);
+  const names = [full, ...words]
+    .filter((name) => name.length >= MIN_NAME_CHARS)
+    .sort((a, b) => b.length - a.length);
   if (names.length === 0) return text;
   const pattern = new RegExp(`(^|[^${LETTER}])(?:${names.map(escapeForRegExp).join('|')})(?![${LETTER}])`, 'gi');
-  return text.replace(pattern, (_match, before: string) => before + member.relation);
+  return text.replace(pattern, (_match, before: string) => before + replacement);
+}
+
+/**
+ * The relation as it may be sent: the relation is free text and can hold the name ("Sunita (wife)"),
+ * so the name is taken out of it too. It is also what stands in for the name in the conversation, so
+ * it must never carry the name back in.
+ */
+function relationOf(member: Member): string {
+  return replaceName(member.relation, member, NAMELESS_RELATION).trim() || NAMELESS_RELATION;
+}
+
+/**
+ * The text with the member's name replaced by their relation. The opening line says the name, so
+ * every line sent to the AI goes through this: the name stays on the phone.
+ */
+function withoutName(text: string, member: Member): string {
+  return replaceName(text, member, relationOf(member));
 }
 
 export class AiEngine implements CareEngine {
@@ -242,7 +267,7 @@ export class AiEngine implements CareEngine {
     const { member, weather, latestPrescription, lastCheckin } = session.ctx;
     const req: ChatRequest = {
       lang,
-      profile: toProfile(member),
+      profile: { ...toProfile(member), relation: relationOf(member) },
       // Only the newest messages fit in one request; a longer chat is not worth failing over.
       // Each message is clipped last, after the name swap, which can make a line longer.
       transcript: transcript

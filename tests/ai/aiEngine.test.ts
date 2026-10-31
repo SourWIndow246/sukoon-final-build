@@ -300,6 +300,62 @@ describe('the name stays on the phone', () => {
   });
 });
 
+describe('the name stays on the phone: edge cases', () => {
+  it('leaves the text alone for a one-letter name, so every standalone letter is not garbled', async () => {
+    const one = member({ id: 'a', name: 'A', relation: 'Mother' });
+    const { engine, send } = setup([ask('Q1')]);
+    await engine.start(ctx({ member: one }));
+    await engine.reply('a fever, A cough and a headache');
+    expect(sentTexts(send.mock.calls[0][0]).at(-1)).toBe('user:a fever, A cough and a headache');
+  });
+
+  it('still swaps a two-word name made of one-letter words as a whole, and no single letter', async () => {
+    const initials = member({ id: 'ab', name: 'A B', relation: 'Mother' });
+    const { engine, send } = setup([ask('Q1')]);
+    await engine.start(ctx({ member: initials }));
+    await engine.reply('A B has a fever, a cough and B');
+    expect(sentTexts(send.mock.calls[0][0]).at(-1)).toBe('user:Mother has a fever, a cough and B');
+  });
+
+  describe('a relation that contains the name', () => {
+    const sunita = member({ id: 'sunita', name: 'Sunita Rao', relation: 'Sunita (wife)' });
+
+    it('is scrubbed in the profile that is sent', async () => {
+      const { engine, send } = setup([ask('Q1')]);
+      await engine.start(ctx({ member: sunita }));
+      await engine.reply('fever since morning');
+      expect(send.mock.calls[0][0].profile.relation).toBe('family member (wife)');
+    });
+
+    it('is not used as a replacement that would put the name back', async () => {
+      const { engine, send } = setup([ask('Q1')]);
+      await engine.start(ctx({ member: sunita, lastCheckin: { endedAt: '2026-10-30T09:00:00.000Z', light: 'green', complaint: 'Sunita had a cough' } }));
+      await engine.reply('Sunita has a fever and Rao ji is worried');
+      const req = send.mock.calls[0][0];
+      expect(sentTexts(req).at(-1)).toBe('user:family member (wife) has a fever and family member (wife) ji is worried');
+      expect(req.lastCheckin?.complaint).toBe('family member (wife) had a cough');
+      expect(JSON.stringify(req)).not.toMatch(/sunita|rao/i);
+    });
+
+    it('becomes a plain "family member" when the relation is only the name', async () => {
+      const same = member({ id: 'same', name: 'Sunita', relation: 'Sunita' });
+      const { engine, send } = setup([ask('Q1')]);
+      await engine.start(ctx({ member: same }));
+      await engine.reply('Sunita has a fever');
+      const req = send.mock.calls[0][0];
+      expect(req.profile.relation).toBe('family member');
+      expect(sentTexts(req).at(-1)).toBe('user:family member has a fever');
+    });
+  });
+
+  it('sends the relation unchanged when it has no name in it', async () => {
+    const { engine, send } = setup([ask('Q1')]);
+    await engine.start(ctx());
+    await engine.reply('fever');
+    expect(send.mock.calls[0][0].profile.relation).toBe('Mother');
+  });
+});
+
 describe('the urgent backstop', () => {
   it.each(['I cannot breathe', 'saans nahi aa rahi', 'I want to die'])(
     'backstop %j: red at once, send never called',
