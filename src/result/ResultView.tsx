@@ -2,9 +2,11 @@ import { StyleSheet, View } from 'react-native';
 import { useRouter } from 'expo-router';
 
 import { DISCLAIMER } from '../auth/consent';
+import { weatherLine } from '../domain/careCopy';
 import { lightHeadline } from '../domain/lightWords';
 import type { Member, TriageSuggestion } from '../domain/types';
 import { tokens } from '../theme/tokens';
+import type { Weather } from '../weather/weather';
 import { Meter } from '../ui/Meter';
 import { Rise } from '../ui/Rise';
 import { Screen } from '../ui/Screen';
@@ -25,6 +27,8 @@ type ResultViewProps = {
   suggestion: TriageSuggestion;
   /** The check-in was a practice conversation. The engine's own flag counts too. */
   practice: boolean;
+  /** The weather the check-in was made in, when there was any. */
+  weather?: Weather | null;
   onBack: () => void;
 };
 
@@ -34,7 +38,7 @@ type ResultViewProps = {
  * nearest emergency department sit right under the meter and arrive with the lamp, so nobody waits
  * on an animation to ring for help.
  */
-export function ResultView({ member, suggestion, practice, onBack }: ResultViewProps) {
+export function ResultView({ member, suggestion, practice, weather, onBack }: ResultViewProps) {
   const router = useRouter();
   const { light } = suggestion;
 
@@ -44,6 +48,11 @@ export function ResultView({ member, suggestion, practice, onBack }: ResultViewP
     <Screen scroll>
       <View style={styles.page}>
         <ResultHeader member={member} practice={practice || suggestion.practice} onBack={onBack} />
+        {weather ? (
+          <Text variant="caption" testID="result-weather">
+            {weatherLine(weather, 'English')}
+          </Text>
+        ) : null}
         {/* The light's change is announced by the box itself; the meter says it only when read. */}
         <TrafficLight light={light} label={lightHeadline(light, 'English')} sub="" />
         <View style={styles.meter}>

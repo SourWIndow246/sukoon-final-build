@@ -115,6 +115,17 @@ describe('exportMemberReport', () => {
     expect(html).toContain('Practice conversation — not a medical assessment');
   });
 
+  it('carries the weather a check-in was made in into the report', async () => {
+    const weather = { tempC: 41, feelsLikeC: 44, humidity: 30, at: new Date(2026, 9, 5, 10, 0).toISOString() };
+    const id = await checkinAt('mother', new Date(2026, 9, 5, 10, 0), { light: 'yellow', words: ['Hello'] });
+    await db.run('UPDATE checkins SET weather = ? WHERE id = ?', [JSON.stringify(weather), id]);
+
+    await exportMemberReport(db, 'mother', now);
+
+    const { html } = printToFile.mock.calls[0][0] as { html: string };
+    expect(html).toContain('Weather near you now: 41°C, feels like 44°C.');
+  });
+
   it('dates the report from the moment it was made', async () => {
     await exportMemberReport(db, 'mother', now);
 

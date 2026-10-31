@@ -2,6 +2,7 @@
 // a server-backed engine behind the same interface, with the same screens and storage.
 
 import type { Lang, Light, Member, TriageSuggestion } from '../domain/types';
+import type { Weather } from '../weather/weather';
 
 /** The person's most recent finished check-in, used to make the opening line time-aware. */
 export type LastCheckin = {
@@ -21,6 +22,11 @@ export type CareContext = {
   now: Date;
   /** The language to start in; each later reply can change it. */
   lang: Lang;
+  /**
+   * The weather when the check-in began, if the person has weather switched on and it could be
+   * had. A resumed check-in is given the weather it began with, so a replay says the same things.
+   */
+  weather?: Weather;
 };
 
 /** One thing the assistant says, and where the interview has got to. */

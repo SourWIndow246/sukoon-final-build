@@ -7,6 +7,7 @@
 
 import { pick } from './language';
 import { timeAgo } from './timeAgo';
+import type { Weather } from '../weather/weather';
 import type { Lang, Light, Member, TriageSuggestion } from './types';
 
 /** A complaint longer than this is cut and ends with "…" in the opening line. */
@@ -27,7 +28,19 @@ function shortComplaint(complaint: string): string {
  * The first thing the chat says. Time-aware: with a usable previous check-in it recalls what
  * the person said and how long ago, otherwise it simply asks what is wrong today.
  */
-export function openingMessage(name: string, previous: PreviousCheckin | undefined, now: Date, lang: Lang): string {
+export function openingMessage(
+  name: string,
+  previous: PreviousCheckin | undefined,
+  now: Date,
+  lang: Lang,
+  weather?: Weather,
+): string {
+  const opening = openingQuestion(name, previous, now, lang);
+  return weather === undefined ? opening : `${opening} ${weatherLine(weather, lang)}`;
+}
+
+/** The opening line without the weather. */
+function openingQuestion(name: string, previous: PreviousCheckin | undefined, now: Date, lang: Lang): string {
   const endedAt = previous ? new Date(previous.endedAt) : undefined;
   const complaint = previous ? shortComplaint(previous.complaint) : '';
 
@@ -46,6 +59,36 @@ export function openingMessage(name: string, previous: PreviousCheckin | undefin
     `Let's talk. What is troubling ${name} today?`,
     `आइए बात करें। ${name} को आज क्या तकलीफ़ है?`,
     `Aaiye baat karein. ${name} ko aaj kya takleef hai?`,
+  );
+}
+
+/** Where the weather is mentioned: in the opening line, on the result and in the doctor's PDF. */
+export function weatherLine(w: Weather, lang: Lang): string {
+  return pick(
+    lang,
+    `Weather near you now: ${w.tempC}°C, feels like ${w.feelsLikeC}°C.`,
+    `आपके यहाँ अभी मौसम: ${w.tempC}°C, महसूस ${w.feelsLikeC}°C।`,
+    `Aapke yahan abhi mausam: ${w.tempC}°C, mehsoos ${w.feelsLikeC}°C.`,
+  );
+}
+
+/** First thing to do at home or to watch for when the day is very hot. Not a medicine or a dose. */
+export function heatTip(lang: Lang): string {
+  return pick(
+    lang,
+    'It is very hot today: keep drinking water and stay in the shade.',
+    'आज बहुत गर्मी है: पानी पीते रहें और छाँव में रहें।',
+    'Aaj bahut garmi hai: paani peete rahein aur chhaon mein rahein.',
+  );
+}
+
+/** The same for a cold day. */
+export function coldTip(lang: Lang): string {
+  return pick(
+    lang,
+    'It is cold today: keep warm and drink warm fluids.',
+    'आज ठंड है: गरम कपड़े पहनें और गरम चीज़ें पिएँ।',
+    'Aaj thand hai: garam kapde pehnein aur garam cheezein piyein.',
   );
 }
 

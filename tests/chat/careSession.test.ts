@@ -1,0 +1,147 @@
+/** @jest-environment node */
+// careSession with the real practice engine and a real in-memory database: the weather a check-in
+// is begun with is saved on its row, and a check-in picked up again replays to the same turn.
+
+import {
+  beginCheckin,
+  openCheckin,
+  persistTurn,
+  resumeCheckin,
+  type ResumeOffer,
+} from '../../src/chat/careSession';
+import { addMessage, getCheckin, messagesFor, unfinishedFor } from '../../src/db/checkins';
+import type { OpenDb } from '../../src/db/Db';
+import { migrate } from '../../src/db/migrations';
+import { saveMember } from '../../src/db/members';
+import { heatTip, weatherLine } from '../../src/domain/careCopy';
+import { questionBanks } from '../../src/domain/questions';
+import type { Member } from '../../src/domain/types';
+import type { CareEngine, EngineTurn } from '../../src/engine/CareEngine';
+import { PracticeEngine } from '../../src/engine/PracticeEngine';
+import type { Weather } from '../../src/weather/weather';
+import { member } from '../db/fixtures';
+import { createTestDb } from '../db/testDb';
+
+// The native module behind randomUUID does not exist under Jest, so Node's stands in.
+jest.mock('expo-crypto', () => ({
+  randomUUID: () => (jest.requireActual('node:crypto') as typeof import('node:crypto')).randomUUID(),
+}));
+
+const HOT: Weather = { tempC: 41, feelsLikeC: 44, humidity: 30, at: '2026-10-29T06:30:00.000Z' };
+const papa = member({ id: 'papa', name: 'Papa', age: 62 });
+
+let db: OpenDb;
+
+beforeEach(async () => {
+  db = createTestDb();
+  await migrate(db);
+  await saveMember(db, papa);
+});
+
+afterEach(async () => {
+  await db.close();
+});
+
+const option = (q: number, i: number) => questionBanks.English[q].options[i];
+
+/** What a person sends, in order: the complaint, then calm answers to all eight questions. */
+const CALM = [
+  'I feel tired',
+  option(0, 0),
+  'since last night',
+  'all over',
+  option(3, 0),
+  option(4, 0),
+  option(5, 0),
+  option(6, 0),
+  option(7, 0),
+];
+
+/** One answer the way the chat does it: save it, work out the reply, save that. */
+async function send(engine: CareEngine, checkinId: string, text: string): Promise<EngineTurn> {
+  await addMessage(db, checkinId, { role: 'user', text });
+  const turn = await engine.reply(text);
+  await persistTurn(db, checkinId, turn);
+  return turn;
+}
+
+async function offerFor(member: Member): Promise<ResumeOffer> {
+  const checkin = await unfinishedFor(db, member.id);
+  if (checkin === null) throw new Error('expected an open check-in');
+  return { member, checkin, stored: await messagesFor(db, checkin.id), startLanguage: 'English' };
+}
+
+describe('beginCheckin', () => {
+  it('stores the weather it is given, and opens with it', async () => {
+    const session = await beginCheckin(db, papa, new PracticeEngine(), 'English', HOT);
+
+    expect((await getCheckin(db, session.checkinId))?.weather).toEqual(HOT);
+    expect(session.turn.message).toContain(weatherLine(HOT, 'English'));
+    expect((await messagesFor(db, session.checkinId))[0].text).toBe(session.turn.message);
+  });
+
+  it('stores no weather, and opens as before, when it is given none', async () => {
+    const session = await beginCheckin(db, papa, new PracticeEngine(), 'English');
+
+    expect((await getCheckin(db, session.checkinId))?.weather).toBeNull();
+    expect(session.turn.message).not.toContain('Weather');
+  });
+});
+
+describe('resumeCheckin', () => {
+  it('passes the stored weather, so the replay ends on the same turn', async () => {
+    const first = new PracticeEngine();
+    const { checkinId } = await beginCheckin(db, papa, first, 'English', HOT);
+    // Part-way: the complaint and the first five answers.
+    let original: EngineTurn | undefined;
+    for (const text of CALM.slice(0, 6)) original = await send(first, checkinId, text);
+
+    const resumed = await resumeCheckin(db, await offerFor(papa), new PracticeEngine());
+
+    expect(resumed.turn).toEqual(original);
+    expect(resumed.messages.at(-1)?.text).toBe(original?.message);
+
+    // And on to the end: the heat tip is in the result of the resumed check-in too.
+    let end: EngineTurn = resumed.turn;
+    const engine = new PracticeEngine();
+    const again = await resumeCheckin(db, await offerFor(papa), engine);
+    for (const text of CALM.slice(6)) end = await send(engine, again.checkinId, text);
+    expect(end.result?.light).toBe('green');
+    expect(end.result?.doNow[0]).toBe(heatTip('English'));
+  });
+
+  it('a check-in with no stored weather replays with none', async () => {
+    const first = new PracticeEngine();
+    const { checkinId } = await beginCheckin(db, papa, first, 'English');
+    let original: EngineTurn | undefined;
+    for (const text of CALM.slice(0, 4)) original = await send(first, checkinId, text);
+
+    const resumed = await resumeCheckin(db, await offerFor(papa), new PracticeEngine());
+
+    expect(resumed.turn).toEqual(original);
+  });
+});
+
+describe('openCheckin', () => {
+  it('looks up the weather for a new check-in and stores it', async () => {
+    const lookup = jest.fn(async () => HOT);
+
+    const opening = await openCheckin(db, 'papa', new PracticeEngine(), lookup);
+
+    expect(lookup).toHaveBeenCalledTimes(1);
+    if (opening.kind !== 'ready') throw new Error('expected a ready session');
+    expect((await getCheckin(db, opening.session.checkinId))?.weather).toEqual(HOT);
+  });
+
+  it('does not look the weather up when a check-in is offered back', async () => {
+    const first = new PracticeEngine();
+    const { checkinId } = await beginCheckin(db, papa, first, 'English', HOT);
+    await send(first, checkinId, CALM[0]);
+    const lookup = jest.fn(async () => null);
+
+    const opening = await openCheckin(db, 'papa', new PracticeEngine(), lookup);
+
+    expect(opening.kind).toBe('ask');
+    expect(lookup).not.toHaveBeenCalled();
+  });
+});

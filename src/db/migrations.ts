@@ -56,6 +56,8 @@ const MIGRATIONS: string[][] = [
       value TEXT NOT NULL
     )`,
   ],
+  // Version 2: the weather a check-in was made in, as JSON text. NULL when there was none.
+  ['ALTER TABLE checkins ADD COLUMN weather TEXT'],
 ];
 
 /**
