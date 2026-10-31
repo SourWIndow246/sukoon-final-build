@@ -52,6 +52,12 @@ New native modules: `expo-location`, `expo-image-picker` (so the APK needs `-Pre
 permissions: approximate location and camera only. Nothing else leaves the phone; Open-Meteo gets the
 rounded coordinates only.
 
+Prescription photos are kept per account in the app's private folder
+(`Paths.document/prescriptions/<userId>/`), protected by Android's app sandbox and `allowBackup: false`,
+but not encrypted like the database (controller ruling after the final review; encrypting the photo
+bytes is a possible follow-up). Files no prescription row points to are swept after the account's
+database opens.
+
 ## Approaches
 
 The user opted out of the design conversation; one approach per feature was chosen as the plain fit

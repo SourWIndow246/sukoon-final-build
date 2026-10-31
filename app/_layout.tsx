@@ -16,6 +16,7 @@ import { RouteGuard } from '../src/auth/RouteGuard';
 import { SessionProvider, useSession } from '../src/auth/SessionProvider';
 import { DbProvider } from '../src/db/DbProvider';
 import { takeFreshStart } from '../src/db/open';
+import { PhotoSweep } from '../src/prescriptions/PhotoSweep';
 import { SIGN_OUT } from '../src/settings/settingsCopy';
 import { ThemeProvider, useTheme } from '../src/theme/ThemeProvider';
 import { ThemeSync } from '../src/theme/ThemeSync';
@@ -59,6 +60,8 @@ function AccountDb({ children }: { children: ReactNode }) {
       {/* Brings back this account's saved Dark / Light / Phone choice once its database is open. */}
       {userId !== null && <ThemeSync />}
       {userId !== null && <FreshStartNotice userId={userId} />}
+      {/* Deletes prescription photos left behind in this account's folder. */}
+      {userId !== null && <PhotoSweep />}
       {children}
     </DbProvider>
   );

@@ -3,7 +3,7 @@ import { Image, StyleSheet, View } from 'react-native';
 import * as ImagePicker from 'expo-image-picker';
 import { Camera, Images, Trash2 } from 'lucide-react-native';
 
-import { useDb } from '../db/DbProvider';
+import { useAccountId, useDb } from '../db/DbProvider';
 import { addPrescription } from '../db/prescriptions';
 import type { Member } from '../domain/types';
 import { Chips, Field, TextField } from '../member/Field';
@@ -76,6 +76,7 @@ function withPending(medicines: string[], draft: string): string[] {
 export function PrescriptionForm({ members, initialMemberId, onClose }: PrescriptionFormProps) {
   const { c } = useTheme();
   const db = useDb();
+  const accountId = useAccountId();
   const toast = useToast();
 
   const [memberId, setMemberId] = useState<string | null>(() => firstChoice(members, initialMemberId));
@@ -139,7 +140,7 @@ export function PrescriptionForm({ members, initialMemberId, onClose }: Prescrip
       const uri = result.canceled ? undefined : result.assets[0]?.uri;
       if (uri === undefined) return;
 
-      const copy = await savePhoto(uri);
+      const copy = await savePhoto(uri, accountId);
       if (mounted.current) replacePhoto(copy);
       else deletePhotos([copy]); // the form was left while the photo was being copied
     } catch {

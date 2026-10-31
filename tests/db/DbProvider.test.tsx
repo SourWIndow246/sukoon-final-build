@@ -3,7 +3,7 @@ import { Text } from 'react-native';
 import { act, render, screen } from '@testing-library/react-native';
 
 import type { Db, OpenDb } from '../../src/db/Db';
-import { DbProvider, useDb } from '../../src/db/DbProvider';
+import { DbProvider, useAccountId, useDb } from '../../src/db/DbProvider';
 
 jest.mock('../../src/db/open', () => ({ openDb: jest.fn() }));
 const mockOpenDb = jest.requireMock('../../src/db/open').openDb as jest.Mock;
@@ -155,6 +155,28 @@ describe('DbProvider', () => {
       </Boundary>,
     );
     expect(screen.getByText(/failed: useDb\(\) needs a signed-in user/)).toBeTruthy();
+  });
+
+  it('tells the children whose database it is, and throws for that too while signed out', async () => {
+    mockOpenDb.mockResolvedValue(fakeDb());
+    function Who() {
+      return <Text>{`account ${useAccountId()}`}</Text>;
+    }
+    await render(
+      <DbProvider userId="user-1">
+        <Who />
+      </DbProvider>,
+    );
+    expect(await screen.findByText('account user-1')).toBeTruthy();
+
+    await render(
+      <Boundary>
+        <DbProvider userId={null}>
+          <Who />
+        </DbProvider>
+      </Boundary>,
+    );
+    expect(screen.getByText(/failed: useAccountId\(\) needs a signed-in user/)).toBeTruthy();
   });
 
   it('hands an open failure to the nearest error boundary', async () => {

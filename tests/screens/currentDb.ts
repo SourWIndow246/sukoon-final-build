@@ -24,8 +24,12 @@ export async function closeDb(): Promise<void> {
   await db?.close();
 }
 
+/** The account every screen test is signed in as. */
+export const TEST_ACCOUNT_ID = 'test-account';
+
 /** Stands in for src/db/DbProvider: every screen gets the test database from useDb(). */
 export const dbProviderMock = {
+  useAccountId: () => TEST_ACCOUNT_ID,
   useDb: () => {
     if (!current) throw new Error('freshDb() was not called before rendering');
     return current;

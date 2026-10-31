@@ -24,6 +24,7 @@ export function resetFiles(): void {
   directories.clear();
   copied.length = 0;
   uncopyable.clear();
+  unlistable.clear();
   counter = 0;
 }
 
@@ -40,6 +41,8 @@ export const directories = new Set<string>();
 export const copied: Array<[string, string]> = [];
 /** Source URIs that cannot be copied (the picker's cache file is gone, the disk is full). */
 export const uncopyable = new Set<string>();
+/** Directories whose contents cannot be listed. */
+export const unlistable = new Set<string>();
 
 /** Parts joined the way expo-file-system joins them: with one slash between. */
 function joinUri(parts: (string | { uri: string })[]): string {
@@ -86,6 +89,17 @@ class FakeDirectory {
 
   create(): void {
     directories.add(this.uri);
+  }
+
+  /** What is directly inside: the files and the directories one level down, as expo-file-system lists them. */
+  list(): Array<FakeFile | FakeDirectory> {
+    if (unlistable.has(this.uri)) throw new Error(`list: cannot read ${this.uri}`);
+    const prefix = `${this.uri}/`;
+    const direct = (uri: string) => uri.startsWith(prefix) && !uri.slice(prefix.length).includes('/');
+    return [
+      ...[...files].filter(direct).map((uri) => new FakeFile(uri)),
+      ...[...directories].filter(direct).map((uri) => new FakeDirectory(uri)),
+    ];
   }
 }
 
