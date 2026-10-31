@@ -208,10 +208,18 @@ describe('Result: practice tag', () => {
     expect(screen.getByText('Practice result')).toBeOnTheScreen();
   });
 
-  it('has no tag on a result that is not practice', async () => {
+  it('tags a result that is not practice as an AI suggestion instead', async () => {
     await renderResult('green', { practice: false });
 
     expect(screen.queryByText('Practice result')).not.toBeOnTheScreen();
+    expect(screen.getByText('AI suggestion — not a medical assessment')).toBeOnTheScreen();
+    expect(screen.getByTestId('result-ai-tag')).toBeOnTheScreen();
+  });
+
+  it('does not call a practice result an AI suggestion', async () => {
+    await renderResult('green', { practice: true });
+
+    expect(screen.queryByText('AI suggestion — not a medical assessment')).not.toBeOnTheScreen();
   });
 });
 

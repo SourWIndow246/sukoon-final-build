@@ -5,6 +5,8 @@
 import { AccessibilityInfo } from 'react-native';
 import { act, renderHook, waitFor } from '@testing-library/react-native';
 
+import { getSupabase, readCachedUserId } from '../../src/auth/supabase';
+import type { EngineKind } from '../../src/chat/engineChoice';
 import { useCareChat } from '../../src/chat/useCareChat';
 import {
   addMessage,
@@ -29,6 +31,11 @@ jest.mock('../../src/db/DbProvider', () => jest.requireActual('../screens/curren
 jest.mock('expo-crypto', () => ({
   randomUUID: () => (jest.requireActual('node:crypto') as typeof import('node:crypto')).randomUUID(),
 }));
+
+// Whether anyone is signed in decides if the AI may be used; each test says who is.
+jest.mock('../../src/auth/supabase', () => ({ getSupabase: jest.fn(), readCachedUserId: jest.fn() }));
+const supabase = jest.mocked(getSupabase);
+const cachedUser = jest.mocked(readCachedUserId);
 
 // The real lookup needs the phone's location and the network; each test says what it finds.
 jest.mock('../../src/weather/weather', () => ({ currentWeather: jest.fn() }));
@@ -72,10 +79,26 @@ function fakeEngine(...turns: EngineTurn[]) {
 
 type Engine = ReturnType<typeof fakeEngine>;
 
-async function openChat(engine: CareEngine, memberId = 'papa') {
-  const hook = await renderHook(() => useCareChat(memberId, engine));
+/**
+ * Open the chat. The first engine runs the check-in; any `later` ones are what the next
+ * `makeEngine` calls (a fresh start, a new check-in) hand out, then plain fakes. `makeEngine` is
+ * returned so a test can see which kind was asked for.
+ */
+async function openChatFor(memberId: string, engine: CareEngine, ...later: CareEngine[]) {
+  const queue = [engine, ...later];
+  const makeEngine = jest.fn((_kind: EngineKind): CareEngine => queue.shift() ?? fakeEngine());
+  const hook = await renderHook(() => useCareChat(memberId, makeEngine));
   await waitFor(() => expect(hook.result.current.status).not.toBe('loading'));
-  return hook;
+  return { ...hook, makeEngine };
+}
+
+const openChat = (engine: CareEngine, ...later: CareEngine[]) => openChatFor('papa', engine, ...later);
+
+/** Allow the smart chat and sign someone in, so a new check-in uses the AI. */
+async function allowAi() {
+  await setSetting(db, 'aiChat', 'on');
+  supabase.mockReturnValue({} as ReturnType<typeof getSupabase>);
+  cachedUser.mockResolvedValue('user-1');
 }
 
 async function savedTexts(checkinId: string | null) {
@@ -102,6 +125,8 @@ beforeEach(async () => {
 
 beforeEach(() => {
   lookup.mockReset().mockResolvedValue(null);
+  supabase.mockReset().mockReturnValue(null);
+  cachedUser.mockReset().mockResolvedValue(null);
 });
 
 afterEach(async () => {
@@ -166,7 +191,7 @@ describe('opening a check-in', () => {
 
   it('says the person cannot be found for an id that is not in the family, and saves nothing', async () => {
     const engine = fakeEngine();
-    const { result } = await openChat(engine, 'nobody');
+    const { result } = await openChatFor('nobody', engine);
 
     expect(result.current.status).toBe('missing');
     expect(engine.start).not.toHaveBeenCalled();
@@ -487,7 +512,7 @@ describe('announcing new assistant turns to a screen reader', () => {
     announce.mockClear();
 
     await act(async () => {
-      await result.current.startNew(fakeEngine());
+      await result.current.startNew();
     });
 
     expect(announced()).toEqual([opening.message]);
@@ -551,9 +576,9 @@ describe('announcing new assistant turns to a screen reader', () => {
 });
 
 describe('the result', () => {
-  async function reachResult() {
+  async function reachResult(...later: CareEngine[]) {
     const engine = fakeEngine(firstQuestion, secondQuestion, closing);
-    const hook = await openChat(engine);
+    const hook = await openChat(engine, ...later);
     for (const text of ['stomach ache', 'Mild', 'No']) {
       await act(async () => {
         await hook.result.current.send(text);
@@ -620,12 +645,12 @@ describe('the result', () => {
   });
 
   it('starts a new check-in with a fresh engine and leaves the finished one as it was', async () => {
-    const { result } = await reachResult();
-    const finishedId = result.current.checkinId as string;
     const fresh = fakeEngine(firstQuestion);
+    const { result } = await reachResult(fresh);
+    const finishedId = result.current.checkinId as string;
 
     await act(async () => {
-      await result.current.startNew(fresh);
+      await result.current.startNew();
     });
 
     expect(fresh.start).toHaveBeenCalledTimes(1);
@@ -644,11 +669,11 @@ describe('the result', () => {
   });
 
   it('passes the check-in just finished to the next opening', async () => {
-    const { result } = await reachResult();
     const fresh = fakeEngine();
+    const { result } = await reachResult(fresh);
 
     await act(async () => {
-      await result.current.startNew(fresh);
+      await result.current.startNew();
     });
 
     expect((fresh.start.mock.calls[0] as unknown[])[0]).toMatchObject({
@@ -660,7 +685,7 @@ describe('the result', () => {
     const { result } = await reachResult();
 
     await act(async () => {
-      await Promise.all([result.current.startNew(fakeEngine()), result.current.startNew(fakeEngine())]);
+      await Promise.all([result.current.startNew(), result.current.startNew()]);
     });
 
     expect(await listCheckins(db)).toHaveLength(2);
@@ -965,15 +990,125 @@ describe('coming back to an unfinished check-in', () => {
     expect(await savedTexts(result.current.checkinId as string)).toEqual([['assistant', opening.message]]);
   });
 
-  it('ignores an unfinished check-in that is not a practice one', async () => {
-    await startCheckin(db, 'papa', false, { newId: () => 'real', now: () => new Date().toISOString() });
-    await addMessage(db, 'real', { role: 'user', text: 'hello' });
+  it('offers an unfinished smart-chat check-in back, and carries it on with an engine of its own kind', async () => {
+    // The choice is now practice (nothing allowed), but the check-in was begun with the AI.
+    await startCheckin(db, 'papa', false, { newId: () => 'smart', now: () => new Date().toISOString() });
+    await addMessage(db, 'smart', { role: 'assistant', text: opening.message });
+    await addMessage(db, 'smart', { role: 'user', text: 'stomach ache' });
+    await addMessage(db, 'smart', { role: 'assistant', text: firstQuestion.message, options: firstQuestion.options });
 
-    const { result } = await openChat(fakeEngine());
+    const engine = { ...fakeEngine(), resume: jest.fn(async () => firstQuestion) };
+    const { result, makeEngine } = await openChat(engine);
+    expect(result.current).toMatchObject({ status: 'resume', kind: 'ai' });
+    expect(makeEngine).not.toHaveBeenCalled();
 
-    expect(result.current.status).toBe('chatting');
-    expect(result.current.checkinId).not.toBe('real');
-    expect(await listCheckins(db)).toHaveLength(2);
+    await act(async () => {
+      await result.current.continueLast();
+    });
+
+    expect(makeEngine).toHaveBeenCalledTimes(1);
+    expect(makeEngine).toHaveBeenCalledWith('ai');
+    expect(result.current).toMatchObject({ status: 'chatting', kind: 'ai', checkinId: 'smart', error: null });
+    // Carried on from what was stored: no replay, no opening again, nothing saved twice.
+    expect(engine.resume).toHaveBeenCalledTimes(1);
+    expect(engine.start).not.toHaveBeenCalled();
+    expect(engine.reply).not.toHaveBeenCalled();
+    expect(result.current.options).toEqual(firstQuestion.options);
+    expect(await savedTexts('smart')).toHaveLength(3);
+  });
+
+  it('shows the reply error with Retry when the answer left unanswered cannot be answered offline', async () => {
+    await startCheckin(db, 'papa', false, { newId: () => 'smart', now: () => new Date().toISOString() });
+    await addMessage(db, 'smart', { role: 'assistant', text: opening.message });
+    await addMessage(db, 'smart', { role: 'user', text: 'stomach ache' });
+    const engine = { ...fakeEngine(), resume: jest.fn(async () => opening) };
+    engine.reply.mockRejectedValueOnce(new Error('offline')).mockResolvedValueOnce(firstQuestion);
+    const { result } = await openChat(engine);
+
+    await act(async () => {
+      await result.current.continueLast();
+    });
+
+    expect(result.current).toMatchObject({ status: 'chatting', error: 'reply', options: [] });
+    expect(result.current.messages.map((m) => [m.role, m.text])).toEqual([
+      ['assistant', opening.message],
+      ['user', 'stomach ache'],
+    ]);
+    expect(await savedTexts('smart')).toHaveLength(2);
+
+    await act(async () => {
+      await result.current.retry();
+    });
+
+    expect(engine.reply).toHaveBeenCalledTimes(2);
+    expect(engine.reply).toHaveBeenLastCalledWith('stomach ache');
+    expect(result.current).toMatchObject({ error: null, options: firstQuestion.options });
+    expect((await savedTexts('smart')).at(-1)).toEqual(['assistant', firstQuestion.message]);
+    expect((await getCheckin(db, 'smart'))?.complaint).toBe('stomach ache');
+  });
+
+  it('answers a saved answer that had no reply, once, when an engine that can resume carries on', async () => {
+    await startCheckin(db, 'papa', false, { newId: () => 'smart', now: () => new Date().toISOString() });
+    await addMessage(db, 'smart', { role: 'assistant', text: opening.message });
+    await addMessage(db, 'smart', { role: 'user', text: 'stomach ache' });
+    const engine = { ...fakeEngine(firstQuestion), resume: jest.fn(async () => opening) };
+    const { result } = await openChat(engine);
+
+    await act(async () => {
+      await result.current.continueLast();
+    });
+
+    expect(engine.reply).toHaveBeenCalledTimes(1);
+    expect(engine.reply).toHaveBeenCalledWith('stomach ache');
+    expect(result.current).toMatchObject({ status: 'chatting', error: null, options: firstQuestion.options });
+    expect(await savedTexts('smart')).toEqual([
+      ['assistant', opening.message],
+      ['user', 'stomach ache'],
+      ['assistant', firstQuestion.message],
+    ]);
+  });
+
+  it('uses the AI for a new check-in only when it is allowed, reachable and someone is signed in', async () => {
+    await allowAi();
+    const { result, makeEngine } = await openChat(fakeEngine());
+
+    expect(makeEngine).toHaveBeenCalledWith('ai');
+    expect(result.current.kind).toBe('ai');
+    expect((await getCheckin(db, result.current.checkinId as string))?.practice).toBe(false);
+  });
+
+  it.each([
+    ['the setting is off', async () => setSetting(db, 'aiChat', 'off')],
+    ['it was never answered', async () => undefined],
+    ['nobody is signed in', async () => { await allowAi(); cachedUser.mockResolvedValue(null); }],
+    ['the build has no Supabase', async () => { await allowAi(); supabase.mockReturnValue(null); }],
+  ])('uses the practice chat for a new check-in when %s', async (_name, arrange) => {
+    await arrange();
+    const { result, makeEngine } = await openChat(fakeEngine());
+
+    expect(makeEngine).toHaveBeenCalledWith('practice');
+    expect(makeEngine).not.toHaveBeenCalledWith('ai');
+    expect(result.current.kind).toBe('practice');
+    expect((await getCheckin(db, result.current.checkinId as string))?.practice).toBe(true);
+  });
+
+  it('picks the engine again for "Start fresh" and for the next check-in', async () => {
+    await leaveOpen('left-open', [['stomach ache', firstQuestion.message]]);
+    const { result, makeEngine } = await openChat(fakeEngine());
+    await allowAi();
+
+    await act(async () => {
+      await result.current.startFresh();
+    });
+    expect(makeEngine).toHaveBeenLastCalledWith('ai');
+    expect(result.current.kind).toBe('ai');
+
+    await setSetting(db, 'aiChat', 'off');
+    await act(async () => {
+      await result.current.startNew();
+    });
+    expect(makeEngine).toHaveBeenLastCalledWith('practice');
+    expect(result.current.kind).toBe('practice');
   });
 
   it('replays the answers once when "Continue" is tapped twice', async () => {
@@ -1074,7 +1209,7 @@ describe('weather', () => {
     expect(await weatherOf(result.current.checkinId)).toEqual(HOT);
 
     await act(async () => {
-      await result.current.startNew(fakeEngine());
+      await result.current.startNew();
     });
     expect(lookup).toHaveBeenCalledTimes(2);
     expect(await weatherOf(result.current.checkinId)).toEqual(HOT);

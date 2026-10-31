@@ -12,6 +12,7 @@ import { Screen } from '../ui/Screen';
 import { Text } from '../ui/Text';
 import { useFocusLoad } from '../ui/useFocusLoad';
 import { AboutSection } from './AboutSection';
+import { AiChatSection } from './AiChatSection';
 import { AppearanceSection } from './AppearanceSection';
 import { EasyReadingSection } from './EasyReadingSection';
 import { LanguageSection } from './LanguageSection';
@@ -30,7 +31,7 @@ async function loadSettings(db: Db): Promise<SavedSettings> {
 
 /**
  * Settings: Log out first, then how the app looks, how big the text is, and whether chats check the
- * local weather, then which language new chats start in, the demo plan, and what Sukoon is. The
+ * local weather, whether chats may use the smart (AI) chat, then which language new chats start in, the demo plan, and what Sukoon is. The
  * language and plan are read again each time the tab comes back into view, so Plus switched on in
  * the paywall shows on return. The look and text size are the theme's own, so they need no reading.
  */
@@ -45,6 +46,7 @@ export function SettingsScreen() {
         <AppearanceSection />
         <EasyReadingSection />
         <WeatherSection />
+        <AiChatSection />
         {data === null ? (
           error ? (
             <View style={styles.problem}>

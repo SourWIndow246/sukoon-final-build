@@ -2,14 +2,17 @@
 // careSession with the real practice engine and a real in-memory database: the weather a check-in
 // is begun with is saved on its row, and a check-in picked up again replays to the same turn.
 
+import { AiEngine } from '../../src/ai/AiEngine';
 import {
   beginCheckin,
+  kindOf,
   openCheckin,
   persistTurn,
   resumeCheckin,
   type ResumeOffer,
 } from '../../src/chat/careSession';
-import { addMessage, getCheckin, messagesFor, unfinishedFor } from '../../src/db/checkins';
+import type { ChatRequest, ModelTurn } from '../../supabase/functions/_shared/careChat';
+import { addMessage, getCheckin, messagesFor, startCheckin, unfinishedFor } from '../../src/db/checkins';
 import type { OpenDb } from '../../src/db/Db';
 import { migrate } from '../../src/db/migrations';
 import { saveMember } from '../../src/db/members';
@@ -24,6 +27,8 @@ import type { Weather } from '../../src/weather/weather';
 import { member } from '../db/fixtures';
 import { createTestDb } from '../db/testDb';
 
+// The engine under test is given its own `send`; the real client would load the Supabase library.
+jest.mock('../../src/ai/careChatClient', () => ({ sendCareChat: jest.fn() }));
 // The native module behind randomUUID does not exist under Jest, so Node's stands in.
 jest.mock('expo-crypto', () => ({
   randomUUID: () => (jest.requireActual('node:crypto') as typeof import('node:crypto')).randomUUID(),
@@ -75,7 +80,7 @@ async function offerFor(member: Member): Promise<ResumeOffer> {
 
 describe('beginCheckin', () => {
   it('stores the weather it is given, and opens with it', async () => {
-    const session = await beginCheckin(db, papa, new PracticeEngine(), 'English', HOT);
+    const session = await beginCheckin(db, papa, new PracticeEngine(), 'practice', 'English', HOT);
 
     expect((await getCheckin(db, session.checkinId))?.weather).toEqual(HOT);
     expect(session.turn.message).toContain(weatherLine(HOT, 'English'));
@@ -83,7 +88,7 @@ describe('beginCheckin', () => {
   });
 
   it('stores no weather, and opens as before, when it is given none', async () => {
-    const session = await beginCheckin(db, papa, new PracticeEngine(), 'English');
+    const session = await beginCheckin(db, papa, new PracticeEngine(), 'practice', 'English');
 
     expect((await getCheckin(db, session.checkinId))?.weather).toBeNull();
     expect(session.turn.message).not.toContain('Weather');
@@ -106,9 +111,9 @@ describe('the latest prescription', () => {
     const engine = new PracticeEngine();
     const start = jest.spyOn(engine, 'start');
 
-    const session = await beginCheckin(db, papa, engine, 'English', HOT);
+    const session = await beginCheckin(db, papa, engine, 'practice', 'English', HOT);
 
-    expect(start.mock.calls[0][0].latestPrescription).toEqual({ visitDate: '2026-10-12', doctor: 'Dr Sharma' });
+    expect(start.mock.calls[0][0].latestPrescription).toEqual({ visitDate: '2026-10-12', doctor: 'Dr Sharma', medicines: ['Paracetamol'] });
     const line = prescriptionLine({ visitDate: '2026-10-12', doctor: 'Dr Sharma' }, 'English');
     expect(session.turn.message).toContain(line);
     // The question an elderly reader must answer is the last thing they read.
@@ -120,7 +125,7 @@ describe('the latest prescription', () => {
     const engine = new PracticeEngine();
     const start = jest.spyOn(engine, 'start');
 
-    const session = await beginCheckin(db, papa, engine, 'English');
+    const session = await beginCheckin(db, papa, engine, 'practice', 'English');
 
     expect(start.mock.calls[0][0].latestPrescription).toBeUndefined();
     expect(session.turn.message).not.toContain('prescription');
@@ -128,7 +133,7 @@ describe('the latest prescription', () => {
 
   it('a resumed check-in is given the latest prescription too, and still ends on the same turn', async () => {
     const first = new PracticeEngine();
-    const { checkinId } = await beginCheckin(db, papa, first, 'English');
+    const { checkinId } = await beginCheckin(db, papa, first, 'practice', 'English');
     let original: EngineTurn | undefined;
     for (const text of CALM.slice(0, 4)) original = await send(first, checkinId, text);
     await addPrescription(db, rx('2026-10-12', 'Dr Sharma'));
@@ -137,7 +142,7 @@ describe('the latest prescription', () => {
 
     const resumed = await resumeCheckin(db, await offerFor(papa), replayEngine);
 
-    expect(start.mock.calls[0][0].latestPrescription).toEqual({ visitDate: '2026-10-12', doctor: 'Dr Sharma' });
+    expect(start.mock.calls[0][0].latestPrescription).toEqual({ visitDate: '2026-10-12', doctor: 'Dr Sharma', medicines: ['Paracetamol'] });
     expect(resumed.turn).toEqual(original);
     // What was said the first time is what stays on screen.
     expect(resumed.messages[0].text).not.toContain('prescription');
@@ -147,7 +152,7 @@ describe('the latest prescription', () => {
 describe('resumeCheckin', () => {
   it('passes the stored weather, so the replay ends on the same turn', async () => {
     const first = new PracticeEngine();
-    const { checkinId } = await beginCheckin(db, papa, first, 'English', HOT);
+    const { checkinId } = await beginCheckin(db, papa, first, 'practice', 'English', HOT);
     // Part-way: the complaint and the first five answers.
     let original: EngineTurn | undefined;
     for (const text of CALM.slice(0, 6)) original = await send(first, checkinId, text);
@@ -178,7 +183,7 @@ describe('resumeCheckin', () => {
 
   it('a check-in with no stored weather replays with none', async () => {
     const first = new PracticeEngine();
-    const { checkinId } = await beginCheckin(db, papa, first, 'English');
+    const { checkinId } = await beginCheckin(db, papa, first, 'practice', 'English');
     let original: EngineTurn | undefined;
     for (const text of CALM.slice(0, 4)) original = await send(first, checkinId, text);
 
@@ -192,7 +197,7 @@ describe('openCheckin', () => {
   it('looks up the weather for a new check-in and stores it', async () => {
     const lookup = jest.fn(async () => HOT);
 
-    const opening = await openCheckin(db, 'papa', new PracticeEngine(), lookup);
+    const opening = await openCheckin(db, 'papa', () => new PracticeEngine(), 'practice', lookup);
 
     expect(lookup).toHaveBeenCalledTimes(1);
     if (opening.kind !== 'ready') throw new Error('expected a ready session');
@@ -201,11 +206,11 @@ describe('openCheckin', () => {
 
   it('does not look the weather up when a check-in is offered back', async () => {
     const first = new PracticeEngine();
-    const { checkinId } = await beginCheckin(db, papa, first, 'English', HOT);
+    const { checkinId } = await beginCheckin(db, papa, first, 'practice', 'English', HOT);
     await send(first, checkinId, CALM[0]);
     const lookup = jest.fn(async () => null);
 
-    const opening = await openCheckin(db, 'papa', new PracticeEngine(), lookup);
+    const opening = await openCheckin(db, 'papa', () => new PracticeEngine(), 'practice', lookup);
 
     expect(opening.kind).toBe('ask');
     expect(lookup).not.toHaveBeenCalled();
@@ -226,7 +231,7 @@ describe('openCheckin', () => {
     });
 
     async function openReady(weatherNow: () => Promise<Weather | null>) {
-      const opening = await openCheckin(db, 'papa', new PracticeEngine(), weatherNow);
+      const opening = await openCheckin(db, 'papa', () => new PracticeEngine(), 'practice', weatherNow);
       if (opening.kind !== 'ready') throw new Error('expected a ready session');
       return opening.session;
     }
@@ -266,5 +271,186 @@ describe('openCheckin', () => {
       expect(rows.map((r) => r.id)).toEqual([third.checkinId]);
       expect((await unfinishedFor(db, 'papa'))?.id).toBe(third.checkinId);
     });
+  });
+});
+
+describe('smart (AI) check-ins', () => {
+  const ask = (message: string, options: string[] = []): ModelTurn => ({ message, options, done: false });
+
+  /** An AI engine whose model says `turns` in order (an Error is a failed send). */
+  function aiEngine(...turns: (ModelTurn | Error)[]) {
+    const queue = [...turns];
+    const send = jest.fn(async (_req: ChatRequest): Promise<ModelTurn> => {
+      const next = queue.shift();
+      if (next === undefined) throw new Error('the test ran out of model turns');
+      if (next instanceof Error) throw next;
+      return next;
+    });
+    return { send, engine: new AiEngine(send) };
+  }
+
+  /** A smart check-in with the opening, the complaint and the first question saved. */
+  async function leaveAiOpen() {
+    const { engine } = aiEngine(ask('How long has it been?', ['A day', 'More']));
+    const { checkinId } = await beginCheckin(db, papa, engine, 'ai', 'English');
+    await send(engine, checkinId, 'I feel tired');
+    return checkinId;
+  }
+
+  it('begins a check-in marked as not practice, with the kind on the session', async () => {
+    const { engine } = aiEngine();
+
+    const session = await beginCheckin(db, papa, engine, 'ai', 'English');
+
+    expect(session).toMatchObject({ kind: 'ai', engine });
+    expect((await getCheckin(db, session.checkinId))?.practice).toBe(false);
+    expect(kindOf((await getCheckin(db, session.checkinId))!)).toBe('ai');
+  });
+
+  it('tells the engine the medicines on the latest prescription', async () => {
+    await addPrescription(db, {
+      memberId: 'papa',
+      visitDate: '2026-10-12',
+      doctor: 'Dr Sharma',
+      medicines: ['Paracetamol', 'Cetirizine'],
+      notes: '',
+      photoPath: null,
+    });
+    const { engine, send: model } = aiEngine(ask('How long?'));
+    const { checkinId } = await beginCheckin(db, papa, engine, 'ai', 'English');
+
+    await send(engine, checkinId, 'I feel tired');
+
+    expect(model.mock.calls[0][0].prescription).toEqual({
+      visitDate: '2026-10-12',
+      doctor: 'Dr Sharma',
+      medicines: ['Paracetamol', 'Cetirizine'],
+    });
+  });
+
+  it('openCheckin starts a new check-in with the kind it is given', async () => {
+    const { engine } = aiEngine();
+    const makeEngine = jest.fn(() => engine);
+
+    const opening = await openCheckin(db, 'papa', makeEngine, 'ai');
+
+    expect(makeEngine).toHaveBeenCalledWith('ai');
+    if (opening.kind !== 'ready') throw new Error('expected a ready session');
+    expect(opening.session.kind).toBe('ai');
+    expect((await getCheckin(db, opening.session.checkinId))?.practice).toBe(false);
+  });
+
+  it('offers an unfinished smart check-in back, whatever kind a new one would be', async () => {
+    const id = await leaveAiOpen();
+    const makeEngine = jest.fn(() => new PracticeEngine());
+
+    const opening = await openCheckin(db, 'papa', makeEngine, 'practice');
+
+    expect(opening.kind).toBe('ask');
+    if (opening.kind !== 'ask') return;
+    expect(opening.offer.checkin).toMatchObject({ id, practice: false });
+    expect(kindOf(opening.offer.checkin)).toBe('ai');
+    expect(makeEngine).not.toHaveBeenCalled();
+  });
+
+  it('replaces a smart check-in with nothing said, like a practice one', async () => {
+    const { engine } = aiEngine();
+    const first = await beginCheckin(db, papa, engine, 'ai', 'English');
+
+    const opening = await openCheckin(db, 'papa', () => new PracticeEngine(), 'practice');
+
+    if (opening.kind !== 'ready') throw new Error('expected a ready session');
+    expect(await getCheckin(db, first.checkinId)).toBeNull();
+    expect(opening.session.kind).toBe('practice');
+    expect(opening.session.checkinId).not.toBe(first.checkinId);
+  });
+
+  describe('resumeCheckin', () => {
+    it('carries on from what is stored with no network call', async () => {
+      const id = await leaveAiOpen();
+      const { engine: again, send: model } = aiEngine();
+
+      const resumed = await resumeCheckin(db, await offerFor(papa), again);
+
+      expect(model).not.toHaveBeenCalled();
+      expect(resumed).toMatchObject({ kind: 'ai', checkinId: id });
+      expect(resumed.turn).toMatchObject({ message: 'How long has it been?', options: ['A day', 'More'], answered: 0 });
+      expect(resumed.unanswered).toBeUndefined();
+      expect(resumed.messages.map((m) => m.role)).toEqual(['assistant', 'user', 'assistant']);
+      expect(await messagesFor(db, id)).toHaveLength(3); // nothing saved twice
+    });
+
+    it('goes on to the next answer from there', async () => {
+      await leaveAiOpen();
+      const { engine: again, send: model } = aiEngine(ask('Any fever?', ['Yes', 'No']));
+      const resumed = await resumeCheckin(db, await offerFor(papa), again);
+
+      const turn = await send(again, resumed.checkinId, 'A day');
+
+      expect(model).toHaveBeenCalledTimes(1);
+      expect(model.mock.calls[0][0].transcript.map((m) => m.text).slice(-2)).toEqual(['How long has it been?', 'A day']);
+      expect(turn.message).toBe('Any fever?');
+    });
+
+    it('answers a last answer that was saved without its reply, once, and saves the reply', async () => {
+      const id = await leaveAiOpen();
+      await addMessage(db, id, { role: 'user', text: 'A day' });
+      const { engine: again, send: model } = aiEngine(ask('Any fever?', ['Yes', 'No']));
+
+      const resumed = await resumeCheckin(db, await offerFor(papa), again);
+
+      expect(model).toHaveBeenCalledTimes(1);
+      expect(model.mock.calls[0][0].transcript.at(-1)).toEqual({ role: 'user', text: 'A day' });
+      expect(resumed.turn.message).toBe('Any fever?');
+      expect(resumed.unanswered).toBeUndefined();
+      expect(resumed.messages.at(-1)).toEqual({ role: 'assistant', text: 'Any fever?' });
+      expect((await messagesFor(db, id)).map((m) => m.text)).toEqual([
+        expect.any(String),
+        'I feel tired',
+        'How long has it been?',
+        'A day',
+        'Any fever?',
+      ]);
+    });
+
+    it('offline, opens on the answer with it still unanswered and saves nothing more', async () => {
+      const id = await leaveAiOpen();
+      await addMessage(db, id, { role: 'user', text: 'A day' });
+      const { engine: again } = aiEngine(new Error('offline'));
+
+      const resumed = await resumeCheckin(db, await offerFor(papa), again);
+
+      expect(resumed.unanswered).toBe('A day');
+      expect(resumed.turn.message).toBe('How long has it been?');
+      expect(resumed.messages.at(-1)).toEqual({ role: 'user', text: 'A day' });
+      expect(await messagesFor(db, id)).toHaveLength(4);
+    });
+
+    it('keeps the complaint when the unanswered last words are the complaint itself', async () => {
+      const { engine } = aiEngine();
+      const { checkinId } = await beginCheckin(db, papa, engine, 'ai', 'English');
+      await addMessage(db, checkinId, { role: 'user', text: 'I feel tired' });
+      const { engine: again } = aiEngine(ask('How long?'));
+
+      const resumed = await resumeCheckin(db, await offerFor(papa), again);
+
+      expect(resumed.turn.complaint).toBe('I feel tired');
+      expect((await getCheckin(db, checkinId))?.complaint).toBe('I feel tired');
+    });
+  });
+
+  it('a practice check-in is still resumed by replay, through the same function', async () => {
+    const first = new PracticeEngine();
+    const { checkinId } = await beginCheckin(db, papa, first, 'practice', 'English');
+    const original = await send(first, checkinId, CALM[0]);
+    const replay = new PracticeEngine();
+    const reply = jest.spyOn(replay, 'reply');
+
+    const resumed = await resumeCheckin(db, await offerFor(papa), replay);
+
+    expect((replay as CareEngine).resume).toBeUndefined();
+    expect(reply).toHaveBeenCalledWith(CALM[0]);
+    expect(resumed).toMatchObject({ kind: 'practice' });
+    expect(resumed.turn).toEqual(original);
   });
 });

@@ -117,6 +117,7 @@ describe('Result screen: a finished check-in', () => {
 
     await screen.findByRole('header', { name: 'Result for Papa' });
     expect(screen.queryByText('Practice result')).not.toBeOnTheScreen();
+    expect(screen.getByText('AI suggestion — not a medical assessment')).toBeOnTheScreen();
   });
 
   it('leaves a result that is a few days old exactly as it was stored', async () => {
