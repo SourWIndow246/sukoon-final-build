@@ -1,6 +1,8 @@
+import type { ComponentType } from 'react';
 import { StyleSheet, View } from 'react-native';
-import { FlaskConical } from 'lucide-react-native';
+import { FlaskConical, Sparkles } from 'lucide-react-native';
 
+import { AI_BANNER } from '../ai/aiCopy';
 import type { Lang } from '../domain/types';
 import { useTheme } from '../theme/ThemeProvider';
 import { tokens } from '../theme/tokens';
@@ -9,20 +11,40 @@ import { PRACTICE_BANNER, practiceNote } from './chatCopy';
 
 const ICON_SIZE = tokens.space[3];
 
-/** The permanent notice on a practice chat. The English wording is fixed; Hindi and Hinglish add a line beneath. */
-export function PracticeBanner({ lang }: { lang: Lang }) {
+type NoticeProps = {
+  icon: ComponentType<{ color: string; size: number }>;
+  /** The fixed English words, then a line in the person's language if there is one. */
+  lines: string[];
+  testID: string;
+};
+
+/** A permanent notice at the top of a chat. */
+function Notice({ icon: Icon, lines, testID }: NoticeProps) {
   const { c } = useTheme();
-  const note = practiceNote(lang);
 
   return (
-    <View style={[styles.banner, { backgroundColor: c.raised, borderColor: c.line }]} testID="practice-banner">
-      <FlaskConical color={c.accent} size={ICON_SIZE} />
+    <View style={[styles.banner, { backgroundColor: c.raised, borderColor: c.line }]} testID={testID}>
+      <Icon color={c.accent} size={ICON_SIZE} />
       <View style={styles.words}>
-        <Text variant="caption">{PRACTICE_BANNER}</Text>
-        {note === null ? null : <Text variant="caption">{note}</Text>}
+        {lines.map((line) => (
+          <Text key={line} variant="caption">
+            {line}
+          </Text>
+        ))}
       </View>
     </View>
   );
+}
+
+/** The permanent notice on a practice chat. The English wording is fixed; Hindi and Hinglish add a line beneath. */
+export function PracticeBanner({ lang }: { lang: Lang }) {
+  const note = practiceNote(lang);
+  return <Notice icon={FlaskConical} lines={note === null ? [PRACTICE_BANNER] : [PRACTICE_BANNER, note]} testID="practice-banner" />;
+}
+
+/** The permanent notice on a smart (AI) chat, in its fixed English wording. */
+export function AiBanner() {
+  return <Notice icon={Sparkles} lines={[AI_BANNER]} testID="ai-banner" />;
 }
 
 const styles = StyleSheet.create({

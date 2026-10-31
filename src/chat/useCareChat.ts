@@ -13,6 +13,7 @@ import type { CareEngine, EngineTurn } from '../engine/CareEngine';
 import { currentWeather } from '../weather/weather';
 import {
   beginCheckin,
+  kindOf,
   openCheckin,
   persistTurn,
   readStartLanguage,
@@ -20,6 +21,7 @@ import {
   type OpenSession,
   type ResumeOffer,
 } from './careSession';
+import { chooseEngineKind, type EngineKind } from './engineChoice';
 
 export type ChatMessage = {
   /** Stable for as long as the screen is open, so a bubble keeps its place and its animation. */
@@ -46,6 +48,8 @@ export type CareChat = {
   /** The language for the screen's own words: the start language, then whatever the person writes in. */
   lang: Lang;
   messages: ChatMessage[];
+  /** Which engine the open (or waiting) check-in runs on; null until one is known. */
+  kind: EngineKind | null;
   /**
    * Tap-to-answer choices for the latest question. Empty when the person types, when the chat is
    * over, and while an answer is being sent, so the buttons of a question never outlive its answer.
@@ -73,8 +77,8 @@ export type CareChat = {
   continueLast: () => Promise<void>;
   /** Leave the waiting check-in as it is and begin a new one. */
   startFresh: () => Promise<void>;
-  /** After a result: begin another check-in with a fresh engine. */
-  startNew: (engine: CareEngine) => Promise<void>;
+  /** After a result: begin another check-in, with a fresh engine of the kind chosen now. */
+  startNew: () => Promise<void>;
 };
 
 /** The next step of a reply that did not finish. */
@@ -82,6 +86,7 @@ type Pending = { kind: 'reply'; text: string } | { kind: 'turn'; turn: EngineTur
 
 type State = {
   status: ChatStatus;
+  kind: EngineKind | null;
   member: Member | null;
   checkinId: string | null;
   messages: ChatMessage[];
@@ -94,6 +99,7 @@ type State = {
 
 const INITIAL: State = {
   status: 'loading',
+  kind: null,
   member: null,
   checkinId: null,
   messages: [],
@@ -126,14 +132,17 @@ const freshLive = (): Live => ({
 });
 
 /**
- * Run one check-in for `memberId`. `engine` is the one for this check-in; it is read once, and
- * `startNew` hands over the next one.
+ * Run one check-in for `memberId`. `makeEngine` gives a fresh engine of a kind: a new check-in uses
+ * the kind chosen at that moment (the AI only when it is allowed and reachable), and one carried on
+ * uses the kind it was begun with.
  */
-export function useCareChat(memberId: string, engine: CareEngine): CareChat {
+export function useCareChat(memberId: string, makeEngine: (kind: EngineKind) => CareEngine): CareChat {
   const db = useDb();
   const [state, setState] = useState<State>(INITIAL);
 
-  const engineRef = useRef(engine);
+  // The engine of the check-in on the screen; it is set when a check-in is shown.
+  const engineRef = useRef<CareEngine | null>(null);
+  const makeEngineRef = useRef(makeEngine);
   // A ref, not state: two taps in one frame must see the first already under way.
   const busyRef = useRef(false);
   const keyRef = useRef(0);
@@ -172,22 +181,25 @@ export function useCareChat(memberId: string, engine: CareEngine): CareChat {
 
   const show = useCallback(
     (runId: number, session: OpenSession) => {
+      engineRef.current = session.engine;
       live.current = {
         ...live.current,
         member: session.member,
         checkinId: session.checkinId,
         startLanguage: session.startLanguage,
         finished: session.turn.result !== undefined,
-        pending: null,
+        // A saved answer whose reply could not be worked out: `retry` picks up from there.
+        pending: session.unanswered === undefined ? null : { kind: 'reply', text: session.unanswered },
         offer: null,
       };
       setStatus(runId, 'chatting', {
+        kind: session.kind,
         member: session.member,
         checkinId: session.checkinId,
         messages: session.messages.map((message) => bubble(message.role, message.text)),
         turn: session.turn,
         startLanguage: session.startLanguage,
-        error: null,
+        error: session.unanswered === undefined ? null : 'reply',
         resumable: null,
       });
       // Only a chat with nothing said in it yet is new: read out its opening line. A chat that is
@@ -221,7 +233,9 @@ export function useCareChat(memberId: string, engine: CareEngine): CareChat {
       live.current = freshLive();
       patch(runId, INITIAL);
       try {
-        const opening = await openCheckin(db, memberId, engineRef.current, () => currentWeather(db));
+        const opening = await openCheckin(db, memberId, makeEngineRef.current, await chooseEngineKind(db), () =>
+          currentWeather(db),
+        );
         if (opening.kind === 'missing') return setStatus(runId, 'missing');
         if (opening.kind === 'ready') return show(runId, opening.session);
 
@@ -230,6 +244,7 @@ export function useCareChat(memberId: string, engine: CareEngine): CareChat {
         live.current.member = offer.member;
         live.current.startLanguage = offer.startLanguage;
         setStatus(runId, 'resume', {
+          kind: kindOf(offer.checkin),
           member: offer.member,
           startLanguage: offer.startLanguage,
           resumable: { complaint: offer.checkin.complaint, startedAt: offer.checkin.startedAt },
@@ -255,12 +270,13 @@ export function useCareChat(memberId: string, engine: CareEngine): CareChat {
   const advance = useCallback(
     async (runId: number, step: Pending) => {
       const checkinId = live.current.checkinId;
-      if (checkinId === null) return;
+      const engine = engineRef.current;
+      if (checkinId === null || engine === null) return;
 
       let turn: EngineTurn;
       if (step.kind === 'reply') {
         try {
-          turn = await engineRef.current.reply(step.text);
+          turn = await engine.reply(step.text);
         } catch {
           live.current.pending = step;
           patch(runId, { error: 'reply' });
@@ -330,7 +346,8 @@ export function useCareChat(memberId: string, engine: CareEngine): CareChat {
         const { offer } = live.current;
         if (live.current.status !== 'resume' || offer === null) return;
         try {
-          show(runId, await resumeCheckin(db, offer, engineRef.current));
+          // The check-in's own kind decides, whatever is chosen now.
+          show(runId, await resumeCheckin(db, offer, makeEngineRef.current(kindOf(offer.checkin))));
         } catch {
           setStatus(runId, 'failed');
         }
@@ -344,9 +361,17 @@ export function useCareChat(memberId: string, engine: CareEngine): CareChat {
         const { offer } = live.current;
         if (live.current.status !== 'resume' || offer === null) return;
         try {
+          const kind = await chooseEngineKind(db);
           show(
             runId,
-            await beginCheckin(db, offer.member, engineRef.current, offer.startLanguage, await currentWeather(db)),
+            await beginCheckin(
+              db,
+              offer.member,
+              makeEngineRef.current(kind),
+              kind,
+              offer.startLanguage,
+              await currentWeather(db),
+            ),
           );
         } catch {
           setStatus(runId, 'failed');
@@ -356,15 +381,18 @@ export function useCareChat(memberId: string, engine: CareEngine): CareChat {
   );
 
   const startNew = useCallback(
-    (next: CareEngine) =>
+    () =>
       exclusive(async (runId) => {
         const { member } = live.current;
         if (member === null) return;
-        engineRef.current = next;
         try {
-          // The language setting may have changed since this chat opened.
+          // The language and the engine choice may have changed since this chat opened.
           const startLanguage = await readStartLanguage(db);
-          show(runId, await beginCheckin(db, member, next, startLanguage, await currentWeather(db)));
+          const kind = await chooseEngineKind(db);
+          show(
+            runId,
+            await beginCheckin(db, member, makeEngineRef.current(kind), kind, startLanguage, await currentWeather(db)),
+          );
         } catch {
           setStatus(runId, 'failed');
         }
@@ -389,6 +417,7 @@ export function useCareChat(memberId: string, engine: CareEngine): CareChat {
     member: state.member,
     lang,
     messages: state.messages,
+    kind: state.kind,
     options: turn !== null && turn.result === undefined && !waitingForRetry && !state.busy ? turn.options : [],
     answered: turn?.answered ?? 0,
     expected: turn?.expected ?? 0,
