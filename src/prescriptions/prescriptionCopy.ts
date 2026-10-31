@@ -24,6 +24,7 @@ export const PHOTO_FAILED = 'Could not use that photo. Please try again.';
 export const NO_MEMBERS = 'Add a family member first, then you can add their prescription.';
 
 export const PRESCRIPTIONS = 'Prescriptions';
-export const OPEN_PHOTO = 'Open the photo of the prescription';
+/** The thumbnail's name, with the visit's date (as it is shown) so each one reads differently. */
+export const openPhotoLabel = (date: string) => `Open the photo of the prescription from ${date}`;
 export const PHOTO_VIEWER = 'Photo of the prescription, full size';
 export const CLOSE_PHOTO = 'Close';

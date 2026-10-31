@@ -4,7 +4,7 @@ import { Image, Pressable, StyleSheet, View } from 'react-native';
 import type { Prescription } from '../../db/prescriptions';
 import { formatDay } from '../../domain/dateText';
 import { PhotoViewer } from '../../prescriptions/PhotoViewer';
-import { OPEN_PHOTO, PRESCRIPTIONS } from '../../prescriptions/prescriptionCopy';
+import { PRESCRIPTIONS, openPhotoLabel } from '../../prescriptions/prescriptionCopy';
 import { useTheme } from '../../theme/ThemeProvider';
 import { tokens } from '../../theme/tokens';
 import { Card } from '../../ui/Card';
@@ -25,7 +25,7 @@ function PrescriptionRow({ prescription, onOpenPhoto }: { prescription: Prescrip
       </View>
       {photoPath === null ? null : (
         <Pressable
-          accessibilityLabel={OPEN_PHOTO}
+          accessibilityLabel={openPhotoLabel(formatDay(visitDate))}
           accessibilityRole="button"
           onPress={() => onOpenPhoto(photoPath)}
           style={styles.thumbnailButton}
