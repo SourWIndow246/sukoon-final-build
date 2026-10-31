@@ -33,7 +33,7 @@ import {
 import { visitDateText } from '../../src/prescriptions/visitDate';
 import { member } from '../db/fixtures';
 import { copied, deleted, files, resetFiles, uncopyable } from '../export/fakeFileSystem';
-import { closeDb, freshDb } from './../screens/currentDb';
+import { TEST_ACCOUNT_ID, closeDb, freshDb } from './../screens/currentDb';
 import { renderScreens } from './../screens/harness';
 
 jest.mock('../../src/db/DbProvider', () => jest.requireActual('../screens/currentDb').dbProviderMock);
@@ -339,7 +339,8 @@ describe('Add a prescription: the photo', () => {
     expect(copied).toHaveLength(1);
     const [from, to] = copied[0];
     expect(from).toBe(PICKED);
-    expect(to).toMatch(/\/prescriptions\/uuid-\d+\.jpg$/);
+    // Kept in the signed-in account's own folder.
+    expect(to).toMatch(new RegExp(`^file:///data/document/prescriptions/${TEST_ACCOUNT_ID}/uuid-\\d+\\.jpg$`));
     expect(image.props.source).toEqual({ uri: to });
     expect(mockPicker.launchImageLibraryAsync).toHaveBeenCalledWith(
       expect.objectContaining({ mediaTypes: ['images'], quality: 0.7 }),
