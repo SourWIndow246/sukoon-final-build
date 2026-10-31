@@ -14,6 +14,7 @@ import type { OpenDb } from '../../src/db/Db';
 import { migrate } from '../../src/db/migrations';
 import { saveMember } from '../../src/db/members';
 import { addPrescription } from '../../src/db/prescriptions';
+import { setSetting } from '../../src/db/settings';
 import { heatTip, prescriptionLine, weatherLine } from '../../src/domain/careCopy';
 import { questionBanks } from '../../src/domain/questions';
 import type { Member } from '../../src/domain/types';
@@ -206,5 +207,62 @@ describe('openCheckin', () => {
 
     expect(opening.kind).toBe('ask');
     expect(lookup).not.toHaveBeenCalled();
+  });
+
+  describe('a check-in left with nothing said', () => {
+    const rx = {
+      memberId: 'papa',
+      visitDate: '2026-10-12',
+      doctor: 'Dr Sharma',
+      medicines: ['Paracetamol'],
+      notes: '',
+      photoPath: null,
+    };
+
+    beforeEach(async () => {
+      await setSetting(db, 'language', 'English');
+    });
+
+    async function openReady(weatherNow: () => Promise<Weather | null>) {
+      const opening = await openCheckin(db, 'papa', new PracticeEngine(), weatherNow);
+      if (opening.kind !== 'ready') throw new Error('expected a ready session');
+      return opening.session;
+    }
+
+    it('is replaced, so a prescription added since is in the new opening', async () => {
+      const first = await openReady(async () => null);
+      expect(first.turn.message).not.toContain('prescription');
+      await addPrescription(db, rx);
+
+      const second = await openReady(async () => null);
+
+      expect(second.checkinId).not.toBe(first.checkinId);
+      expect(second.messages).toHaveLength(1);
+      expect(second.turn.message).toContain(prescriptionLine({ visitDate: '2026-10-12', doctor: 'Dr Sharma' }, 'English'));
+      expect(second.messages[0].text).toBe(second.turn.message);
+      expect((await messagesFor(db, second.checkinId))[0].text).toBe(second.turn.message);
+    });
+
+    it('is replaced, so weather switched on since is in the new opening and stored', async () => {
+      const first = await openReady(async () => null);
+      expect(first.turn.message).not.toContain('Weather');
+
+      const second = await openReady(async () => HOT);
+
+      expect(second.turn.message).toContain(weatherLine(HOT, 'English'));
+      expect((await getCheckin(db, second.checkinId))?.weather).toEqual(HOT);
+    });
+
+    it('never piles up: exactly one unfinished check-in, and the old one and its messages are gone', async () => {
+      const first = await openReady(async () => null);
+      await openReady(async () => null);
+      const third = await openReady(async () => null);
+
+      expect(await getCheckin(db, first.checkinId)).toBeNull();
+      expect(await messagesFor(db, first.checkinId)).toEqual([]);
+      const rows = await db.all<{ id: string }>('SELECT id FROM checkins WHERE member_id = ?', ['papa']);
+      expect(rows.map((r) => r.id)).toEqual([third.checkinId]);
+      expect((await unfinishedFor(db, 'papa'))?.id).toBe(third.checkinId);
+    });
   });
 });

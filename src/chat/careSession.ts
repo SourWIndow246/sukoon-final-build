@@ -4,9 +4,9 @@
 import {
   addMessage,
   finishCheckin,
+  deleteCheckin,
   lastFinishedFor,
   messagesFor,
-  restartCheckin,
   setComplaint,
   startCheckin,
   unfinishedFor,
@@ -140,9 +140,9 @@ export async function resumeCheckin(
 
 /**
  * Open the chat for a member. A practice check-in left open with something said in it is offered
- * back to the person. One with nothing said yet is simply carried on, dated from now, so opening
- * and closing the chat never piles up empty check-ins. Anything else starts a new check-in, with
- * the weather `weatherNow` finds, which is only asked for then.
+ * back to the person. One with nothing said yet is replaced by a new one, so opening and closing
+ * the chat never piles up empty check-ins and the opening is always current. Anything else starts
+ * a new check-in too. A new check-in gets the weather `weatherNow` finds, which is only asked for then.
  */
 export async function openCheckin(
   db: Db,
@@ -164,8 +164,9 @@ export async function openCheckin(
   const offer: ResumeOffer = { member, checkin: unfinished, stored, startLanguage };
   if (stored.some((message) => message.role === 'user')) return { kind: 'ask', offer };
 
-  // Nothing was said, so this is a new check-in in all but its row: date it from now, or History
-  // would show it as started whenever the chat was first opened.
-  await restartCheckin(db, unfinished.id);
-  return { kind: 'ready', session: await resumeCheckin(db, offer, engine) };
+  // Nothing was said, so there is nothing to carry on. Replace it with a fresh one: dated from now,
+  // and opening with today's weather, latest prescription and language, which may have changed since
+  // the chat was first opened. Opening and closing the chat still never piles up empty check-ins.
+  await deleteCheckin(db, unfinished.id);
+  return { kind: 'ready', session: await beginCheckin(db, member, engine, startLanguage, await weatherNow()) };
 }

@@ -904,21 +904,22 @@ describe('coming back to an unfinished check-in', () => {
 
     const { result } = await openChat(fakeEngine());
 
-    // The newest one has nothing said in it yet, so it is simply carried on.
+    // The newest one has nothing said in it yet, so it is replaced by a fresh one, not offered back.
     expect(result.current.status).toBe('chatting');
     expect(await listCheckins(db)).toHaveLength(2);
   });
 
-  it('carries on quietly, without asking, when nothing was said yet, and does not pile up empty check-ins', async () => {
+  it('replaces an empty check-in quietly, without asking, and does not pile up empty check-ins', async () => {
     await leaveOpen('barely-started', []);
     const engine = fakeEngine(firstQuestion);
 
     const { result } = await openChat(engine);
 
     expect(result.current.status).toBe('chatting');
-    expect(result.current.checkinId).toBe('barely-started');
+    expect(result.current.checkinId).not.toBe('barely-started');
     expect(await listCheckins(db)).toHaveLength(1);
-    expect(await savedTexts('barely-started')).toEqual([['assistant', opening.message]]);
+    expect(await getCheckin(db, 'barely-started')).toBeNull();
+    expect(await savedTexts(result.current.checkinId as string)).toEqual([['assistant', opening.message]]);
 
     await act(async () => {
       await result.current.send('stomach ache');
@@ -926,16 +927,17 @@ describe('coming back to an unfinished check-in', () => {
     expect(engine.reply).toHaveBeenCalledWith('stomach ache');
   });
 
-  it('dates a carried-on empty check-in from now, not from when it was first opened', async () => {
+  it('dates the replacement of an empty check-in from now, not from when it was first opened', async () => {
     await startCheckin(db, 'papa', true, { newId: () => 'old-empty', now: () => '2026-01-01T09:00:00.000Z' });
     await addMessage(db, 'old-empty', { role: 'assistant', text: opening.message });
     const before = Date.now();
 
     const { result } = await openChat(fakeEngine());
 
-    expect(result.current.checkinId).toBe('old-empty');
-    const checkin = await getCheckin(db, 'old-empty');
+    expect(result.current.checkinId).not.toBe('old-empty');
+    const checkin = await getCheckin(db, result.current.checkinId as string);
     expect(Date.parse(checkin?.startedAt as string)).toBeGreaterThanOrEqual(before);
+    expect(await getCheckin(db, 'old-empty')).toBeNull();
     expect(await listCheckins(db)).toHaveLength(1);
   });
 
@@ -953,13 +955,14 @@ describe('coming back to an unfinished check-in', () => {
     expect((await getCheckin(db, 'old-chat'))?.startedAt).toBe('2026-01-01T09:00:00.000Z');
   });
 
-  it('adds the opening line when an empty check-in was left without one', async () => {
+  it('gives the opening line when an empty check-in was left without one', async () => {
     await startCheckin(db, 'papa', true, { newId: () => 'no-opening', now: () => new Date().toISOString() });
 
     const { result } = await openChat(fakeEngine());
 
-    expect(result.current.checkinId).toBe('no-opening');
-    expect(await savedTexts('no-opening')).toEqual([['assistant', opening.message]]);
+    expect(result.current.checkinId).not.toBe('no-opening');
+    expect(await listCheckins(db)).toHaveLength(1);
+    expect(await savedTexts(result.current.checkinId as string)).toEqual([['assistant', opening.message]]);
   });
 
   it('ignores an unfinished check-in that is not a practice one', async () => {
