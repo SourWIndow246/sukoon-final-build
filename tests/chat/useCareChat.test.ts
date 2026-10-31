@@ -7,6 +7,7 @@ import { act, renderHook, waitFor } from '@testing-library/react-native';
 
 import { getSupabase, readCachedUserId } from '../../src/auth/supabase';
 import type { EngineKind } from '../../src/chat/engineChoice';
+import { persistTurn } from '../../src/chat/careSession';
 import { useCareChat } from '../../src/chat/useCareChat';
 import {
   addMessage,
@@ -572,6 +573,39 @@ describe('announcing new assistant turns to a screen reader', () => {
     await openChat(fakeEngine());
 
     expect(announced()).toEqual([opening.message]);
+  });
+});
+
+describe('a reply that lands after another reply was saved', () => {
+  it('is not saved again, and the check-in is not finished twice', async () => {
+    let release: (turn: EngineTurn) => void = () => undefined;
+    const engine = {
+      start: jest.fn(async () => opening),
+      reply: jest.fn((_text: string) => new Promise<EngineTurn>((resolve) => (release = resolve))),
+    } satisfies CareEngine;
+    const { result } = await openChat(engine);
+    const id = result.current.checkinId as string;
+
+    let sent: Promise<boolean> = Promise.resolve(false);
+    await act(async () => {
+      sent = result.current.send('stomach ache');
+      await waitFor(() => expect(engine.reply).toHaveBeenCalled());
+    });
+    // The same answer was picked up again elsewhere and its reply (the end of the check-in) was saved first.
+    await persistTurn(db, id, closing);
+
+    await act(async () => {
+      release(secondQuestion);
+      await sent;
+    });
+
+    expect(await savedTexts(id)).toEqual([
+      ['assistant', opening.message],
+      ['user', 'stomach ache'],
+      ['assistant', closing.message],
+    ]);
+    expect(result.current.error).toBeNull();
+    expect((await getCheckin(db, id))?.endedAt).not.toBeNull();
   });
 });
 

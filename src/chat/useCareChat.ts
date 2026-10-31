@@ -15,7 +15,7 @@ import {
   beginCheckin,
   kindOf,
   openCheckin,
-  persistTurn,
+  persistReply,
   readStartLanguage,
   resumeCheckin,
   type OpenSession,
@@ -287,7 +287,12 @@ export function useCareChat(memberId: string, makeEngine: (kind: EngineKind) => 
       }
 
       try {
-        await persistTurn(db, checkinId, turn);
+        // Not saved when another reply to this answer is already stored (a slow reply that landed
+        // after the person came back): the chat shows what is stored, not this one.
+        if (!(await persistReply(db, checkinId, turn))) {
+          live.current.pending = null;
+          return;
+        }
       } catch {
         live.current.pending = { kind: 'turn', turn };
         patch(runId, { error: 'reply' });

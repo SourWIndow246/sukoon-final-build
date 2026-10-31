@@ -69,14 +69,33 @@ export type Opening =
   | { kind: 'ask'; offer: ResumeOffer }
   | { kind: 'ready'; session: OpenSession };
 
+async function saveTurn(db: Db, checkinId: string, turn: EngineTurn): Promise<void> {
+  if (turn.complaint !== undefined) await setComplaint(db, checkinId, turn.complaint);
+  await addMessage(db, checkinId, { role: 'assistant', text: turn.message, options: turn.options });
+  if (turn.result !== undefined) await finishCheckin(db, checkinId, turn.result);
+}
+
 /** Save one engine turn: the complaint it carries, its message, and the result that ends the check-in. */
 export async function persistTurn(db: Db, checkinId: string, turn: EngineTurn): Promise<void> {
   // All or nothing, so a turn that fails to save leaves no half of it behind to be saved twice.
+  await db.tx(() => saveTurn(db, checkinId, turn));
+}
+
+/**
+ * Save the reply to what the person just said, but only if what the person just said is still the
+ * last thing stored. A slow smart reply can arrive after the person left and came back, when the
+ * answer was already sent again and its reply saved; saving this one too would leave two replies in a
+ * row and end the check-in twice. Returns whether the reply was saved.
+ */
+export async function persistReply(db: Db, checkinId: string, turn: EngineTurn): Promise<boolean> {
+  let saved = false;
   await db.tx(async () => {
-    if (turn.complaint !== undefined) await setComplaint(db, checkinId, turn.complaint);
-    await addMessage(db, checkinId, { role: 'assistant', text: turn.message, options: turn.options });
-    if (turn.result !== undefined) await finishCheckin(db, checkinId, turn.result);
+    const stored = await messagesFor(db, checkinId);
+    if (stored[stored.length - 1]?.role !== 'user') return;
+    await saveTurn(db, checkinId, turn);
+    saved = true;
   });
+  return saved;
 }
 
 /** The kind of engine a check-in was begun with, which is the kind that carries it on. */
@@ -171,9 +190,14 @@ export async function resumeCheckin(
     } catch {
       return session(turn, last.text);
     }
-    await persistTurn(db, checkin.id, reply);
-    messages.push({ role: 'assistant', text: reply.message });
-    return session(reply);
+    if (await persistReply(db, checkin.id, reply)) {
+      messages.push({ role: 'assistant', text: reply.message });
+      return session(reply);
+    }
+    // A reply to the same answer was saved while this one was being worked out: show what is stored.
+    const current = await messagesFor(db, checkin.id);
+    messages.splice(0, messages.length, ...current.map(({ role, text }) => ({ role, text })));
+    return session(await engine.resume(ctx, current));
   }
 
   let turn = await engine.start(ctx);
