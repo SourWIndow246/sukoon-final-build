@@ -7,6 +7,7 @@ import {
   beginCheckin,
   kindOf,
   openCheckin,
+  persistReply,
   persistTurn,
   resumeCheckin,
   type ResumeOffer,
@@ -146,6 +147,44 @@ describe('the latest prescription', () => {
     expect(resumed.turn).toEqual(original);
     // What was said the first time is what stays on screen.
     expect(resumed.messages[0].text).not.toContain('prescription');
+  });
+});
+
+describe('persistReply', () => {
+  const reply: EngineTurn = { message: 'Any fever?', options: ['Yes', 'No'], answered: 1, expected: 8 };
+
+  async function checkinWith(...roles: ('user' | 'assistant')[]) {
+    const id = await startCheckin(db, papa.id, false);
+    for (const role of roles) await addMessage(db, id, { role, text: `${role} says` });
+    return id;
+  }
+
+  it("saves the reply when the last stored message is the person's", async () => {
+    const id = await checkinWith('assistant', 'user');
+    await expect(persistReply(db, id, reply)).resolves.toBe(true);
+    expect((await messagesFor(db, id)).map((m) => m.role)).toEqual(['assistant', 'user', 'assistant']);
+  });
+
+  it('saves nothing when the last stored message is already a reply', async () => {
+    const id = await checkinWith('assistant', 'user', 'assistant');
+    await expect(persistReply(db, id, reply)).resolves.toBe(false);
+    expect(await messagesFor(db, id)).toHaveLength(3);
+  });
+
+  it('does not end the check-in a second time', async () => {
+    const id = await checkinWith('assistant', 'user', 'assistant');
+    const closing: EngineTurn = {
+      ...reply,
+      result: { light: 'green', heading: 'Fine', reasons: [], doNow: [], watchFor: [], howToWatch: [], doctor: '', practice: false },
+    };
+    await expect(persistReply(db, id, closing)).resolves.toBe(false);
+    expect((await getCheckin(db, id))?.endedAt).toBeNull();
+  });
+
+  it('saves nothing for a check-in with no messages', async () => {
+    const id = await checkinWith();
+    await expect(persistReply(db, id, reply)).resolves.toBe(false);
+    expect(await messagesFor(db, id)).toHaveLength(0);
   });
 });
 
@@ -452,6 +491,33 @@ describe('smart (AI) check-ins', () => {
         'A day',
         'Any fever?',
       ]);
+    });
+
+    it('does not save a second reply when one landed while it was waiting for the model', async () => {
+      const id = await leaveAiOpen();
+      await addMessage(db, id, { role: 'user', text: 'A day' });
+      let release: (turn: ModelTurn) => void = () => undefined;
+      const slow = jest.fn((_req: ChatRequest) => new Promise<ModelTurn>((resolve) => (release = resolve)));
+      const again = new AiEngine(slow);
+
+      const pending = resumeCheckin(db, await offerFor(papa), again);
+      for (let i = 0; i < 100 && slow.mock.calls.length === 0; i++) await new Promise((r) => setTimeout(r, 0));
+      expect(slow).toHaveBeenCalledTimes(1);
+      // The reply from the earlier, slower call lands first.
+      await persistTurn(db, id, { message: 'Landed first', options: [], answered: 2, expected: 8 });
+      release(ask('Landed second'));
+      const resumed = await pending;
+
+      expect((await messagesFor(db, id)).map((m) => [m.role, m.text])).toEqual([
+        ['assistant', expect.any(String)],
+        ['user', 'I feel tired'],
+        ['assistant', 'How long has it been?'],
+        ['user', 'A day'],
+        ['assistant', 'Landed first'],
+      ]);
+      expect(resumed.messages.at(-1)).toEqual({ role: 'assistant', text: 'Landed first' });
+      expect(resumed.turn.message).toBe('Landed first');
+      expect(resumed.unanswered).toBeUndefined();
     });
 
     it('offline, opens on the answer with it still unanswered and saves nothing more', async () => {
