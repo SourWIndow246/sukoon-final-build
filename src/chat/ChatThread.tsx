@@ -2,6 +2,7 @@ import { useEffect, useRef } from 'react';
 import { Keyboard, ScrollView, StyleSheet, View, type ScrollViewInstance } from 'react-native';
 import { useReducedMotion } from 'react-native-reanimated';
 
+import { AI_RESULT_TAG } from '../ai/aiCopy';
 import { DISCLAIMER } from '../auth/consent';
 import { lightHeadline } from '../domain/lightWords';
 import { tokens } from '../theme/tokens';
@@ -60,7 +61,7 @@ export function ChatThread({ chat, onOpenResult, onStartNew }: ChatThreadProps) 
         <TrafficLight
           light={light}
           label={light === undefined ? listeningLabel(lang) : lightHeadline(light, lang)}
-          sub={light === undefined ? listeningSub(lang) : result?.practice ? PRACTICE_RESULT : ''}
+          sub={light === undefined ? listeningSub(lang) : result?.practice ? PRACTICE_RESULT : AI_RESULT_TAG}
         />
         <ProgressLine answered={answered} expected={expected} label={progressLabel(lang, answered, expected)} />
       </View>

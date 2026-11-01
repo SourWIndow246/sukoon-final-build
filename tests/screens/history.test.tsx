@@ -125,9 +125,9 @@ describe('History: the list', () => {
     await screen.findAllByTestId('history-row');
 
     expect(rowLabels()).toEqual([
-      `Papa, Observe, ${formatDate(dayAt(1))}, yesterday`,
-      `Dadi, Urgent, ${formatDate(dayAt(3))}, 3 days ago`,
-      `Papa, Care at home, ${formatDate(dayAt(20))}, 20 days ago`,
+      `Papa, Observe, ${formatDate(dayAt(1))}, yesterday, AI check-in`,
+      `Dadi, Urgent, ${formatDate(dayAt(3))}, 3 days ago, AI check-in`,
+      `Papa, Care at home, ${formatDate(dayAt(20))}, 20 days ago, AI check-in`,
     ]);
   });
 
@@ -137,7 +137,7 @@ describe('History: the list', () => {
 
     const row = (await screen.findAllByTestId('history-row'))[0];
     expect(within(row).getByText('Dadi')).toBeOnTheScreen();
-    expect(within(row).getByText(`${formatDate(dayAt(3))} · 3 days ago`)).toBeOnTheScreen();
+    expect(within(row).getByText(`${formatDate(dayAt(3))} · 3 days ago · AI`)).toBeOnTheScreen();
     expect(within(row).getByText('Urgent')).toBeOnTheScreen();
     expect(within(row).getByRole('image')).toBeOnTheScreen();
     expect(within(row).getByTestId('history-dot')).toHaveStyle({ backgroundColor: dark.red });
@@ -150,6 +150,18 @@ describe('History: the list', () => {
     const row = (await screen.findAllByTestId('history-row'))[0];
     expect(within(row).getByText(`${formatDate(dayAt(2))} · 2 days ago · Practice`)).toBeOnTheScreen();
     expect(row.props.accessibilityLabel).toMatch(/practice check-in$/);
+  });
+
+  it('marks a smart (AI) check-in with an AI tag, in words, and a practice one with the practice tag only', async () => {
+    await checkin('papa', 2, 'green', false);
+    await checkin('dadi', 3, 'green', true);
+    await openHistory();
+
+    const rows = await screen.findAllByTestId('history-row');
+    expect(within(rows[0]).getByText(`${formatDate(dayAt(2))} · 2 days ago · AI`)).toBeOnTheScreen();
+    expect(rows[0].props.accessibilityLabel).toMatch(/AI check-in$/);
+    expect(within(rows[1]).getByText(`${formatDate(dayAt(3))} · 3 days ago · Practice`)).toBeOnTheScreen();
+    expect(rows[1].props.accessibilityLabel).not.toMatch(/AI check-in/);
   });
 
   it('shows a check-in that was never finished as "Not finished", with an empty ring and no colour', async () => {

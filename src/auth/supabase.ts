@@ -1,5 +1,6 @@
-// The one Supabase client. Only its sign-in calls use the network in this stage; health data
-// stays on the phone.
+// The one Supabase client. Its sign-in calls use the network, and so does the smart (AI) chat: with
+// the person's consent, `care-chat` receives the conversation and the member's health details (never
+// the name). Everything else, including every saved check-in, stays on the phone.
 
 import 'react-native-url-polyfill/auto';
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';

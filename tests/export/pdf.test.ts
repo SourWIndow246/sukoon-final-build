@@ -182,10 +182,31 @@ describe('memberReportHtml: check-ins', () => {
     expect(html).toContain('Practice conversation — not a medical assessment');
   });
 
-  it('leaves the practice wording out of a real check-in', () => {
+  it('leaves the practice wording out of a smart-chat check-in, and labels it an AI suggestion', () => {
     const html = memberReportHtml(mother, [checkin({ practice: false })], generatedAt);
 
     expect(html).not.toContain('Practice');
+    expect(html).toContain('AI suggestion — not a medical assessment');
+  });
+
+  it('does not call a practice check-in an AI suggestion, nor one that does not say what it was', () => {
+    const practice = memberReportHtml(mother, [checkin({ practice: true })], generatedAt);
+    const unsaid = memberReportHtml(mother, [checkin({ practice: undefined })], generatedAt);
+
+    expect(practice).not.toContain('AI suggestion');
+    expect(unsaid).not.toContain('AI suggestion');
+    expect(unsaid).not.toContain('Practice');
+  });
+
+  it('labels a practice result that sits on a check-in marked as not practice as practice only', () => {
+    const html = memberReportHtml(
+      mother,
+      [checkin({ practice: false, s: suggestion('yellow', { practice: true }) })],
+      generatedAt,
+    );
+
+    expect(html).toContain('Practice result');
+    expect(html).not.toContain('AI suggestion');
   });
 });
 

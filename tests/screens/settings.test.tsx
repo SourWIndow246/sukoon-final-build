@@ -59,6 +59,7 @@ describe('Settings: what is on the page', () => {
       'Appearance',
       'Easy reading',
       'Use local weather',
+      'Smart chat (AI)',
       'Chat language',
       'Plan',
       'About Sukoon',

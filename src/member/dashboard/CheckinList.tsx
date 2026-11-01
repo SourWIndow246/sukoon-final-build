@@ -22,7 +22,7 @@ function firstLine(complaint: string): string {
 
 /** The words a screen reader says for a row, in place of the dot and the layout. */
 function spoken(word: string, when: string, practice: boolean, complaint: string): string {
-  return [word, when, practice ? 'practice check-in' : '', complaint].filter((part) => part !== '').join(', ');
+  return [word, when, practice ? 'practice check-in' : 'AI check-in', complaint].filter((part) => part !== '').join(', ');
 }
 
 function CheckinRow({ checkin }: { checkin: Checkin }) {
@@ -52,7 +52,7 @@ function CheckinRow({ checkin }: { checkin: Checkin }) {
             {word}
           </Text>
           <Text variant="caption" muted>
-            {checkin.practice ? `${when} · Practice` : when}
+            {`${when} · ${checkin.practice ? 'Practice' : 'AI'}`}
           </Text>
         </View>
         {complaint === '' ? null : (
