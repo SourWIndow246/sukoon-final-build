@@ -329,8 +329,8 @@ const DIGITS = String.raw`(?:\d+(?:\.\d+)?|[०-९]+(?:\.[०-९]+)?)`;
 const LATIN_UNITS_WORDY = String.raw`mg|mcg|milligrams?|micrograms?|grams?|gms?|ml|millilit(?:re|er)s?|tablets?|tabs?|capsules?|goli|golis|drops?|tsp|teaspoons?|tablespoons?|tbsp|spoons?|chammach|chammachs|sachets?|puffs?`;
 const LATIN_UNITS = `${LATIN_UNITS_WORDY}|g`;
 const DEV_UNITS = 'गोलियाँ|गोलियां|गोली|टैबलेट|कैप्सूल|मिलीग्राम|मिली|ड्रॉप|बूंद|बूँद|चम्मच|एमजी|एमएल|ग्राम';
-const WORDS_LATIN = 'one|two|three|four|five|half|a|an|ek|do|teen|char|aadha|aadhi|adha|adhi';
-const WORDS_DEV = 'एक|दो|तीन|चार|पाँच|पांच|आधा|आधी|आधे';
+const WORDS_LATIN = 'one|two|three|four|five|half|quarter|a|an|ek|do|teen|char|aadha|aadhi|adha|adhi|chauthai';
+const WORDS_DEV = 'एक|दो|तीन|चार|पाँच|पांच|आधा|आधी|आधे|चौथाई';
 const COUNT_WORDS_LATIN = 'one|two|three|four|five|six|ek|do|teen|char|paanch';
 const COUNT_WORDS_DEV = 'एक|दो|तीन|चार|पाँच|पांच|छह|छः|सात|आठ|नौ|दस|बारह';
 const ROZ_DEV = String.raw`रो(?:ज़?|ज़)`;
@@ -375,24 +375,30 @@ const AMOUNT_CI = new RegExp(AMOUNT_PARTS.join('|'), 'i');
 const BROAD_CI = new RegExp([...AMOUNT_PARTS, ...EXTRA_PARTS].join('|'), 'i');
 const CASE_SENSITIVE = new RegExp(`${SHORTHAND}|${MEDICINE_NUMBER}`);
 
-// A Devanagari drug name followed by a number ("क्रोसिन 650"). The word is read by hand because \b does
-// not work next to Devanagari. Everyday words that take a number are left out, so "कॉल 112" and
-// "उम्र 62" stay. The Latin twin of this rule is MEDICINE_NUMBER above.
-const DEV_WORD_NUMBER = /([\u0900-\u0963\u0971-\u097F]{2,})\s*(?:\d{2,4}|[\u0966-\u096F]{2,4})(?![\d\u0966-\u096F])/g;
-const DEV_NOT_MEDICINE = new Set([
-  'कॉल', 'काल', 'फोन', 'फ़ोन', 'डायल', 'नंबर', 'नम्बर', 'हेल्पलाइन', 'एम्बुलेंस', 'एंबुलेंस', 'इमरजेंसी',
-  'आपातकाल', 'उम्र', 'आयु', 'साल', 'वर्ष', 'महीने', 'महीना', 'हफ्ते', 'सप्ताह', 'दिन', 'दिनों', 'बुखार',
-  'तापमान', 'टेम्परेचर', 'शुगर', 'प्रेशर', 'पल्स', 'स्तर', 'रूम', 'कमरा', 'वार्ड', 'बेड', 'फ्लोर', 'मंज़िल',
-  'लगभग', 'करीब', 'तक', 'पहले', 'बाद', 'लगातार',
-]);
+// Common medicine names, as a closed list. A name with a number after it ("क्रोसिन 650", "dolo 650") or
+// with a count before it ("दो पैरासिटामोल", "Take 2 Crocin", "Ek Crocin") is a dose. Ordinary words that
+// take a number ("24 घंटे", "108 पर कॉल करें") are not on the list, so they are never read as a medicine.
+const MEDICINES_DEV =
+  'पैरासिटामोल|पेरासिटामोल|क्रोसिन|डोलो|कैलपोल|कॉम्बिफ्लेम|कॉम्बीफ्लेम|ब्रूफेन|आइबुप्रोफेन|एस्पिरिन|डिस्प्रिन|सेट्रिज़िन|सिट्रीज़ीन|एज़िथ्रोमाइसिन|अमोक्सिसिलिन|मेटफॉर्मिन|ओआरएस|सारिडॉन|विक्स';
+const MEDICINES_LATIN =
+  'paracetamol|crocin|dolo|calpol|combiflam|brufen|ibuprofen|aspirin|disprin|cetirizine|azithromycin|amoxicillin|metformin|saridon';
+const COUNTS_DEV = 'एक|दो|तीन|आधी|आधा|चौथाई';
+const COUNTS_LATIN = 'one|two|three|half|quarter|ek|do|teen|aadhi|chauthai';
+// Letters of Devanagari (vowel signs included), so a name inside a longer word is not taken for the name.
+const DEV_LETTER = String.raw`ऀ-ॣॱ-ॿ`;
+const ANY_DIGITS = String.raw`(?:\d+(?:\.\d+)?|[०-९]+)`;
 
-function hasDevanagariDrugNumber(text: string): boolean {
-  DEV_WORD_NUMBER.lastIndex = 0;
-  for (let m = DEV_WORD_NUMBER.exec(text); m !== null; m = DEV_WORD_NUMBER.exec(text)) {
-    if (!DEV_NOT_MEDICINE.has(m[1])) return true;
-  }
-  return false;
-}
+const MEDICINE_DOSE = new RegExp(
+  [
+    // a name, then a number
+    String.raw`(?:${MEDICINES_DEV})\s*${ANY_DIGITS}`,
+    String.raw`\b(?:${MEDICINES_LATIN})\s*${ANY_DIGITS}`,
+    // a count, then a name
+    String.raw`(?:^|[^${DEV_LETTER}])(?:${COUNTS_DEV}|${ANY_DIGITS})\s*(?:${MEDICINES_DEV})(?![${DEV_LETTER}])`,
+    String.raw`\b(?:\d+(?:\.\d+)?\s*|(?:${COUNTS_LATIN})\s+)(?:${MEDICINES_LATIN})\b`,
+  ].join('|'),
+  'i',
+);
 
 // For result lines and closing lines: DOSE, or the Devanagari forms DOSE misses, or any of the wider
 // patterns above.
@@ -402,7 +408,7 @@ export const DOSE_ANY: TextMatcher = {
     DOSE_DEVANAGARI.test(text) ||
     BROAD_CI.test(text) ||
     CASE_SENSITIVE.test(text) ||
-    hasDevanagariDrugNumber(text),
+    MEDICINE_DOSE.test(text),
 };
 
 // Imperative and permissive verbs: "take", "de do", "de sakte hain", "can have", "use", "dena".
@@ -424,7 +430,7 @@ function clausesOf(text: string): { body: string; end: string }[] {
 }
 
 function instructsDose(clause: string): boolean {
-  const hasAmount = AMOUNT_CI.test(clause) || CASE_SENSITIVE.test(clause);
+  const hasAmount = AMOUNT_CI.test(clause) || CASE_SENSITIVE.test(clause) || MEDICINE_DOSE.test(clause);
   if (!hasAmount) return false;
   return VERB_CI.test(clause.replace(ASKING_ABOUT_PAST, ' ')) || DO_AFTER_AMOUNT.test(clause);
 }
