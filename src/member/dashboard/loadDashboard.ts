@@ -3,6 +3,7 @@
 import type { Db } from '../../db/Db';
 import { listCheckins, type Checkin } from '../../db/checkins';
 import { getMember, listMembers } from '../../db/members';
+import { listPrescriptions, type Prescription } from '../../db/prescriptions';
 import { ancestorFlags, type AncestorFlag } from '../../domain/family';
 import type { Member } from '../../domain/types';
 
@@ -16,20 +17,27 @@ export type FoundDashboard = {
   familyHistory: AncestorFlag[];
   /** The latest few check-ins, newest first. */
   checkins: Checkin[];
+  /** Their prescriptions from doctor visits, newest visit first. */
+  prescriptions: Prescription[];
 };
 
 export type DashboardData = { status: 'missing' } | FoundDashboard;
 
-/** Read one person, their family history and their latest check-ins. */
+/** Read one person, their family history, their latest check-ins and their prescriptions. */
 export async function loadDashboard(db: Db, id: string): Promise<DashboardData> {
   const member = await getMember(db, id);
   if (member === null) return { status: 'missing' };
 
-  const [members, checkins] = await Promise.all([listMembers(db), listCheckins(db, { memberId: id })]);
+  const [members, checkins, prescriptions] = await Promise.all([
+    listMembers(db),
+    listCheckins(db, { memberId: id }),
+    listPrescriptions(db, id),
+  ]);
   return {
     status: 'found',
     member,
     familyHistory: ancestorFlags(id, members),
     checkins: checkins.slice(0, RECENT_CHECKIN_COUNT),
+    prescriptions,
   };
 }

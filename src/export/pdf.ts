@@ -9,10 +9,13 @@
 import { DISCLAIMER } from '../auth/consent';
 import { PRACTICE_BANNER, PRACTICE_RESULT } from '../chat/chatCopy';
 import type { CheckinMessage } from '../db/checkins';
-import { formatDate, formatDateTime } from '../domain/dateText';
+import type { Prescription } from '../db/prescriptions';
+import { weatherLine } from '../domain/careCopy';
+import { formatDate, formatDateTime, formatDay } from '../domain/dateText';
 import { lightLabel } from '../domain/lightWords';
 import type { Light, Member, TriageSuggestion } from '../domain/types';
 import { ageText } from '../member/dashboard/format';
+import type { Weather } from '../weather/weather';
 
 /** One check-in as the report needs it. `s` is the result, missing while a check-in is unfinished. */
 export type ReportCheckin = {
@@ -23,6 +26,8 @@ export type ReportCheckin = {
   messages: Pick<CheckinMessage, 'role' | 'text'>[];
   /** The check-in was the practice conversation. A result that says so counts too. */
   practice?: boolean;
+  /** The weather the check-in was made in, when there was any. */
+  weather?: Weather;
 };
 
 const ENTITIES: Record<string, string> = {
@@ -103,6 +108,23 @@ function healthDetails(member: Member): string {
   ].join('');
 }
 
+function prescriptionSection(p: Prescription): string {
+  return [
+    '<section class="checkin">',
+    `<h3>${escapeHtml(formatDay(p.visitDate))}</h3>`,
+    `<table>${row('Doctor', p.doctor)}</table>`,
+    `<h4>Medicines written on it</h4>${listOrNone(p.medicines)}`,
+    p.notes.trim() === '' ? '' : `<h4>Notes</h4><p class="note">${escapeHtml(p.notes)}</p>`,
+    '</section>',
+  ].join('');
+}
+
+/** What each doctor visit left behind, as the person typed it. No photos: they stay on the phone. */
+function prescriptionsSection(prescriptions: Prescription[]): string {
+  if (prescriptions.length === 0) return '';
+  return `<h2>Prescriptions</h2>${prescriptions.map(prescriptionSection).join('')}`;
+}
+
 function conversation(messages: ReportCheckin['messages']): string {
   if (messages.length === 0) return '';
   const lines = messages.map(
@@ -130,6 +152,7 @@ function checkinSection(checkin: ReportCheckin): string {
     '<section class="checkin">',
     `<h3>${escapeHtml(when)} &mdash; ${escapeHtml(word)}${practice ? `<span class="tag">${PRACTICE_RESULT}</span>` : ''}</h3>`,
     practice ? `<p class="quiet">${PRACTICE_BANNER}</p>` : '',
+    checkin.weather === undefined ? '' : `<p class="quiet">${escapeHtml(weatherLine(checkin.weather, 'English'))}</p>`,
     result(checkin.s),
     conversation(checkin.messages),
     '</section>',
@@ -145,9 +168,15 @@ function checkinsSection(checkins: ReportCheckin[]): string {
 /**
  * The whole page: who the person is, their health details, every check-in with its result and the
  * conversation behind it (in the order given, so pass newest first), then the disclaimer and who
- * made it. Everything typed by a person is escaped.
+ * made it. Prescriptions, if there are any (also newest first), come before the check-ins; they are
+ * text only, with no photos. Everything typed by a person is escaped.
  */
-export function memberReportHtml(member: Member, checkins: ReportCheckin[], generatedAt: Date): string {
+export function memberReportHtml(
+  member: Member,
+  checkins: ReportCheckin[],
+  generatedAt: Date,
+  prescriptions: Prescription[] = [],
+): string {
   const name = escapeHtml(member.name);
   return [
     '<!DOCTYPE html>',
@@ -162,6 +191,7 @@ export function memberReportHtml(member: Member, checkins: ReportCheckin[], gene
     '<p class="quiet">Prepared to share with a doctor.</p>',
     profile(member),
     healthDetails(member),
+    prescriptionsSection(prescriptions),
     checkinsSection(checkins),
     `<p class="disclaimer">${escapeHtml(DISCLAIMER)}</p>`,
     `<p class="made">Made with Sukoon on ${formatDate(generatedAt)}</p>`,

@@ -103,12 +103,12 @@ async function openSettings() {
   await screen.findByRole('header', { name: 'Settings' });
 }
 
-describe('Settings: Sign out, with the real route guard', () => {
+describe('Settings: Log out, with the real route guard', () => {
   it('lands on the sign-in screen once the person confirms, with no navigation from Settings', async () => {
     await openSettings();
 
-    await fireEvent.press(screen.getByRole('button', { name: 'Sign out' }));
-    await fireEvent.press(await screen.findByRole('button', { name: 'Yes, sign out' }));
+    await fireEvent.press(screen.getByRole('button', { name: 'Log out' }));
+    await fireEvent.press(await screen.findByRole('button', { name: 'Yes, log out' }));
 
     await waitFor(() => expect(screen).toHavePathname('/sign-in'));
     expect(mockAuth.signOut).toHaveBeenCalledTimes(1);
@@ -125,8 +125,8 @@ describe('Settings: Sign out, with the real route guard', () => {
     mockReports = [report];
     await openSettings();
 
-    await fireEvent.press(screen.getByRole('button', { name: 'Sign out' }));
-    await fireEvent.press(await screen.findByRole('button', { name: 'Yes, sign out' }));
+    await fireEvent.press(screen.getByRole('button', { name: 'Log out' }));
+    await fireEvent.press(await screen.findByRole('button', { name: 'Yes, log out' }));
 
     await waitFor(() => expect(screen).toHavePathname('/sign-in'));
     expect(deleted).toEqual([report]);
@@ -139,11 +139,11 @@ describe('Settings: Sign out, with the real route guard', () => {
   it('stays on Settings, still signed in, when the person says no', async () => {
     await openSettings();
 
-    await fireEvent.press(screen.getByRole('button', { name: 'Sign out' }));
-    await fireEvent.press(await screen.findByRole('button', { name: 'No, stay signed in' }));
+    await fireEvent.press(screen.getByRole('button', { name: 'Log out' }));
+    await fireEvent.press(await screen.findByRole('button', { name: 'No, stay logged in' }));
 
     await waitFor(() =>
-      expect(screen.queryByText("Sign out of Sukoon? Your family's data stays on this phone.")).not.toBeOnTheScreen(),
+      expect(screen.queryByText("Log out of Sukoon? Your family's data stays on this phone.")).not.toBeOnTheScreen(),
     );
     expect(screen).toHavePathname('/settings');
     expect(mockAuth.signOut).not.toHaveBeenCalled();

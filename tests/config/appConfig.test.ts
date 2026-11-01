@@ -40,6 +40,19 @@ describe('app.json', () => {
   it('keeps the app out of Android cloud backups', () => {
     expect(expo.android.allowBackup).toBe(false);
   });
+
+  // Only approximate location and the camera are promised. The location and image-picker libraries
+  // declare more in their own manifests, so the build blocks what Sukoon does not use: precise
+  // location, and the gallery storage permissions that older Androids get from the picker.
+  it('blocks precise location and the gallery storage permissions', () => {
+    expect(expo.android.blockedPermissions).toEqual(
+      expect.arrayContaining([
+        'android.permission.ACCESS_FINE_LOCATION',
+        'android.permission.READ_EXTERNAL_STORAGE',
+        'android.permission.WRITE_EXTERNAL_STORAGE',
+      ]),
+    );
+  });
 });
 
 // Final review M2: the judges' first sight of the app was Expo's blue placeholder.
@@ -67,5 +80,18 @@ describe('the icon and splash', () => {
       expect({ path, exists: existsSync(join(root, path)) }).toEqual({ path, exists: true });
       expect(EXPO_PLACEHOLDERS).not.toContain(hashOf(path));
     }
+  });
+
+  // Sukoon photographs prescriptions and never records sound or reads the whole gallery, so the
+  // picker plugin must not add the microphone permission or ask for photo-library access.
+  it('asks the image picker for the camera only: no microphone, no gallery permission', () => {
+    const picker = expo.plugins.find((plugin): plugin is [string, Record<string, unknown>] =>
+      Array.isArray(plugin) && plugin[0] === 'expo-image-picker',
+    )?.[1];
+    expect(picker).toEqual({
+      cameraPermission: 'Sukoon uses the camera to photograph prescriptions.',
+      photosPermission: false,
+      microphonePermission: false,
+    });
   });
 });

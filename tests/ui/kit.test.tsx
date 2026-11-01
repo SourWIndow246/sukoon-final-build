@@ -720,6 +720,29 @@ describe('TagInput', () => {
     expect(screen.getByLabelText('Allergies')).toHaveDisplayValue('');
   });
 
+  it('tells onDraftChange what is typed, and "" once it is added', async () => {
+    const onDraftChange = jest.fn();
+    await renderUi(<TagInput label="Allergies" value={[]} suggestions={[]} onChange={() => undefined} onDraftChange={onDraftChange} />);
+
+    await fireEvent.changeText(screen.getByLabelText('Allergies'), 'Pea');
+    expect(onDraftChange).toHaveBeenLastCalledWith('Pea');
+    await fireEvent.changeText(screen.getByLabelText('Allergies'), 'Peanuts');
+    expect(onDraftChange).toHaveBeenLastCalledWith('Peanuts');
+
+    await fireEvent.press(screen.getByRole('button', { name: 'Add' }));
+
+    expect(onDraftChange).toHaveBeenLastCalledWith('');
+  });
+
+  it('works without onDraftChange', async () => {
+    await renderUi(<Harness />);
+
+    await fireEvent.changeText(screen.getByLabelText('Allergies'), 'Peanuts');
+    await fireEvent.press(screen.getByRole('button', { name: 'Add' }));
+
+    expect(screen.getByText('Peanuts')).toBeOnTheScreen();
+  });
+
   it('ignores a duplicate, whatever its capitals', async () => {
     const onChange = jest.fn();
     const user = userEvent.setup();
@@ -930,6 +953,11 @@ describe('design-system rules', () => {
   const settingsFiles = readdirSync(settingsDir)
     .filter((file) => /\.(ts|tsx)$/.test(file))
     .map((file) => ({ file: `src/settings/${file}`, text: readFileSync(join(settingsDir, file), 'utf8') }));
+  // The prescriptions form and its photos.
+  const prescriptionDir = join(__dirname, '../../src/prescriptions');
+  const prescriptionFiles = readdirSync(prescriptionDir)
+    .filter((file) => /\.(ts|tsx)$/.test(file))
+    .map((file) => ({ file: `src/prescriptions/${file}`, text: readFileSync(join(prescriptionDir, file), 'utf8') }));
   const exportDir = join(__dirname, '../../src/export');
   const exportFiles = readdirSync(exportDir)
     .filter((file) => /\.(ts|tsx)$/.test(file))
@@ -950,6 +978,7 @@ describe('design-system rules', () => {
     'app/paywall.tsx',
     'app/member/edit.tsx',
     'app/member/[id].tsx',
+    'app/prescription/new.tsx',
     'app/chat/[memberId].tsx',
     'app/result/[checkinId].tsx',
     'src/actions/emergency.ts',
@@ -957,7 +986,7 @@ describe('design-system rules', () => {
     'src/theme/ThemeSync.tsx',
   ]
     .map((file) => ({ file, text: readFileSync(join(__dirname, '../..', file), 'utf8') }))
-    .concat(memberFiles, dashboardFiles, chatFiles, resultFiles, historyFiles, settingsFiles, exportFiles);
+    .concat(memberFiles, dashboardFiles, chatFiles, resultFiles, historyFiles, settingsFiles, exportFiles, prescriptionFiles);
 
   it('checks every file of the member editor', () => {
     expect(memberFiles.map((f) => f.file)).toEqual(
@@ -1042,6 +1071,17 @@ describe('design-system rules', () => {
     );
   });
 
+  it('checks every file of the prescriptions form', () => {
+    expect(prescriptionFiles.map((f) => f.file)).toEqual(
+      expect.arrayContaining([
+        'src/prescriptions/PrescriptionForm.tsx',
+        'src/prescriptions/photos.ts',
+        'src/prescriptions/prescriptionCopy.ts',
+        'src/prescriptions/visitDate.ts',
+      ]),
+    );
+  });
+
   it('checks every file of Settings', () => {
     expect(settingsFiles.map((f) => f.file)).toEqual(
       expect.arrayContaining([
@@ -1049,11 +1089,13 @@ describe('design-system rules', () => {
         'src/settings/AppearanceSection.tsx',
         'src/settings/ChoiceRow.tsx',
         'src/settings/ConfirmSheet.tsx',
+        'src/settings/EasyReadingSection.tsx',
         'src/settings/LanguageSection.tsx',
         'src/settings/PlanSection.tsx',
         'src/settings/Section.tsx',
         'src/settings/SettingsScreen.tsx',
         'src/settings/SignOutSection.tsx',
+        'src/settings/SwitchRow.tsx',
         'src/settings/settingsCopy.ts',
       ]),
     );

@@ -12,6 +12,7 @@ import { CheckinList } from './CheckinList';
 import { DashboardHeader } from './DashboardHeader';
 import { FamilyHistoryBanner } from './FamilyHistoryBanner';
 import { HealthGlance } from './HealthGlance';
+import { PrescriptionList } from './PrescriptionList';
 import { familyHistoryNotes } from './familyHistory';
 import type { FoundDashboard } from './loadDashboard';
 
@@ -28,10 +29,10 @@ type MemberDashboardProps = {
 
 /**
  * One person's page, top to bottom: a plain Back (this page has no tab bar), who they are, the invitation to a care chat, family history,
- * health at a glance, records, and recent check-ins. Each block rises in after the one above it.
+ * health at a glance, records, prescriptions (only when there are some), and recent check-ins. Each block rises in after the one above it.
  */
 export function MemberDashboard({ data, refreshFailed, refreshing, onRetry, onBack }: MemberDashboardProps) {
-  const { member, familyHistory, checkins } = data;
+  const { member, familyHistory, checkins, prescriptions } = data;
   const notes = familyHistoryNotes(familyHistory);
 
   return (
@@ -78,11 +79,17 @@ export function MemberDashboard({ data, refreshFailed, refreshing, onRetry, onBa
           </Text>
           {/* Scanning and storing documents is a later stage; the place is held for it. */}
           <Card>
-            <Text>Documents arrive in the next update</Text>
+            <Text>Scanned reports and documents arrive in the next update.</Text>
           </Card>
         </Rise>
 
-        <Rise index={5} testID="section-checkins">
+        {prescriptions.length === 0 ? null : (
+          <Rise index={5} testID="section-prescriptions">
+            <PrescriptionList prescriptions={prescriptions} />
+          </Rise>
+        )}
+
+        <Rise index={prescriptions.length === 0 ? 5 : 6} testID="section-checkins">
           <CheckinList checkins={checkins} />
         </Rise>
       </View>

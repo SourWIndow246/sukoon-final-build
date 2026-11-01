@@ -24,7 +24,16 @@ function EditorStandIn() {
   return <NativeText>Editor stand-in</NativeText>;
 }
 
-const routes = { ...tabRoutes, 'chat/[memberId]': ChatStandIn, 'member/edit': EditorStandIn };
+function PrescriptionStandIn() {
+  return <NativeText>Prescription stand-in</NativeText>;
+}
+
+const routes = {
+  ...tabRoutes,
+  'chat/[memberId]': ChatStandIn,
+  'member/edit': EditorStandIn,
+  'prescription/new': PrescriptionStandIn,
+};
 
 const renderChatTab = () => renderScreens(routes, '/chat');
 
@@ -86,6 +95,28 @@ describe('Care chat tab', () => {
     await fireEvent.press(await screen.findByRole('button', { name: /^Nani/ }));
 
     expect(await screen.findByText('Chat stand-in for a b/c')).toBeOnTheScreen();
+  });
+});
+
+describe('Care chat tab: adding a prescription', () => {
+  it('shows "Add a prescription" when there is at least one member, and it opens /prescription/new', async () => {
+    await saveMember(db, member({ id: 'papa', name: 'Papa', age: 62, face: 2 }));
+    await renderChatTab();
+
+    const button = await screen.findByRole('button', { name: 'Add a prescription' });
+    expect(screen.getByText('From a past doctor visit')).toBeOnTheScreen();
+
+    await fireEvent.press(button);
+
+    await waitFor(() => expect(screen).toHavePathname('/prescription/new'));
+    expect(await screen.findByText('Prescription stand-in')).toBeOnTheScreen();
+  });
+
+  it('is not offered while nobody has been added', async () => {
+    await renderChatTab();
+
+    await screen.findByText('Nobody to ask about yet');
+    expect(screen.queryByRole('button', { name: 'Add a prescription' })).not.toBeOnTheScreen();
   });
 });
 

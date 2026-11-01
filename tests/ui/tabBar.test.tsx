@@ -101,6 +101,17 @@ describe('TabBar', () => {
     }
   });
 
+  // Easy reading already enlarges the captions, so Android's own font size may add only a little
+  // more before "Settings" breaks across lines in a 70 dp slot.
+  it('stops the captions growing past 1.15 times with the system font size', async () => {
+    await renderBar(0);
+
+    for (const label of ['Home', 'Family', 'Care chat', 'History', 'Settings']) {
+      expect(screen.getByText(label).props.maxFontSizeMultiplier).toBe(1.15);
+    }
+    expect(tokens.type.scale.large).toBe(1.15);
+  });
+
   it('marks only the tab in front as selected', async () => {
     await renderBar(2);
 

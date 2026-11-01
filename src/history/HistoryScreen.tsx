@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 import { FileText } from 'lucide-react-native';
 
+import { deleteCheckin } from '../db/checkins';
 import { useDb } from '../db/DbProvider';
 import type { Light } from '../domain/types';
 import { exportMemberReport, EXPORT_FAILED } from '../export/exportMemberReport';
@@ -14,7 +15,15 @@ import { Text } from '../ui/Text';
 import { useToast } from '../ui/Toast';
 import { useFocusLoad } from '../ui/useFocusLoad';
 import { ColourFilter } from './ColourFilter';
-import { HISTORY_TITLE, LOAD_FAILED, NONE_YET, NONE_YET_HINT } from './historyCopy';
+import { DeleteCheckinSheet } from './DeleteCheckinSheet';
+import {
+  DELETE_FAILED,
+  DELETED_TOAST,
+  HISTORY_TITLE,
+  LOAD_FAILED,
+  NONE_YET,
+  NONE_YET_HINT,
+} from './historyCopy';
 import { HistoryRow } from './HistoryRow';
 import { loadHistory } from './loadHistory';
 import { MemberFilter } from './MemberFilter';
@@ -43,6 +52,10 @@ export function HistoryScreen({ link }: HistoryScreenProps) {
   const [light, setLight] = useState<Light | undefined>(undefined);
   const [exporting, setExporting] = useState(false);
   const exportRunning = useRef(false);
+  // The check-in the delete sheet is open for, if any.
+  const [deletingId, setDeletingId] = useState<string | null>(null);
+  const [deleting, setDeleting] = useState(false);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
 
   // The tab stays open between visits, so each new link (the result screen's "Export for your
   // doctor") has to move it to that person. It goes by the link, not by the member id in it: a
@@ -69,6 +82,28 @@ export function HistoryScreen({ link }: HistoryScreenProps) {
       exportRunning.current = false;
       setExporting(false);
     }
+  }
+
+  function askToDelete(id: string) {
+    setDeleteError(null);
+    setDeletingId(id);
+  }
+
+  async function confirmDelete() {
+    if (deletingId === null || deleting) return;
+    setDeleting(true);
+    setDeleteError(null);
+    try {
+      await deleteCheckin(db, deletingId);
+    } catch {
+      setDeleteError(DELETE_FAILED);
+      return;
+    } finally {
+      setDeleting(false);
+    }
+    setDeletingId(null);
+    reload();
+    toast.show(DELETED_TOAST);
   }
 
   return (
@@ -107,7 +142,12 @@ export function HistoryScreen({ link }: HistoryScreenProps) {
           ) : (
             <View style={styles.list}>
               {data.items.map((item) => (
-                <HistoryRow key={item.checkin.id} item={item} now={now} />
+                <HistoryRow
+                  key={item.checkin.id}
+                  item={item}
+                  now={now}
+                  onLongPress={() => askToDelete(item.checkin.id)}
+                />
               ))}
             </View>
           )}
@@ -115,6 +155,13 @@ export function HistoryScreen({ link }: HistoryScreenProps) {
           {data.locked ? <UnlockRow /> : null}
         </View>
       )}
+      <DeleteCheckinSheet
+        visible={deletingId !== null}
+        busy={deleting}
+        error={deleteError}
+        onConfirm={() => void confirmDelete()}
+        onCancel={() => setDeletingId(null)}
+      />
     </Screen>
   );
 }

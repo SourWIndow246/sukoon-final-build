@@ -21,6 +21,10 @@ export function resetFiles(): void {
   stuck.clear();
   deleted.length = 0;
   touched.length = 0;
+  directories.clear();
+  copied.length = 0;
+  uncopyable.clear();
+  unlistable.clear();
   counter = 0;
 }
 
@@ -31,17 +35,40 @@ export function makeReportFile(): { uri: string; numberOfPages: number } {
   return { uri, numberOfPages: 1 };
 }
 
+/** Directories that were created, by URI. */
+export const directories = new Set<string>();
+/** Every copy the app made, as [from, to], in order. */
+export const copied: Array<[string, string]> = [];
+/** Source URIs that cannot be copied (the picker's cache file is gone, the disk is full). */
+export const uncopyable = new Set<string>();
+/** Directories whose contents cannot be listed. */
+export const unlistable = new Set<string>();
+
+/** Parts joined the way expo-file-system joins them: with one slash between. */
+function joinUri(parts: (string | { uri: string })[]): string {
+  return parts
+    .map((part) => (typeof part === 'string' ? part : part.uri))
+    .map((part, index) => (index === 0 ? part.replace(/\/+$/, '') : part.replace(/^\/+|\/+$/g, '')))
+    .join('/');
+}
+
 /** The part of expo-file-system's `File` that the app uses. */
 class FakeFile {
   readonly uri: string;
 
-  constructor(uri: string) {
-    this.uri = uri;
-    touched.push(uri);
+  constructor(...parts: (string | { uri: string })[]) {
+    this.uri = joinUri(parts);
+    touched.push(this.uri);
   }
 
   get exists(): boolean {
     return files.has(this.uri);
+  }
+
+  async copy(destination: FakeFile): Promise<void> {
+    if (!files.has(this.uri) || uncopyable.has(this.uri)) throw new Error(`copy: cannot read ${this.uri}`);
+    files.add(destination.uri);
+    copied.push([this.uri, destination.uri]);
   }
 
   delete(): void {
@@ -52,4 +79,32 @@ class FakeFile {
   }
 }
 
-export const fileSystemMock = { File: FakeFile };
+/** The part of expo-file-system's `Directory` that the app uses. */
+class FakeDirectory {
+  readonly uri: string;
+
+  constructor(...parts: (string | { uri: string })[]) {
+    this.uri = joinUri(parts);
+  }
+
+  create(): void {
+    directories.add(this.uri);
+  }
+
+  /** What is directly inside: the files and the directories one level down, as expo-file-system lists them. */
+  list(): Array<FakeFile | FakeDirectory> {
+    if (unlistable.has(this.uri)) throw new Error(`list: cannot read ${this.uri}`);
+    const prefix = `${this.uri}/`;
+    const direct = (uri: string) => uri.startsWith(prefix) && !uri.slice(prefix.length).includes('/');
+    return [
+      ...[...files].filter(direct).map((uri) => new FakeFile(uri)),
+      ...[...directories].filter(direct).map((uri) => new FakeDirectory(uri)),
+    ];
+  }
+}
+
+export const fileSystemMock = {
+  File: FakeFile,
+  Directory: FakeDirectory,
+  Paths: { document: new FakeDirectory('file:///data/document') },
+};

@@ -5,7 +5,8 @@ import { createContext, useContext, useEffect, useState, type ReactNode } from '
 import type { Db, OpenDb } from './Db';
 import { openDb } from './open';
 
-const DbContext = createContext<Db | null>(null);
+/** The open database and whose it is. */
+const DbContext = createContext<{ db: Db; userId: string } | null>(null);
 
 type DbProviderProps = {
   /** The signed-in account's id, or null when nobody is signed in. */
@@ -54,14 +55,23 @@ export function DbProvider({ userId, children }: DbProviderProps) {
   if (userId === null) return <DbContext.Provider value={null}>{children}</DbContext.Provider>;
   // `opened` can still hold the previous account's database for one render after a change.
   if (opened?.userId !== userId) return null;
-  return <DbContext.Provider value={opened.db}>{children}</DbContext.Provider>;
+  return <DbContext.Provider value={{ db: opened.db, userId }}>{children}</DbContext.Provider>;
 }
 
 /** The signed-in account's database. Only call this below sign-in. */
 export function useDb(): Db {
-  const db = useContext(DbContext);
-  if (!db) {
-    throw new Error('useDb() needs a signed-in user: use it below <DbProvider userId={...}> once signed in.');
+  return useOpenAccount('useDb()').db;
+}
+
+/** The id of the signed-in account whose database this is, for anything else kept per account. */
+export function useAccountId(): string {
+  return useOpenAccount('useAccountId()').userId;
+}
+
+function useOpenAccount(caller: string): { db: Db; userId: string } {
+  const account = useContext(DbContext);
+  if (!account) {
+    throw new Error(`${caller} needs a signed-in user: use it below <DbProvider userId={...}> once signed in.`);
   }
-  return db;
+  return account;
 }

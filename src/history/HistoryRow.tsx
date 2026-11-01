@@ -17,12 +17,22 @@ import type { HistoryItem } from './loadHistory';
 const FACE_SIZE = tokens.touch;
 const DOT = tokens.space[3];
 const CHEVRON = tokens.space[4];
+const DELETE_ACTIONS = [{ name: 'delete', label: 'Delete' }];
 
 /**
  * One check-in: who it was for, when, and how it went. The word says how it went and the dot is only
  * a second cue. A finished one opens its result; one never finished opens the chat to carry on.
  */
-export function HistoryRow({ item, now }: { item: HistoryItem; now: Date }) {
+export function HistoryRow({
+  item,
+  now,
+  onLongPress,
+}: {
+  item: HistoryItem;
+  now: Date;
+  /** Asks to delete this check-in. A long press, or the screen reader's "Delete" action. */
+  onLongPress: () => void;
+}) {
   const { c } = useTheme();
   const router = useRouter();
   const press = usePressScale(false);
@@ -58,7 +68,12 @@ export function HistoryRow({ item, now }: { item: HistoryItem; now: Date }) {
         accessibilityRole="button"
         accessibilityLabel={spoken}
         accessibilityHint={checkin.light === null ? OPENS_CHAT : OPENS_RESULT}
+        accessibilityActions={DELETE_ACTIONS}
+        onAccessibilityAction={(event) => {
+          if (event.nativeEvent.actionName === 'delete') onLongPress();
+        }}
         onPress={open}
+        onLongPress={onLongPress}
         onPressIn={press.onPressIn}
         onPressOut={press.onPressOut}
         style={[styles.row, { backgroundColor: c.surface, borderColor: c.line }]}

@@ -20,6 +20,7 @@ import type { OpenDb } from '../../src/db/Db';
 import { saveMember } from '../../src/db/members';
 import { setSetting } from '../../src/db/settings';
 import type { CareEngine, EngineTurn } from '../../src/engine/CareEngine';
+import { currentWeather, type Weather } from '../../src/weather/weather';
 import { member, suggestion } from '../db/fixtures';
 import { closeDb, freshDb } from '../screens/currentDb';
 
@@ -28,6 +29,11 @@ jest.mock('../../src/db/DbProvider', () => jest.requireActual('../screens/curren
 jest.mock('expo-crypto', () => ({
   randomUUID: () => (jest.requireActual('node:crypto') as typeof import('node:crypto')).randomUUID(),
 }));
+
+// The real lookup needs the phone's location and the network; each test says what it finds.
+jest.mock('../../src/weather/weather', () => ({ currentWeather: jest.fn() }));
+const lookup = jest.mocked(currentWeather);
+const HOT: Weather = { tempC: 41, feelsLikeC: 44, humidity: 30, at: '2026-10-29T06:30:00.000Z' };
 
 let db: OpenDb;
 
@@ -92,6 +98,10 @@ async function leaveOpen(id: string, pairs: [string, string][], tail: 'assistant
 beforeEach(async () => {
   db = await freshDb();
   await saveMember(db, papa);
+});
+
+beforeEach(() => {
+  lookup.mockReset().mockResolvedValue(null);
 });
 
 afterEach(async () => {
@@ -894,21 +904,22 @@ describe('coming back to an unfinished check-in', () => {
 
     const { result } = await openChat(fakeEngine());
 
-    // The newest one has nothing said in it yet, so it is simply carried on.
+    // The newest one has nothing said in it yet, so it is replaced by a fresh one, not offered back.
     expect(result.current.status).toBe('chatting');
     expect(await listCheckins(db)).toHaveLength(2);
   });
 
-  it('carries on quietly, without asking, when nothing was said yet, and does not pile up empty check-ins', async () => {
+  it('replaces an empty check-in quietly, without asking, and does not pile up empty check-ins', async () => {
     await leaveOpen('barely-started', []);
     const engine = fakeEngine(firstQuestion);
 
     const { result } = await openChat(engine);
 
     expect(result.current.status).toBe('chatting');
-    expect(result.current.checkinId).toBe('barely-started');
+    expect(result.current.checkinId).not.toBe('barely-started');
     expect(await listCheckins(db)).toHaveLength(1);
-    expect(await savedTexts('barely-started')).toEqual([['assistant', opening.message]]);
+    expect(await getCheckin(db, 'barely-started')).toBeNull();
+    expect(await savedTexts(result.current.checkinId as string)).toEqual([['assistant', opening.message]]);
 
     await act(async () => {
       await result.current.send('stomach ache');
@@ -916,16 +927,17 @@ describe('coming back to an unfinished check-in', () => {
     expect(engine.reply).toHaveBeenCalledWith('stomach ache');
   });
 
-  it('dates a carried-on empty check-in from now, not from when it was first opened', async () => {
+  it('dates the replacement of an empty check-in from now, not from when it was first opened', async () => {
     await startCheckin(db, 'papa', true, { newId: () => 'old-empty', now: () => '2026-01-01T09:00:00.000Z' });
     await addMessage(db, 'old-empty', { role: 'assistant', text: opening.message });
     const before = Date.now();
 
     const { result } = await openChat(fakeEngine());
 
-    expect(result.current.checkinId).toBe('old-empty');
-    const checkin = await getCheckin(db, 'old-empty');
+    expect(result.current.checkinId).not.toBe('old-empty');
+    const checkin = await getCheckin(db, result.current.checkinId as string);
     expect(Date.parse(checkin?.startedAt as string)).toBeGreaterThanOrEqual(before);
+    expect(await getCheckin(db, 'old-empty')).toBeNull();
     expect(await listCheckins(db)).toHaveLength(1);
   });
 
@@ -943,13 +955,14 @@ describe('coming back to an unfinished check-in', () => {
     expect((await getCheckin(db, 'old-chat'))?.startedAt).toBe('2026-01-01T09:00:00.000Z');
   });
 
-  it('adds the opening line when an empty check-in was left without one', async () => {
+  it('gives the opening line when an empty check-in was left without one', async () => {
     await startCheckin(db, 'papa', true, { newId: () => 'no-opening', now: () => new Date().toISOString() });
 
     const { result } = await openChat(fakeEngine());
 
-    expect(result.current.checkinId).toBe('no-opening');
-    expect(await savedTexts('no-opening')).toEqual([['assistant', opening.message]]);
+    expect(result.current.checkinId).not.toBe('no-opening');
+    expect(await listCheckins(db)).toHaveLength(1);
+    expect(await savedTexts(result.current.checkinId as string)).toEqual([['assistant', opening.message]]);
   });
 
   it('ignores an unfinished check-in that is not a practice one', async () => {
@@ -1015,5 +1028,55 @@ describe('coming back to an unfinished check-in', () => {
       await result.current.retry();
     });
     expect(result.current.status).toBe('resume');
+  });
+});
+
+describe('weather', () => {
+  const weatherOf = async (id: string | null) => (await getCheckin(db, id as string))?.weather;
+
+  it('looks the weather up for a new check-in and saves it with the check-in', async () => {
+    lookup.mockResolvedValue(HOT);
+
+    const { result } = await openChat(fakeEngine());
+
+    expect(lookup).toHaveBeenCalledTimes(1);
+    expect(await weatherOf(result.current.checkinId)).toEqual(HOT);
+  });
+
+  it('opens without weather when there is none', async () => {
+    const { result } = await openChat(fakeEngine());
+
+    expect(result.current.status).toBe('chatting');
+    expect(await weatherOf(result.current.checkinId)).toBeNull();
+  });
+
+  it('does not look the weather up when a check-in is carried on with "Continue"', async () => {
+    await leaveOpen('left-open', [['stomach ache', firstQuestion.message]]);
+    const { result } = await openChat(fakeEngine(firstQuestion));
+    expect(lookup).not.toHaveBeenCalled();
+
+    await act(async () => {
+      await result.current.continueLast();
+    });
+    expect(lookup).not.toHaveBeenCalled();
+  });
+
+  it('looks the weather up for "Start fresh" and for "startNew"', async () => {
+    await leaveOpen('left-open', [['stomach ache', firstQuestion.message]]);
+    const { result } = await openChat(fakeEngine());
+    expect(result.current.status).toBe('resume');
+    lookup.mockResolvedValue(HOT);
+
+    await act(async () => {
+      await result.current.startFresh();
+    });
+    expect(lookup).toHaveBeenCalledTimes(1);
+    expect(await weatherOf(result.current.checkinId)).toEqual(HOT);
+
+    await act(async () => {
+      await result.current.startNew(fakeEngine());
+    });
+    expect(lookup).toHaveBeenCalledTimes(2);
+    expect(await weatherOf(result.current.checkinId)).toEqual(HOT);
   });
 });

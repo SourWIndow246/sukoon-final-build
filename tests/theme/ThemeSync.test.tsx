@@ -22,8 +22,8 @@ let db: OpenDb;
 
 /** Shows the theme the app is in right now. */
 function Probe() {
-  const { mode, preference } = useTheme();
-  return <NativeText testID="probe">{`${mode}/${preference}`}</NativeText>;
+  const { mode, preference, easyReading } = useTheme();
+  return <NativeText testID="probe">{`${mode}/${preference}/${easyReading ? 'easy' : 'plain'}`}</NativeText>;
 }
 
 async function renderSync(initialMode?: ThemeMode, onModeChange?: (mode: ThemeMode) => void) {
@@ -52,7 +52,7 @@ describe('ThemeSync', () => {
     await setSetting(db, 'appearance', 'light');
     await renderSync();
 
-    await waitFor(() => expect(shown()).toBe('light/light'));
+    await waitFor(() => expect(shown()).toBe('light/light/plain'));
   });
 
   it('applies a saved "Phone setting", and then follows the phone', async () => {
@@ -60,28 +60,28 @@ describe('ThemeSync', () => {
     await setSetting(db, 'appearance', 'system');
     await renderSync();
 
-    await waitFor(() => expect(shown()).toBe('light/system'));
+    await waitFor(() => expect(shown()).toBe('light/system/plain'));
   });
 
   it('applies a saved dark choice over a light start', async () => {
     await setSetting(db, 'appearance', 'dark');
     await renderSync('light');
 
-    await waitFor(() => expect(shown()).toBe('dark/dark'));
+    await waitFor(() => expect(shown()).toBe('dark/dark/plain'));
   });
 
   it('goes back to dark, the default, when this account has saved nothing', async () => {
     // The last person on this phone chose light; this person has chosen nothing.
     await renderSync('light');
 
-    await waitFor(() => expect(shown()).toBe('dark/dark'));
+    await waitFor(() => expect(shown()).toBe('dark/dark/plain'));
   });
 
   it('goes to dark when what is saved is not a choice it knows', async () => {
     await setSetting(db, 'appearance', 'sepia');
     await renderSync('light');
 
-    await waitFor(() => expect(shown()).toBe('dark/dark'));
+    await waitFor(() => expect(shown()).toBe('dark/dark/plain'));
   });
 
   it('does not write the choice back, and does not report it as a change', async () => {
@@ -90,21 +90,21 @@ describe('ThemeSync', () => {
     const onModeChange = jest.fn();
     await renderSync(undefined, onModeChange);
 
-    await waitFor(() => expect(shown()).toBe('light/light'));
+    await waitFor(() => expect(shown()).toBe('light/light/plain'));
     expect(run).not.toHaveBeenCalled();
     expect(onModeChange).not.toHaveBeenCalled();
     expect(await getSetting(db, 'appearance')).toBe('light');
   });
 
-  it('reads once, not on every render', async () => {
+  it('reads each setting once, not on every render', async () => {
     await setSetting(db, 'appearance', 'light');
     const first = jest.spyOn(db, 'first');
     await renderSync();
-    await waitFor(() => expect(shown()).toBe('light/light'));
+    await waitFor(() => expect(shown()).toBe('light/light/plain'));
 
     await act(async () => {});
 
-    expect(first).toHaveBeenCalledTimes(1);
+    expect(first).toHaveBeenCalledTimes(2); // appearance, easyReading
   });
 
   it('keeps the look it has, and carries on, when the choice cannot be read', async () => {
@@ -113,7 +113,20 @@ describe('ThemeSync', () => {
 
     await act(async () => {});
 
-    expect(shown()).toBe('light/light');
+    expect(shown()).toBe('light/light/plain');
+  });
+
+  it('turns Easy reading on when it was saved on, and off for nothing or something unknown', async () => {
+    await setSetting(db, 'easyReading', 'on');
+    const first = await renderSync();
+    await waitFor(() => expect(shown()).toBe('dark/dark/easy'));
+    first.unmount();
+
+    await setSetting(db, 'easyReading', 'huge');
+    const second = await renderSync();
+    await act(async () => {});
+    expect(shown()).toBe('dark/dark/plain');
+    second.unmount();
   });
 
   it('draws nothing of its own', async () => {

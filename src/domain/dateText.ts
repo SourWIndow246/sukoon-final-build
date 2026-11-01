@@ -10,6 +10,15 @@ export function formatDate(date: Date): string {
   return `${date.getDate()} ${MONTHS[date.getMonth()]} ${date.getFullYear()}`;
 }
 
+/**
+ * A stored day, "2026-10-12", as "12 Oct 2026". Built from its own parts, never parsed as a
+ * timestamp, so it cannot slip a day in a time zone behind UTC.
+ */
+export function formatDay(day: string): string {
+  const [year, month, date] = day.split('-').map(Number);
+  return formatDate(new Date(year, month - 1, date));
+}
+
 /** "3:30 pm": a 12-hour clock, with midnight as 12 am and noon as 12 pm. */
 export function formatTime(date: Date): string {
   const hour = date.getHours() % HOURS_ON_CLOCK || HOURS_ON_CLOCK;
