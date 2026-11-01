@@ -21,8 +21,11 @@ latest prescription and last check-in, while keeping every safety rule Sukoon al
 ## Behaviour (controller)
 
 1. **Server:** one Supabase Edge Function, `care-chat`, deployed to the user's project `sukoon`
-   (`yhcrklmyewbugchrxsgc`) with JWT verification on. It checks the caller is a signed-in user
-   (`auth.getUser` with the bearer token; the anon key alone is refused), validates and caps the
+   (`yhcrklmyewbugchrxsgc`) with `verify_jwt = false` and the sign-in check done in the function's
+   own code. (The app uses a publishable key, not a legacy JWT, and the platform's JWT check only
+   understands legacy keys, so the platform check would refuse every call.) The function calls
+   `GET {SUPABASE_URL}/auth/v1/user` with the caller's bearer token and the project's publishable key
+   as `apikey`; anything but 200 is a 401, so the anon key alone is refused. It validates and caps the
    request (at most 40 messages, 1,500 characters each), calls Gemini `generateContent` with a system
    instruction and a JSON response schema, validates the answer, and returns it. Model from the
    optional secret `GEMINI_MODEL`, default `gemini-3.5-flash-lite` (Google's current recommendation
@@ -50,14 +53,20 @@ latest prescription and last check-in, while keeping every safety rule Sukoon al
      cannot be matched to "drinking less" reliably).
 5. **App engine:** `AiEngine implements CareEngine`. `start()` is local (same opening as today, no
    network). `reply()` runs the backstop, then calls the function through `supabase.functions.invoke`
-   with a 25 s timeout. A failed call throws, which the chat already shows as "couldn't send, try
-   again" with a Retry. `answered` counts the person's replies after the complaint; `expected` is 8
+   with a 40 s timeout. (The function's own worst case is about 35 s: 5 s for the sign-in check, then
+   up to two Gemini calls of 15 s each, so the app must wait longer than that.) Whether anyone is
+   signed in is read from the saved session with no network, and renewing the token gets its own 5 s
+   limit inside the 40 s, so a failure with no signal shows quickly. A failed call throws, which the
+   chat already shows as "couldn't send, try again" with a Retry. `answered` counts the person's replies after the complaint; `expected` is 8
    (for the progress line only).
-6. **Choosing the engine:** Settings gets "Smart chat (AI)" (on by default). The first time a chat
-   would use it, a sheet explains that this conversation and the member's health details go to Google's
-   Gemini to be understood, with "Allow" and "Use the practice chat". The answer is saved
-   (`aiChat` = on/off) and the switch changes it later. Off, or no sign-in session, means the practice
-   engine. AI check-ins are stored with `practice = 0`.
+6. **Choosing the engine:** Settings gets "Smart chat (AI)". Unset means off, with consent asked
+   first: the first time a chat would use it, a sheet explains that the conversation and the family
+   member's health details go to Google's Gemini to be understood, that the name is taken out, and
+   that the choice applies to everyone in the family, with "Allow" and "Use the practice chat".
+   Nothing is sent before an answer. The answer is saved (`aiChat` = on/off) and the switch changes
+   it later. Off, unset, or no sign-in session means the practice engine. AI check-ins are stored
+   with `practice = 0`, and an unfinished one is resumed only while the smart chat is chosen, so
+   switching it off stops all sending at once.
 7. **Resume:** an unfinished AI check-in is resumed without calling the network: the last stored
    assistant message and its options are shown, and the next reply sends the whole stored transcript.
    (`CareEngine` gains an optional `resume(ctx, stored)`; the practice engine keeps replaying.)
