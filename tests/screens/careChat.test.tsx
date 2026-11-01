@@ -1024,6 +1024,40 @@ describe('Care chat: choosing the smart chat', () => {
       expect(screen.queryByTestId('practice-banner')).not.toBeOnTheScreen();
     });
 
+    it('adds a Hinglish line to the AI notice, the way the practice notice does', async () => {
+      signIn();
+      await setSetting(db, 'aiChat', 'on');
+
+      await openChat('papa', 'Hinglish');
+
+      await screen.findByTestId('ai-banner');
+      expect(screen.getByText(AI_BANNER)).toBeOnTheScreen();
+      expect(screen.getByText('AI se baatcheet — doctor nahi')).toBeOnTheScreen();
+    });
+
+    it('adds a Hindi line to the AI notice in Devanagari', async () => {
+      signIn();
+      await setSetting(db, 'aiChat', 'on');
+
+      await openChat('papa', 'Hindi');
+
+      await screen.findByTestId('ai-banner');
+      expect(screen.getByText(AI_BANNER)).toBeOnTheScreen();
+      expect(screen.getByText('AI से बातचीत — डॉक्टर नहीं')).toBeOnTheScreen();
+    });
+
+    it('adds no second line to the AI notice in English', async () => {
+      signIn();
+      await setSetting(db, 'aiChat', 'on');
+
+      await openChat('papa', 'English');
+
+      await screen.findByTestId('ai-banner');
+      expect(screen.getByText(AI_BANNER)).toBeOnTheScreen();
+      expect(screen.queryByText('AI se baatcheet — doctor nahi')).not.toBeOnTheScreen();
+      expect(screen.queryByText('AI से बातचीत — डॉक्टर नहीं')).not.toBeOnTheScreen();
+    });
+
     it('is the practice chat when the smart chat was declined, and no question is asked', async () => {
       signIn();
       await setSetting(db, 'aiChat', 'off');

@@ -11,7 +11,7 @@ import { tokens } from '../theme/tokens';
 import { FaceAvatar } from '../ui/FaceAvatar';
 import { usePressScale } from '../ui/motion';
 import { Text } from '../ui/Text';
-import { OPENS_CHAT, OPENS_RESULT, PRACTICE_WORD } from './historyCopy';
+import { AI_WORD, OPENS_CHAT, OPENS_RESULT, PRACTICE_WORD } from './historyCopy';
 import type { HistoryItem } from './loadHistory';
 
 const FACE_SIZE = tokens.touch;
@@ -51,7 +51,7 @@ export function HistoryRow({
       : { backgroundColor: c[checkin.light], borderColor: c[checkin.light] };
 
   // In words, in place of the dots between the date and the time that a screen reader would read aloud.
-  const spoken = [member.name, word, date, ago, checkin.practice ? 'practice check-in' : '']
+  const spoken = [member.name, word, date, ago, checkin.practice ? 'practice check-in' : 'AI check-in']
     .filter((part) => part !== '')
     .join(', ');
 
@@ -85,7 +85,7 @@ export function HistoryRow({
             {member.name}
           </Text>
           <Text variant="caption" muted>
-            {checkin.practice ? `${dateLine} · ${PRACTICE_WORD}` : dateLine}
+            {`${dateLine} · ${checkin.practice ? PRACTICE_WORD : AI_WORD}`}
           </Text>
           <View style={styles.how}>
             <View testID="history-dot" style={[styles.dot, dot]} />

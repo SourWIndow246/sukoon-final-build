@@ -2,7 +2,7 @@ import type { ComponentType } from 'react';
 import { StyleSheet, View } from 'react-native';
 import { FlaskConical, Sparkles } from 'lucide-react-native';
 
-import { AI_BANNER } from '../ai/aiCopy';
+import { AI_BANNER, aiNote } from '../ai/aiCopy';
 import type { Lang } from '../domain/types';
 import { useTheme } from '../theme/ThemeProvider';
 import { tokens } from '../theme/tokens';
@@ -42,9 +42,10 @@ export function PracticeBanner({ lang }: { lang: Lang }) {
   return <Notice icon={FlaskConical} lines={note === null ? [PRACTICE_BANNER] : [PRACTICE_BANNER, note]} testID="practice-banner" />;
 }
 
-/** The permanent notice on a smart (AI) chat, in its fixed English wording. */
-export function AiBanner() {
-  return <Notice icon={Sparkles} lines={[AI_BANNER]} testID="ai-banner" />;
+/** The permanent notice on a smart (AI) chat. The English wording is fixed; Hindi and Hinglish add a line beneath. */
+export function AiBanner({ lang }: { lang: Lang }) {
+  const note = aiNote(lang);
+  return <Notice icon={Sparkles} lines={note === null ? [AI_BANNER] : [AI_BANNER, note]} testID="ai-banner" />;
 }
 
 const styles = StyleSheet.create({
