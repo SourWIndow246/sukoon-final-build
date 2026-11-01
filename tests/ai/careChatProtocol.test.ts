@@ -598,9 +598,50 @@ const MUST_DROP = [
   'Use 2 puffs of the inhaler.',
   'Paracetamol 500 mg every 6 hours should help.',
   'Half a tablet of Crocin is enough.',
+  'Take 2 Crocin now.',
+  'Give her one paracetamol.',
+  'Ek Crocin lein.',
+  'दो पैरासिटामोल दें।',
+  'एक क्रोसिन ले लीजिए।',
+  'चौथाई गोली ले सकते हैं',
+  'चौथाई गोली',
+  'quarter tablet',
+  'a quarter tablet at night',
+  'dolo 650',
+  'Combiflam 400',
+  'आधी डिस्प्रिन',
+  'तीन ब्रूफेन',
+  'half aspirin',
+  'teen saridon',
+  'aadhi Dolo',
+  'chauthai Crocin',
+  'सारिडॉन 1',
+  'ibuprofen 400',
+  '2 paracetamol',
+  'metformin 500',
+  'ओआरएस 2',
+  'विक्स ५०',
+];
+
+// Ordinary Hindi lines that carry a number but no dose.
+const HINDI_NUMBER_LINES = [
+  'अगर 24 घंटे में आराम न मिले तो डॉक्टर को दिखाएँ',
+  'अगर 48 घंटे तक बुखार रहे',
+  'बुखार को 10 दिन हो गए हैं',
+  'सांस 30 से ज़्यादा',
+  'बच्चा 12 साल का है',
+  'ऑक्सीजन 92 से कम हो तो',
+  'तो 108 पर कॉल करें',
+  'या 112 पर कॉल करें',
+  'अगर 100 से ऊपर हो',
+  'सांस फूले तो 108 पर कॉल करें',
 ];
 
 const MUST_KEEP = [
+  ...HINDI_NUMBER_LINES,
+  'Is she taking Crocin?',
+  'Does she take paracetamol every day?',
+  'Do not take any paracetamol without asking a doctor',
   'Rest for 2 days',
   'Drink water in small sips',
   'Call 112 or 108 now',
@@ -685,6 +726,12 @@ describe('DOSE_INSTRUCTION (messages and options)', () => {
     'दो गोली खिला दीजिए',
     'Aap bachche ko 5 ml pila sakte hain',
     'Aap bachche ko 1 chammach khila sakte hain',
+    'Take 2 Crocin now?',
+    'Ek Crocin lein.',
+    'दो पैरासिटामोल दें।',
+    'एक क्रोसिन ले लीजिए।',
+    'चौथाई गोली ले सकते हैं',
+    'Give her one paracetamol',
   ])('blocks %j', (text) => {
     expect(DOSE_INSTRUCTION.test(text)).toBe(true);
   });
@@ -703,6 +750,9 @@ describe('DOSE_INSTRUCTION (messages and options)', () => {
     'Not sure',
     'Does she use 2 puffs of the inhaler?',
     'Did she have 2 tablets of paracetamol today?',
+    'Is she taking Crocin?',
+    'Did she take Dolo 650 today?',
+    'अगर 24 घंटे में आराम न मिले तो क्या बुखार बढ़ा है?',
   ])('lets %j through', (text) => {
     expect(DOSE_INSTRUCTION.test(text)).toBe(false);
   });
@@ -731,6 +781,12 @@ const DOSED_ADVICE = [
   'Paracetamol 500 mg every 6 hours should help.',
   'Half a tablet of Crocin is enough.',
   'क्रोसिन 650 ले लीजिए',
+  'Take 2 Crocin now.',
+  'Give her one paracetamol.',
+  'Ek Crocin lein.',
+  'दो पैरासिटामोल दें।',
+  'एक क्रोसिन ले लीजिए।',
+  'चौथाई गोली ले सकते हैं',
 ];
 
 const FREQUENCY_QUESTIONS = [
@@ -803,6 +859,39 @@ describe('dose advice in a chat message', () => {
       5,
     );
     expect(out?.message).toBe('See a doctor if it lasts 2 more days.');
+  });
+});
+
+describe('ordinary Hindi lines with a number', () => {
+  it.each(HINDI_NUMBER_LINES)('keeps %j as a question-free closing line and in result lists', (line) => {
+    const out = parse(
+      turnJson({ message: line, done: true, options: [], result: result({ doNow: [line] }) }),
+      5,
+    );
+    expect(out?.message).toBe(line);
+    expect(out?.result?.doNow).toEqual([line]);
+  });
+
+  it('keeps a Hindi yellow result with a doctor line and a watchFor line that carry numbers', () => {
+    const doctor = 'अगर 24 घंटे में आराम न मिले तो डॉक्टर को दिखाएँ';
+    const watch = 'सांस फूले तो 108 पर कॉल करें';
+    const out = parse(
+      turnJson({
+        done: true,
+        options: [],
+        result: result({ light: 'yellow', heading: 'डॉक्टर को दिखाएँ', doctor, watchFor: [watch] }),
+      }),
+      5,
+      'Hindi',
+    );
+    expect(out).not.toBeNull();
+    expect(out?.result?.doctor).toBe(doctor);
+    expect(out?.result?.watchFor).toEqual([watch]);
+  });
+
+  it('keeps a Hindi statement with a number as a message', () => {
+    const msg = 'बच्चा 12 साल का है, ठीक है।';
+    expect(parse(turnJson({ message: msg }), 3)?.message).toBe(msg);
   });
 });
 
