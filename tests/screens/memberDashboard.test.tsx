@@ -401,9 +401,9 @@ describe('Recent check-ins', () => {
     await openDashboard();
 
     const [today, yesterday, old] = screen.getAllByTestId('checkin-row');
-    expect(within(today).getByText('today')).toBeOnTheScreen();
-    expect(within(yesterday).getByText('yesterday')).toBeOnTheScreen();
-    expect(within(old).getByText('20 days ago')).toBeOnTheScreen();
+    expect(within(today).getByText('today · AI')).toBeOnTheScreen();
+    expect(within(yesterday).getByText('yesterday · AI')).toBeOnTheScreen();
+    expect(within(old).getByText('20 days ago · AI')).toBeOnTheScreen();
   });
 
   it('shows the first line of what was wrong, and only that line', async () => {
@@ -422,7 +422,7 @@ describe('Recent check-ins', () => {
 
     const row = screen.getByTestId('checkin-row');
     expect(within(row).getByText('Care at home')).toBeOnTheScreen();
-    expect(within(row).getByText('2 days ago')).toBeOnTheScreen();
+    expect(within(row).getByText('2 days ago · AI')).toBeOnTheScreen();
     expect(within(row).queryByTestId('checkin-complaint')).not.toBeOnTheScreen();
   });
 
@@ -431,6 +431,16 @@ describe('Recent check-ins', () => {
     await openDashboard();
 
     expect(within(screen.getByTestId('checkin-row')).getByText('3 days ago · Practice')).toBeOnTheScreen();
+  });
+
+  it('marks a smart (AI) check-in with an AI tag, in words too', async () => {
+    await checkin('papa', 3, 'Fever since morning', 'green', false);
+    await openDashboard();
+
+    const row = screen.getByTestId('checkin-row');
+    expect(within(row).getByText('3 days ago · AI')).toBeOnTheScreen();
+    expect(row.props.accessibilityLabel).toMatch(/AI check-in/);
+    expect(within(row).queryByText(/Practice/)).not.toBeOnTheScreen();
   });
 
   it('opens the result of a finished check-in', async () => {
@@ -447,7 +457,7 @@ describe('Recent check-ins', () => {
     await checkin('papa', 3, 'Headache', 'red');
     await openDashboard();
 
-    const row = screen.getByRole('button', { name: 'Urgent, 3 days ago, Headache' });
+    const row = screen.getByRole('button', { name: 'Urgent, 3 days ago, AI check-in, Headache' });
     expect(row.props.accessibilityHint).toMatch(/result/i);
   });
 
