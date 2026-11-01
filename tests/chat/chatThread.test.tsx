@@ -32,6 +32,7 @@ function chatWith(overrides: Partial<CareChat>): CareChat {
     member: null,
     lang: 'English',
     messages: [],
+    kind: 'practice',
     options: [],
     answered: 0,
     expected: 8,
@@ -155,5 +156,17 @@ describe('ChatThread keyboard', () => {
     );
 
     expect(dismiss).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    [true, 'Practice result'],
+    [false, 'AI suggestion — not a medical assessment'],
+  ])('tags a finished chat (practice: %s) as "%s" in the light box', async (practice, tag) => {
+    const result = { light: 'yellow', heading: 'See a doctor today', doNow: [], takeAlong: [], practice } as unknown as CareChat['result'];
+
+    await render(thread(chatWith({ messages: QUESTION_ONE, options: [], result })));
+
+    expect(screen.getByText(tag)).toBeOnTheScreen();
+    expect(screen.queryByText(tag === 'Practice result' ? 'AI suggestion — not a medical assessment' : 'Practice result')).not.toBeOnTheScreen();
   });
 });

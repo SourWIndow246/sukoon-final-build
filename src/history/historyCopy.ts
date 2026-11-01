@@ -13,6 +13,8 @@ export const UNLOCK_FULL_HISTORY = 'Unlock full history';
 export const UNLOCK_HINT = 'Opens Sukoon Plus';
 
 export const PRACTICE_WORD = 'Practice';
+/** The tag on a check-in the smart (AI) chat held. */
+export const AI_WORD = 'AI';
 
 /** What a screen reader says a tap on a row does. */
 export const OPENS_RESULT = 'Opens the result';

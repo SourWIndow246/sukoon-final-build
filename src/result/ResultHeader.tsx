@@ -1,6 +1,7 @@
 import { StyleSheet, View } from 'react-native';
 import { ChevronLeft } from 'lucide-react-native';
 
+import { AI_RESULT_TAG } from '../ai/aiCopy';
 import { PRACTICE_RESULT } from '../chat/chatCopy';
 import type { Member } from '../domain/types';
 import { useTheme } from '../theme/ThemeProvider';
@@ -14,12 +15,12 @@ const FACE_SIZE = tokens.touch;
 
 type ResultHeaderProps = {
   member: Member;
-  /** The result came from the practice conversation, so it says so. */
+  /** The result came from the practice conversation, so it says so. Otherwise it came from the AI, and says that. */
   practice: boolean;
   onBack: () => void;
 };
 
-/** Back, then whose result this is, with their face, and the practice tag when it is only practice. */
+/** Back, then whose result this is, with their face, and a tag saying whether it is practice or an AI suggestion. */
 export function ResultHeader({ member, practice, onBack }: ResultHeaderProps) {
   const { c } = useTheme();
 
@@ -32,11 +33,12 @@ export function ResultHeader({ member, practice, onBack }: ResultHeaderProps) {
           <Text variant="label" numberOfLines={2} accessibilityRole="header">
             {resultFor(member.name)}
           </Text>
-          {practice ? (
-            <View style={[styles.tag, { backgroundColor: c.raised, borderColor: c.line }]} testID="result-practice-tag">
-              <Text variant="caption">{PRACTICE_RESULT}</Text>
-            </View>
-          ) : null}
+          <View
+            style={[styles.tag, { backgroundColor: c.raised, borderColor: c.line }]}
+            testID={practice ? 'result-practice-tag' : 'result-ai-tag'}
+          >
+            <Text variant="caption">{practice ? PRACTICE_RESULT : AI_RESULT_TAG}</Text>
+          </View>
         </View>
       </View>
     </View>

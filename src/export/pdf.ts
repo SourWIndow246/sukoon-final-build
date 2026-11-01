@@ -6,6 +6,7 @@
 // word a person typed is escaped before it goes in, and nothing here leaves the phone: the only
 // way out is the share sheet the person opens themselves.
 
+import { AI_RESULT_TAG } from '../ai/aiCopy';
 import { DISCLAIMER } from '../auth/consent';
 import { PRACTICE_BANNER, PRACTICE_RESULT } from '../chat/chatCopy';
 import type { CheckinMessage } from '../db/checkins';
@@ -24,7 +25,10 @@ export type ReportCheckin = {
   light: Light | null;
   s?: TriageSuggestion;
   messages: Pick<CheckinMessage, 'role' | 'text'>[];
-  /** The check-in was the practice conversation. A result that says so counts too. */
+  /**
+   * Whether the check-in was the practice conversation (true) or the smart AI chat (false). A result
+   * that says it is practice counts too. Left out, the report says neither.
+   */
   practice?: boolean;
   /** The weather the check-in was made in, when there was any. */
   weather?: Weather;
@@ -145,12 +149,13 @@ function result(s: TriageSuggestion | undefined): string {
 
 function checkinSection(checkin: ReportCheckin): string {
   const practice = checkin.practice === true || checkin.s?.practice === true;
+  const ai = !practice && checkin.practice === false;
   const when = formatDateTime(new Date(checkin.startedAt));
   const word = lightLabel(checkin.light, 'English');
 
   return [
     '<section class="checkin">',
-    `<h3>${escapeHtml(when)} &mdash; ${escapeHtml(word)}${practice ? `<span class="tag">${PRACTICE_RESULT}</span>` : ''}</h3>`,
+    `<h3>${escapeHtml(when)} &mdash; ${escapeHtml(word)}${practice ? `<span class="tag">${PRACTICE_RESULT}</span>` : ''}${ai ? `<span class="tag">${AI_RESULT_TAG}</span>` : ''}</h3>`,
     practice ? `<p class="quiet">${PRACTICE_BANNER}</p>` : '',
     checkin.weather === undefined ? '' : `<p class="quiet">${escapeHtml(weatherLine(checkin.weather, 'English'))}</p>`,
     result(checkin.s),

@@ -7,10 +7,20 @@ import { useLocalSearchParams } from 'expo-router';
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react-native';
 
 import CareChatRoute from '../../app/chat/[memberId]';
-import { addMessage, getCheckin, listCheckins, messagesFor, startCheckin, unfinishedFor } from '../../src/db/checkins';
+import { sendCareChat } from '../../src/ai/careChatClient';
+import { getSupabase, readCachedUserId } from '../../src/auth/supabase';
+import {
+  addMessage,
+  getCheckin,
+  listCheckins,
+  messagesFor,
+  setComplaint,
+  startCheckin,
+  unfinishedFor,
+} from '../../src/db/checkins';
 import type { OpenDb } from '../../src/db/Db';
 import { saveMember } from '../../src/db/members';
-import { setSetting } from '../../src/db/settings';
+import { getSetting, setSetting } from '../../src/db/settings';
 import { questionBanks } from '../../src/domain/questions';
 import { PracticeEngine } from '../../src/engine/PracticeEngine';
 import { tokens } from '../../src/theme/tokens';
@@ -20,6 +30,12 @@ import { closeDb, freshDb } from './currentDb';
 import { renderScreens, tabRoutes } from './harness';
 
 jest.mock('../../src/db/DbProvider', () => jest.requireActual('./currentDb').dbProviderMock);
+// The smart chat is reached only through these two: no test touches the network.
+jest.mock('../../src/ai/careChatClient', () => ({ sendCareChat: jest.fn() }));
+jest.mock('../../src/auth/supabase', () => ({ getSupabase: jest.fn(), readCachedUserId: jest.fn() }));
+const mockSend = jest.mocked(sendCareChat);
+const mockSupabase = jest.mocked(getSupabase);
+const mockUser = jest.mocked(readCachedUserId);
 // The native module behind randomUUID does not exist under Jest, so Node's stands in.
 jest.mock('expo-crypto', () => ({
   randomUUID: () => (jest.requireActual('node:crypto') as typeof import('node:crypto')).randomUUID(),
@@ -130,6 +146,10 @@ const userBubbles = () => screen.queryAllByLabelText(/^You: /);
 
 beforeEach(async () => {
   mockButtonSets.length = 0;
+  // Nobody is signed in unless a test says so, which is also how the practice tests above run.
+  mockSend.mockReset();
+  mockSupabase.mockReset().mockReturnValue(null);
+  mockUser.mockReset().mockResolvedValue(null);
   db = await freshDb();
   await saveMember(db, papa);
   await saveMember(db, dadi);
@@ -660,7 +680,7 @@ describe('Care chat: coming back to an unfinished check-in', () => {
     expect(await listCheckins(db)).toHaveLength(1);
   });
 
-  it('does not offer a check-in that is not a practice one', async () => {
+  it('replaces a smart check-in that has nothing said in it, rather than offering it', async () => {
     await startCheckin(db, 'papa', false);
     await openChat('papa');
 
@@ -846,5 +866,387 @@ describe('Care chat: emergency buttons in the chat', () => {
 
     expect(screen.queryByRole('button', { name: 'Call 112' })).not.toBeOnTheScreen();
     expect(screen.queryByRole('button', { name: 'Nearest emergency department' })).not.toBeOnTheScreen();
+  });
+});
+
+describe('Care chat: choosing the smart chat', () => {
+  const CONSENT_TITLE = "Use Sukoon's smart chat?";
+  const CONSENT_BODY =
+    "To understand free replies, Sukoon sends the conversation and your family member's health details (age, conditions, medicines, allergies) to Google's Gemini AI. We take their name out of what we send. This applies to everyone in your family; you can change it in Settings.";
+  const AI_BANNER = 'Smart chat by AI — not a doctor';
+  const PRACTICE = 'Practice conversation — not a medical assessment';
+  const AI_TAG = 'AI suggestion — not a medical assessment';
+  const FIRST_QUESTION = 'How long has it been?';
+
+  const signIn = () => {
+    mockSupabase.mockReturnValue({} as ReturnType<typeof getSupabase>);
+    mockUser.mockResolvedValue('user-1');
+  };
+  const modelSays = (message: string, options: string[] = []) =>
+    mockSend.mockResolvedValueOnce({ message, options, done: false });
+
+  describe('the consent sheet', () => {
+    it('is shown first, with its words, when the smart chat could be used and was never answered', async () => {
+      signIn();
+
+      await openChat('papa');
+
+      expect(await screen.findByText(CONSENT_TITLE)).toBeOnTheScreen();
+      expect(screen.getByText(CONSENT_BODY)).toBeOnTheScreen();
+      expect(screen.getByRole('button', { name: 'Allow' })).toBeOnTheScreen();
+      expect(screen.getByRole('button', { name: 'Use the practice chat' })).toBeOnTheScreen();
+      // Nothing opened, saved or sent before the answer.
+      expect(screen.queryByText(OPENING)).not.toBeOnTheScreen();
+      expect(await listCheckins(db)).toEqual([]);
+      expect(await getSetting(db, 'aiChat')).toBeNull();
+      expect(mockSend).not.toHaveBeenCalled();
+    });
+
+    it('says the same words for the account holder, with no relation in them', async () => {
+      signIn();
+      await saveMember(db, member({ id: 'me', name: 'Asha', age: 40, relation: 'Self' }));
+
+      await openChat('me');
+
+      expect(await screen.findByText(CONSENT_BODY)).toBeOnTheScreen();
+      expect(screen.queryByText(/Self's/)).not.toBeOnTheScreen();
+    });
+
+    it('"Allow" saves the answer and opens the smart chat', async () => {
+      signIn();
+      await openChat('papa');
+
+      await tap('Allow');
+
+      await screen.findByText(OPENING);
+      expect(await getSetting(db, 'aiChat')).toBe('on');
+      expect(screen.queryByText(CONSENT_TITLE)).not.toBeOnTheScreen();
+      expect(screen.getByText(AI_BANNER)).toBeOnTheScreen();
+      expect(screen.queryByText(PRACTICE)).not.toBeOnTheScreen();
+      const [checkin] = await listCheckins(db);
+      expect(checkin.practice).toBe(false);
+
+      modelSays(FIRST_QUESTION, ['A day', 'More']);
+      await say('stomach ache');
+      expect(await screen.findByText(FIRST_QUESTION)).toBeOnTheScreen();
+      expect(screen.getByRole('button', { name: 'A day' })).toBeOnTheScreen();
+      expect(mockSend).toHaveBeenCalledTimes(1);
+      // The name stays on the phone: the opening line goes out with the relation instead.
+      expect(JSON.stringify(mockSend.mock.calls[0][0])).not.toContain('Papa');
+    });
+
+    it('"Use the practice chat" saves the answer, opens the practice chat and never calls the AI', async () => {
+      signIn();
+      await openChat('papa');
+
+      await tap('Use the practice chat');
+
+      await screen.findByText(OPENING);
+      expect(await getSetting(db, 'aiChat')).toBe('off');
+      expect(screen.getByText(PRACTICE)).toBeOnTheScreen();
+      expect(screen.queryByText(AI_BANNER)).not.toBeOnTheScreen();
+      expect((await listCheckins(db))[0].practice).toBe(true);
+
+      await say('stomach ache');
+      await screen.findByText(questionText(0));
+      expect(mockSend).not.toHaveBeenCalled();
+    });
+
+    it('asks only once: the next time it opens straight into the chat that was chosen', async () => {
+      signIn();
+      const first = await openChat('papa');
+      await tap('Use the practice chat');
+      await screen.findByText(OPENING);
+      await first.unmount();
+
+      await openChat('papa');
+
+      await screen.findByText(OPENING);
+      expect(screen.queryByText(CONSENT_TITLE)).not.toBeOnTheScreen();
+      expect(screen.getByText(PRACTICE)).toBeOnTheScreen();
+    });
+
+    it('leaves the chat without saving anything when it is dismissed', async () => {
+      signIn();
+      await openChat('papa');
+      await screen.findByText(CONSENT_TITLE);
+
+      await fireEvent.press(screen.getByTestId('sheet-backdrop'));
+
+      await waitFor(() => expect(screen).not.toHavePathname('/chat/papa'));
+      expect(await getSetting(db, 'aiChat')).toBeNull();
+      expect(await listCheckins(db)).toEqual([]);
+      expect(mockSend).not.toHaveBeenCalled();
+    });
+
+    it('stays on the question, and says so, when "Allow" could not be saved', async () => {
+      signIn();
+      await openChat('papa');
+      await screen.findByText(CONSENT_TITLE);
+      jest.spyOn(db, 'run').mockRejectedValue(new Error('disk full'));
+
+      await tap('Allow');
+
+      expect(await screen.findByText('Could not save your choice. Please try again.')).toBeOnTheScreen();
+      expect(screen.getByText(CONSENT_TITLE)).toBeOnTheScreen();
+      expect(screen.queryByText(OPENING)).not.toBeOnTheScreen();
+      expect(mockSend).not.toHaveBeenCalled();
+    });
+
+    it('opens the practice chat for a decline that could not be saved, and sends nothing', async () => {
+      signIn();
+      await openChat('papa');
+      await screen.findByText(CONSENT_TITLE);
+      const run = db.run.bind(db);
+      jest.spyOn(db, 'run').mockImplementation(async (sql, args) => {
+        if (sql.includes('INTO settings')) throw new Error('disk full');
+        return run(sql, args);
+      });
+
+      await tap('Use the practice chat');
+
+      await screen.findByText(OPENING);
+      expect(screen.getByText(PRACTICE)).toBeOnTheScreen();
+      expect(mockSend).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('which chat opens', () => {
+    it('is the smart chat when it is allowed and someone is signed in', async () => {
+      signIn();
+      await setSetting(db, 'aiChat', 'on');
+
+      await openChat('papa');
+
+      await screen.findByText(OPENING);
+      expect(screen.queryByText(CONSENT_TITLE)).not.toBeOnTheScreen();
+      expect(screen.getByTestId('ai-banner')).toBeOnTheScreen();
+      expect(screen.queryByTestId('practice-banner')).not.toBeOnTheScreen();
+    });
+
+    it('adds a Hinglish line to the AI notice, the way the practice notice does', async () => {
+      signIn();
+      await setSetting(db, 'aiChat', 'on');
+
+      await openChat('papa', 'Hinglish');
+
+      await screen.findByTestId('ai-banner');
+      expect(screen.getByText(AI_BANNER)).toBeOnTheScreen();
+      expect(screen.getByText('AI se baatcheet — doctor nahi')).toBeOnTheScreen();
+    });
+
+    it('adds a Hindi line to the AI notice in Devanagari', async () => {
+      signIn();
+      await setSetting(db, 'aiChat', 'on');
+
+      await openChat('papa', 'Hindi');
+
+      await screen.findByTestId('ai-banner');
+      expect(screen.getByText(AI_BANNER)).toBeOnTheScreen();
+      expect(screen.getByText('AI से बातचीत — डॉक्टर नहीं')).toBeOnTheScreen();
+    });
+
+    it('adds no second line to the AI notice in English', async () => {
+      signIn();
+      await setSetting(db, 'aiChat', 'on');
+
+      await openChat('papa', 'English');
+
+      await screen.findByTestId('ai-banner');
+      expect(screen.getByText(AI_BANNER)).toBeOnTheScreen();
+      expect(screen.queryByText('AI se baatcheet — doctor nahi')).not.toBeOnTheScreen();
+      expect(screen.queryByText('AI से बातचीत — डॉक्टर नहीं')).not.toBeOnTheScreen();
+    });
+
+    it('is the practice chat when the smart chat was declined, and no question is asked', async () => {
+      signIn();
+      await setSetting(db, 'aiChat', 'off');
+
+      await openChat('papa');
+
+      await screen.findByText(OPENING);
+      expect(screen.queryByText(CONSENT_TITLE)).not.toBeOnTheScreen();
+      expect(screen.getByTestId('practice-banner')).toBeOnTheScreen();
+    });
+
+    it('is the practice chat, with no question, when nobody is signed in, even if it was allowed', async () => {
+      await setSetting(db, 'aiChat', 'on');
+      mockSupabase.mockReturnValue({} as ReturnType<typeof getSupabase>); // a client, but no saved account
+
+      await openChat('papa');
+
+      await screen.findByText(OPENING);
+      expect(screen.getByTestId('practice-banner')).toBeOnTheScreen();
+      await say('stomach ache');
+      await screen.findByText(questionText(0));
+      expect(mockSend).not.toHaveBeenCalled();
+    });
+
+    it('is the practice chat, with no question, when the build has no Supabase', async () => {
+      mockUser.mockResolvedValue('user-1');
+      await setSetting(db, 'aiChat', 'on');
+
+      await openChat('papa');
+
+      await screen.findByText(OPENING);
+      expect(screen.getByTestId('practice-banner')).toBeOnTheScreen();
+    });
+
+    it('asks nothing of a person who is not signed in and has not chosen', async () => {
+      await openChat('papa');
+
+      await screen.findByText(OPENING);
+      expect(screen.queryByText(CONSENT_TITLE)).not.toBeOnTheScreen();
+      expect(await getSetting(db, 'aiChat')).toBeNull();
+    });
+
+    it('does not ask about someone who is not in the family', async () => {
+      signIn();
+
+      await openChat('nobody');
+
+      expect(await screen.findByText("We couldn't find this person.")).toBeOnTheScreen();
+      expect(screen.queryByText(CONSENT_TITLE)).not.toBeOnTheScreen();
+    });
+  });
+
+  describe('a smart chat', () => {
+    beforeEach(async () => {
+      signIn();
+      await setSetting(db, 'aiChat', 'on');
+    });
+
+    it('shows its result tagged as an AI suggestion, and the emergency backstop never calls the AI', async () => {
+      await openChat('papa');
+      await screen.findByText(OPENING);
+
+      await say('saans nahi aa rahi');
+
+      await screen.findByRole('button', { name: 'See the full result' });
+      const card = screen.getByTestId('finished-card');
+      expect(within(card).getByText('Turant')).toBeOnTheScreen();
+      expect(screen.getByText(AI_TAG)).toBeOnTheScreen();
+      expect(screen.queryByText('Practice result')).not.toBeOnTheScreen();
+      expect(mockSend).not.toHaveBeenCalled();
+      const [checkin] = await listCheckins(db);
+      expect(checkin).toMatchObject({ practice: false, light: 'red' });
+    });
+
+    it('shows the existing "couldn\'t reply" notice with Try again when the AI cannot be reached', async () => {
+      await openChat('papa');
+      await screen.findByText(OPENING);
+      mockSend.mockRejectedValueOnce(new Error('offline'));
+
+      await say('stomach ache');
+
+      expect(await screen.findByText("Sukoon couldn't reply just now.")).toBeOnTheScreen();
+      // Their words are saved and shown; nothing half-saved after them.
+      expect(userBubbles().map((b) => b.props.accessibilityLabel)).toEqual(['You: stomach ache']);
+      const [checkin] = await listCheckins(db);
+      expect((await messagesFor(db, checkin.id)).map((m) => m.role)).toEqual(['assistant', 'user']);
+
+      modelSays(FIRST_QUESTION, ['A day', 'More']);
+      await tap('Try again');
+
+      expect(await screen.findByText(FIRST_QUESTION)).toBeOnTheScreen();
+      expect(screen.queryByText("Sukoon couldn't reply just now.")).not.toBeOnTheScreen();
+      expect(userBubbles()).toHaveLength(1);
+    });
+
+    describe('left unfinished', () => {
+      async function leaveSmartOpen(trailingUser?: string) {
+        const id = await startCheckin(db, 'papa', false);
+        await addMessage(db, id, { role: 'assistant', text: OPENING });
+        await addMessage(db, id, { role: 'user', text: 'stomach ache' });
+        await setComplaint(db, id, 'stomach ache');
+        await addMessage(db, id, { role: 'assistant', text: FIRST_QUESTION, options: ['A day', 'More'] });
+        if (trailingUser !== undefined) await addMessage(db, id, { role: 'user', text: trailingUser });
+        return id;
+      }
+
+      it('is offered back and carried on from storage with no call to the AI, even offline', async () => {
+        const id = await leaveSmartOpen();
+        mockSend.mockRejectedValue(new Error('offline'));
+        mockUser.mockResolvedValue('user-1');
+
+        await openChat('papa');
+        expect(await screen.findByText('Continue your last check-in?')).toBeOnTheScreen();
+        expect(screen.getByText('“stomach ache”')).toBeOnTheScreen();
+        await tap('Continue');
+
+        expect(await screen.findByText(FIRST_QUESTION)).toBeOnTheScreen();
+        expect(screen.getByRole('button', { name: 'A day' })).toBeOnTheScreen();
+        expect(screen.getByRole('button', { name: 'More' })).toBeOnTheScreen();
+        expect(screen.getByTestId('ai-banner')).toBeOnTheScreen();
+        expect(screen.queryByText("Sukoon couldn't reply just now.")).not.toBeOnTheScreen();
+        expect(mockSend).not.toHaveBeenCalled();
+        expect(await messagesFor(db, id)).toHaveLength(3);
+        expect(await listCheckins(db)).toHaveLength(1);
+      });
+
+      it.each([
+        ['the choice is now the practice chat', undefined, async () => setSetting(db, 'aiChat', 'off')],
+        ['the choice is now the practice chat, with an answer waiting for its reply', 'A day', async () => setSetting(db, 'aiChat', 'off')],
+        ['nobody is signed in any more', undefined, async () => { mockUser.mockResolvedValue(null); }],
+        ['nobody is signed in any more, with an answer waiting for its reply', 'A day', async () => { mockUser.mockResolvedValue(null); }],
+        ['the build has no Supabase', 'A day', async () => { mockSupabase.mockReturnValue(null); }],
+      ])('is not offered or resumed, and nothing is sent, when %s: a practice chat opens', async (_name, trailing, arrange) => {
+        const id = await leaveSmartOpen(trailing);
+        await arrange();
+
+        await openChat('papa');
+
+        await screen.findByText(OPENING);
+        expect(screen.queryByText('Continue your last check-in?')).not.toBeOnTheScreen();
+        expect(screen.getByTestId('practice-banner')).toBeOnTheScreen();
+        expect(screen.queryByTestId('ai-banner')).not.toBeOnTheScreen();
+        expect(screen.queryByText(FIRST_QUESTION)).not.toBeOnTheScreen();
+        expect(screen.queryByText("Sukoon couldn't reply just now.")).not.toBeOnTheScreen();
+        expect(mockSend).not.toHaveBeenCalled();
+        // The smart check-in stays as it was, unfinished, for History; the new one is practice.
+        expect(await getCheckin(db, id)).toMatchObject({ endedAt: null, practice: false });
+        expect(await messagesFor(db, id)).toHaveLength(trailing === undefined ? 3 : 4);
+        expect((await listCheckins(db)).map((c) => c.practice).sort()).toEqual([false, true]);
+
+        // And the chat that opened is the practice chat all the way: still no call to the AI.
+        await say('stomach ache');
+        await screen.findByText(questionText(0));
+        expect(mockSend).not.toHaveBeenCalled();
+      });
+
+      it('shows the reply notice when the last answer is waiting for a reply that cannot come yet', async () => {
+        const id = await leaveSmartOpen('A day');
+        mockSend.mockRejectedValueOnce(new Error('offline'));
+
+        await openChat('papa');
+        await tap('Continue');
+
+        expect(await screen.findByText("Sukoon couldn't reply just now.")).toBeOnTheScreen();
+        expect(userBubbles().map((b) => b.props.accessibilityLabel)).toEqual(['You: stomach ache', 'You: A day']);
+        expect(await messagesFor(db, id)).toHaveLength(4);
+
+        modelSays('Any fever?', ['Yes', 'No']);
+        await tap('Try again');
+
+        expect(await screen.findByText('Any fever?')).toBeOnTheScreen();
+        expect(mockSend).toHaveBeenCalledTimes(2);
+        expect(await messagesFor(db, id)).toHaveLength(5);
+      });
+
+      it('starts fresh with the engine chosen now, leaving the smart check-in as it was', async () => {
+        const old = await leaveSmartOpen();
+
+        await openChat('papa');
+        expect(await screen.findByText('Continue your last check-in?')).toBeOnTheScreen();
+        await setSetting(db, 'aiChat', 'off'); // withdrawn while the offer is on the screen
+        await tap('Start fresh');
+
+        await screen.findByText(OPENING);
+        expect(screen.getByTestId('practice-banner')).toBeOnTheScreen();
+        expect(await getCheckin(db, old)).toMatchObject({ endedAt: null, practice: false });
+        expect((await listCheckins(db)).map((c) => c.practice).sort()).toEqual([false, true]);
+        expect(mockSend).not.toHaveBeenCalled();
+      });
+    });
   });
 });
