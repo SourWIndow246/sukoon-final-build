@@ -16,6 +16,8 @@ import { RouteGuard } from '../src/auth/RouteGuard';
 import { SessionProvider, useSession } from '../src/auth/SessionProvider';
 import { DbProvider } from '../src/db/DbProvider';
 import { takeFreshStart } from '../src/db/open';
+import { PhotoSweep } from '../src/prescriptions/PhotoSweep';
+import { SIGN_OUT } from '../src/settings/settingsCopy';
 import { ThemeProvider, useTheme } from '../src/theme/ThemeProvider';
 import { ThemeSync } from '../src/theme/ThemeSync';
 import { tokens } from '../src/theme/tokens';
@@ -58,6 +60,8 @@ function AccountDb({ children }: { children: ReactNode }) {
       {/* Brings back this account's saved Dark / Light / Phone choice once its database is open. */}
       {userId !== null && <ThemeSync />}
       {userId !== null && <FreshStartNotice userId={userId} />}
+      {/* Deletes prescription photos left behind in this account's folder. */}
+      {userId !== null && <PhotoSweep />}
       {children}
     </DbProvider>
   );
@@ -82,6 +86,8 @@ function ThemedRoot() {
           <Stack.Screen name="paywall" options={{ presentation: 'modal' }} />
           {/* Adding or editing a family member also opens over the screen that asked for it. */}
           <Stack.Screen name="member/edit" options={{ presentation: 'modal' }} />
+          {/* So does adding a prescription from the Care chat tab. */}
+          <Stack.Screen name="prescription/new" options={{ presentation: 'modal' }} />
         </Stack>
       </AccountDb>
     </GestureHandlerRootView>
@@ -110,7 +116,7 @@ export default function RootLayout() {
   );
 }
 
-/** What the error boundary shows: plain words, then try again or sign out. */
+/** What the error boundary shows: plain words, then try again or log out. */
 function StartupProblem({ retry }: { retry: () => Promise<void> }) {
   const { signOut } = useSession();
   const [leaving, setLeaving] = useState(false);
@@ -133,7 +139,7 @@ function StartupProblem({ retry }: { retry: () => Promise<void> }) {
           Something went wrong opening Sukoon.
         </Text>
         <Button label="Try again" disabled={leaving} onPress={() => void retry()} />
-        <Button label="Sign out" variant="secondary" loading={leaving} onPress={() => void leave()} />
+        <Button label={SIGN_OUT} variant="secondary" loading={leaving} onPress={() => void leave()} />
       </View>
     </Screen>
   );

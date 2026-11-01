@@ -6,6 +6,7 @@ import { randomUUID } from 'expo-crypto';
 
 import type { Db } from './Db';
 import type { Light, TriageSuggestion } from '../domain/types';
+import type { Weather } from '../weather/weather';
 
 export type Checkin = {
   id: string;
@@ -22,6 +23,8 @@ export type Checkin = {
   triageSuggestion: TriageSuggestion | null;
   /** True for the practice conversation, which is not a medical assessment. */
   practice: boolean;
+  /** The weather when the check-in began; null when it was off, unavailable, or the row is older. */
+  weather: Weather | null;
 };
 
 export type MessageRole = 'user' | 'assistant';
@@ -57,6 +60,7 @@ type CheckinRow = {
   light: Light | null;
   triage_suggestion: string | null;
   practice: number;
+  weather: string | null;
 };
 
 type MessageRow = {
@@ -67,6 +71,21 @@ type MessageRow = {
   options: string;
   at: string;
 };
+
+/** The stored weather, or null when there is none or what is stored is not a weather reading. */
+function readWeather(text: string | null): Weather | null {
+  if (text === null) return null;
+  try {
+    const value: unknown = JSON.parse(text);
+    if (typeof value !== 'object' || value === null) return null;
+    const { tempC, feelsLikeC, humidity, at } = value as Record<string, unknown>;
+    if (typeof tempC !== 'number' || typeof feelsLikeC !== 'number' || typeof humidity !== 'number') return null;
+    if (typeof at !== 'string') return null;
+    return { tempC, feelsLikeC, humidity, at };
+  } catch {
+    return null;
+  }
+}
 
 function toCheckin(row: CheckinRow): Checkin {
   return {
@@ -79,6 +98,7 @@ function toCheckin(row: CheckinRow): Checkin {
     triageSuggestion:
       row.triage_suggestion === null ? null : (JSON.parse(row.triage_suggestion) as TriageSuggestion),
     practice: row.practice === 1,
+    weather: readWeather(row.weather),
   };
 }
 
@@ -94,19 +114,21 @@ function toMessage(row: MessageRow): CheckinMessage {
   };
 }
 
-/** Open a new check-in for a member and return its id. */
+/** Open a new check-in for a member, with the weather it begins in if there is any, and return its id. */
 export async function startCheckin(
   db: Db,
   memberId: string,
   practice: boolean,
   deps: CheckinDeps = defaultDeps,
+  weather: Weather | null = null,
 ): Promise<string> {
   const id = deps.newId();
-  await db.run('INSERT INTO checkins (id, member_id, started_at, practice) VALUES (?, ?, ?, ?)', [
+  await db.run('INSERT INTO checkins (id, member_id, started_at, practice, weather) VALUES (?, ?, ?, ?, ?)', [
     id,
     memberId,
     deps.now(),
     practice ? 1 : 0,
+    weather === null ? null : JSON.stringify(weather),
   ]);
   return id;
 }
@@ -153,6 +175,14 @@ export async function finishCheckin(
 export async function getCheckin(db: Db, id: string): Promise<Checkin | null> {
   const row = await db.first<CheckinRow>('SELECT * FROM checkins WHERE id = ?', [id]);
   return row ? toCheckin(row) : null;
+}
+
+/** Remove a check-in and its whole conversation, finished or not. Nothing is left behind. */
+export async function deleteCheckin(db: Db, id: string): Promise<void> {
+  await db.tx(async () => {
+    await db.run('DELETE FROM messages WHERE checkin_id = ?', [id]);
+    await db.run('DELETE FROM checkins WHERE id = ?', [id]);
+  });
 }
 
 /** The messages of a check-in, in the order they were sent. */

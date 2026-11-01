@@ -54,8 +54,26 @@ describe('Settings: what is on the page', () => {
     await screen.findByRole('header', { name: 'Plan' }); // language and plan appear once they are read
 
     const headings = screen.getAllByRole('header').map((heading) => heading.props.children);
-    expect(headings).toEqual(['Settings', 'Appearance', 'Chat language', 'Plan', 'About Sukoon']);
+    expect(headings).toEqual([
+      'Settings',
+      'Appearance',
+      'Easy reading',
+      'Use local weather',
+      'Chat language',
+      'Plan',
+      'About Sukoon',
+    ]);
     expect(screen.getByRole('tab', { name: 'Settings' })).toBeSelected();
+  });
+
+  it('Log out is the first section', async () => {
+    await openSettings();
+
+    const [first] = screen.getAllByRole('button').filter((button) => {
+      const name = button.props.accessibilityLabel;
+      return ['Log out', 'Dark', 'Light', 'Phone setting'].includes(name);
+    });
+    expect(first.props.accessibilityLabel).toBe('Log out');
   });
 });
 
@@ -269,47 +287,47 @@ describe('Settings: About Sukoon', () => {
   });
 });
 
-describe('Settings: Sign out', () => {
-  const QUESTION = "Sign out of Sukoon? Your family's data stays on this phone.";
+describe('Settings: Log out', () => {
+  const QUESTION = "Log out of Sukoon? Your family's data stays on this phone.";
 
   it('asks first, in plain words, and does nothing until it is confirmed', async () => {
     await openSettings();
 
-    await fireEvent.press(screen.getByRole('button', { name: 'Sign out' }));
+    await fireEvent.press(screen.getByRole('button', { name: 'Log out' }));
 
     expect(await screen.findByText(QUESTION)).toBeOnTheScreen();
     expect(mockSignOut).not.toHaveBeenCalled();
   });
 
-  it('stays signed in on "No, stay signed in"', async () => {
+  it('stays logged in on "No, stay logged in"', async () => {
     await openSettings();
-    await fireEvent.press(screen.getByRole('button', { name: 'Sign out' }));
+    await fireEvent.press(screen.getByRole('button', { name: 'Log out' }));
 
-    await fireEvent.press(await screen.findByRole('button', { name: 'No, stay signed in' }));
+    await fireEvent.press(await screen.findByRole('button', { name: 'No, stay logged in' }));
 
     await waitFor(() => expect(screen.queryByText(QUESTION)).not.toBeOnTheScreen());
     expect(mockSignOut).not.toHaveBeenCalled();
   });
 
-  it('signs out once on "Yes, sign out", and does not navigate anywhere itself', async () => {
+  it('logs out once on "Yes, log out", and does not navigate anywhere itself', async () => {
     await openSettings();
-    await fireEvent.press(screen.getByRole('button', { name: 'Sign out' }));
+    await fireEvent.press(screen.getByRole('button', { name: 'Log out' }));
 
-    await fireEvent.press(await screen.findByRole('button', { name: 'Yes, sign out' }));
+    await fireEvent.press(await screen.findByRole('button', { name: 'Yes, log out' }));
 
     await waitFor(() => expect(mockSignOut).toHaveBeenCalledTimes(1));
     // Moving to the sign-in screen is the route guard's job, once the session is gone.
     expect(screen).toHavePathname('/settings');
   });
 
-  it('says so, and stays signed in, when signing out failed', async () => {
+  it('says so, and stays logged in, when signing out failed', async () => {
     mockSignOut.mockRejectedValue(new Error('storage error'));
     await openSettings();
-    await fireEvent.press(screen.getByRole('button', { name: 'Sign out' }));
+    await fireEvent.press(screen.getByRole('button', { name: 'Log out' }));
 
-    await fireEvent.press(await screen.findByRole('button', { name: 'Yes, sign out' }));
+    await fireEvent.press(await screen.findByRole('button', { name: 'Yes, log out' }));
 
-    expect(await screen.findByText("Couldn't sign out. Please try again.")).toBeOnTheScreen();
+    expect(await screen.findByText("Couldn't log out. Please try again.")).toBeOnTheScreen();
     expect(screen).toHavePathname('/settings');
   });
   describe('and the report PDF it made', () => {
@@ -323,8 +341,8 @@ describe('Settings: Sign out', () => {
 
     async function confirmSignOut() {
       await openSettings();
-      await fireEvent.press(screen.getByRole('button', { name: 'Sign out' }));
-      await fireEvent.press(await screen.findByRole('button', { name: 'Yes, sign out' }));
+      await fireEvent.press(screen.getByRole('button', { name: 'Log out' }));
+      await fireEvent.press(await screen.findByRole('button', { name: 'Yes, log out' }));
     }
 
     it('deletes it before the session ends, so the next account never inherits it', async () => {
@@ -372,11 +390,11 @@ describe('Settings: Sign out', () => {
     it('does not delete anything when the person says no', async () => {
       await haveMadeAReport();
       await openSettings();
-      await fireEvent.press(screen.getByRole('button', { name: 'Sign out' }));
+      await fireEvent.press(screen.getByRole('button', { name: 'Log out' }));
 
-      await fireEvent.press(await screen.findByRole('button', { name: 'No, stay signed in' }));
+      await fireEvent.press(await screen.findByRole('button', { name: 'No, stay logged in' }));
 
-      await waitFor(() => expect(screen.queryByRole('button', { name: 'Yes, sign out' })).not.toBeOnTheScreen());
+      await waitFor(() => expect(screen.queryByRole('button', { name: 'Yes, log out' })).not.toBeOnTheScreen());
       expect(files.has(REPORT)).toBe(true);
       expect(mockSignOut).not.toHaveBeenCalled();
     });

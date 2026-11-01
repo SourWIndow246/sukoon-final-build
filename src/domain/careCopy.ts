@@ -5,12 +5,17 @@
 // (src/careCopy.mjs). A result is guidance only: it names no illness, quotes no
 // probability and gives no medicine dose.
 
+import { formatDay } from './dateText';
 import { pick } from './language';
 import { timeAgo } from './timeAgo';
+import type { Weather } from '../weather/weather';
 import type { Lang, Light, Member, TriageSuggestion } from './types';
 
 /** A complaint longer than this is cut and ends with "…" in the opening line. */
 const MAX_COMPLAINT_CHARS = 80;
+
+/** What the opening line needs to know about the person's latest prescription. */
+export type PrescriptionMention = { visitDate: string; doctor: string };
 
 /** What the opening line needs to know about the person's last check-in. */
 export type PreviousCheckin = { endedAt: string; complaint: string };
@@ -24,28 +29,118 @@ function shortComplaint(complaint: string): string {
 }
 
 /**
- * The first thing the chat says. Time-aware: with a usable previous check-in it recalls what
- * the person said and how long ago, otherwise it simply asks what is wrong today.
+ * The first thing the chat says. Time-aware: with a usable previous check-in it first recalls what
+ * the person said and how long ago. Then the weather and the latest prescription, if any, and last
+ * the question, so what a reader has to answer is the last thing they read.
  */
-export function openingMessage(name: string, previous: PreviousCheckin | undefined, now: Date, lang: Lang): string {
+export function openingMessage(
+  name: string,
+  previous: PreviousCheckin | undefined,
+  now: Date,
+  lang: Lang,
+  weather?: Weather,
+  prescription?: PrescriptionMention,
+): string {
+  const { recall, question } = openingParts(name, previous, now, lang);
+  return [
+    recall,
+    weather === undefined ? '' : weatherLine(weather, lang),
+    prescription === undefined ? '' : prescriptionLine(prescription, lang),
+    question,
+  ]
+    .filter((part) => part !== '')
+    .join(' ');
+}
+
+/** The opening without the weather and prescription: a recall of the last check-in (if usable), then the question. */
+function openingParts(
+  name: string,
+  previous: PreviousCheckin | undefined,
+  now: Date,
+  lang: Lang,
+): { recall: string; question: string } {
   const endedAt = previous ? new Date(previous.endedAt) : undefined;
   const complaint = previous ? shortComplaint(previous.complaint) : '';
 
   if (previous && endedAt && !Number.isNaN(endedAt.getTime()) && complaint !== '') {
     const ago = timeAgo(endedAt, now, lang);
-    return pick(
-      lang,
-      `${name}, ${ago} you told me: "${complaint}". How is that now, and what is troubling you today?`,
-      `${name}, ${ago} आपने बताया था: "${complaint}"। वह अब कैसी है, और आज क्या तकलीफ़ है?`,
-      `${name}, ${ago} aapne bataya tha: "${complaint}". Woh ab kaisi hai, aur aaj kya takleef hai?`,
-    );
+    return {
+      recall: pick(
+        lang,
+        `${name}, ${ago} you told me: "${complaint}".`,
+        `${name}, ${ago} आपने बताया था: "${complaint}"।`,
+        `${name}, ${ago} aapne bataya tha: "${complaint}".`,
+      ),
+      question: pick(
+        lang,
+        'How is that now, and what is troubling you today?',
+        'वह अब कैसी है, और आज क्या तकलीफ़ है?',
+        'Woh ab kaisi hai, aur aaj kya takleef hai?',
+      ),
+    };
   }
 
+  return {
+    recall: '',
+    question: pick(
+      lang,
+      `Let's talk. What is troubling ${name} today?`,
+      `आइए बात करें। ${name} को आज क्या तकलीफ़ है?`,
+      `Aaiye baat karein. ${name} ko aaj kya takleef hai?`,
+    ),
+  };
+}
+
+/** Where the weather is mentioned: in the opening line, on the result and in the doctor's PDF. */
+export function weatherLine(w: Weather, lang: Lang): string {
   return pick(
     lang,
-    `Let's talk. What is troubling ${name} today?`,
-    `आइए बात करें। ${name} को आज क्या तकलीफ़ है?`,
-    `Aaiye baat karein. ${name} ko aaj kya takleef hai?`,
+    `Weather near you now: ${w.tempC}°C, feels like ${w.feelsLikeC}°C.`,
+    `आपके यहाँ अभी मौसम: ${w.tempC}°C, महसूस ${w.feelsLikeC}°C।`,
+    `Aapke yahan abhi mausam: ${w.tempC}°C, mehsoos ${w.feelsLikeC}°C.`,
+  );
+}
+
+/**
+ * Says the latest prescription is in the app, by doctor and date only: never what is on it. The
+ * doctor is optional; the date is the visit's day, as formatDate prints it.
+ */
+export function prescriptionLine(p: PrescriptionMention, lang: Lang): string {
+  const doctor = p.doctor.trim();
+  const date = formatDay(p.visitDate);
+  if (doctor === '') {
+    return pick(
+      lang,
+      `I can see the prescription from the visit on ${date}.`,
+      `मुझे ${date} की विज़िट वाली पर्ची दिख रही है।`,
+      `Mujhe ${date} ki visit wali parchi dikh rahi hai.`,
+    );
+  }
+  return pick(
+    lang,
+    `I can see the prescription from ${doctor} on ${date}.`,
+    `मुझे ${date} की ${doctor} वाली पर्ची दिख रही है।`,
+    `Mujhe ${date} ki ${doctor} wali parchi dikh rahi hai.`,
+  );
+}
+
+/** First thing to do at home or to watch for when the day is very hot. Not a medicine or a dose. */
+export function heatTip(lang: Lang): string {
+  return pick(
+    lang,
+    'It is very hot today: keep drinking water and stay in the shade.',
+    'आज बहुत गर्मी है: पानी पीते रहें और छाँव में रहें।',
+    'Aaj bahut garmi hai: paani peete rahein aur chhaon mein rahein.',
+  );
+}
+
+/** The same for a cold day. */
+export function coldTip(lang: Lang): string {
+  return pick(
+    lang,
+    'It is cold today: keep warm and drink warm fluids.',
+    'आज ठंड है: गरम कपड़े पहनें और गरम चीज़ें पिएँ।',
+    'Aaj thand hai: garam kapde pehnein aur garam cheezein piyein.',
   );
 }
 

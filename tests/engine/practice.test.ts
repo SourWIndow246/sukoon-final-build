@@ -2,17 +2,22 @@ import type { CareContext, EngineTurn } from '../../src/engine/CareEngine';
 import { PracticeEngine } from '../../src/engine/PracticeEngine';
 import {
   closingMessage,
+  coldTip,
   emergencyResult,
+  heatTip,
   openingMessage,
   ownWordsLine,
   pleaseTapBestLine,
   pleaseTapLine,
   practiceResult,
+  prescriptionLine,
   selfHarmLine,
+  weatherLine,
 } from '../../src/domain/careCopy';
 import { detectLanguage } from '../../src/domain/language';
 import { questionBanks } from '../../src/domain/questions';
 import type { Lang } from '../../src/domain/types';
+import type { Weather } from '../../src/weather/weather';
 import { member } from '../db/fixtures';
 import { CALM_PROBES, URGENT_PROBES } from '../domain/urgentProbes';
 
@@ -1227,5 +1232,187 @@ describe('PracticeEngine descriptions that name a warning sign', () => {
     const engine = await atQuestion(7);
     await engine.reply(opt(7, 1));
     expect((await engine.reply('8 months pregnant and bleeding')).result?.light).toBe('red');
+  });
+});
+
+
+describe('PracticeEngine weather', () => {
+  const HOT: Weather = { tempC: 41, feelsLikeC: 44, humidity: 30, at: '2026-10-29T06:30:00.000Z' };
+  const COLD: Weather = { tempC: 6, feelsLikeC: 3, humidity: 70, at: '2026-12-29T06:30:00.000Z' };
+  const MILD_DAY: Weather = { tempC: 27, feelsLikeC: 28, humidity: 50, at: '2026-10-29T06:30:00.000Z' };
+  const LANGS: Lang[] = ['English', 'Hinglish', 'Hindi'];
+
+  it.each(LANGS)('the opening mentions the weather when there is some (%s)', async (lang) => {
+    const turn = await new PracticeEngine().start(ctx({ lang, weather: HOT }));
+    expect(turn.message).toContain(weatherLine(HOT, lang));
+    expect(turn.message).toBe(openingMessage('Papa', undefined, NOW, lang, HOT));
+    // The context comes first and the question is the last thing read.
+    expect(turn.message.endsWith(openingMessage('Papa', undefined, NOW, lang))).toBe(true);
+    expect(turn.message.startsWith(weatherLine(HOT, lang))).toBe(true);
+  });
+
+  it('writes the weather line in each language', () => {
+    expect(weatherLine(HOT, 'English')).toBe('Weather near you now: 41°C, feels like 44°C.');
+    expect(weatherLine(HOT, 'Hinglish')).toBe('Aapke yahan abhi mausam: 41°C, mehsoos 44°C.');
+    expect(weatherLine(HOT, 'Hindi')).toBe('आपके यहाँ अभी मौसम: 41°C, महसूस 44°C।');
+  });
+
+  it('the opening is exactly as before when there is no weather', async () => {
+    const turn = await new PracticeEngine().start(ctx({ lang: 'English' }));
+    expect(turn.message).toBe(openingMessage('Papa', undefined, NOW, 'English'));
+    expect(turn.message).not.toContain('Weather');
+  });
+
+  it('hot weather with "Drinking or eating less" and otherwise mild answers ends yellow', async () => {
+    const turns = await interview(new PracticeEngine(), ctx({ weather: HOT }), 'I feel tired', scored(0, 0, 1));
+    expect(last(turns).result?.light).toBe('yellow');
+  });
+
+  it('hot weather with "Much less urine" and otherwise mild answers ends red', async () => {
+    const turns = await interview(new PracticeEngine(), ctx({ weather: HOT }), 'I feel tired', scored(0, 0, 2));
+    expect(last(turns).result?.light).toBe('red');
+  });
+
+  it('the same answers with no weather end yellow (option 1) and yellow (option 2)', async () => {
+    for (const intake of [1, 2]) {
+      const turns = await interview(new PracticeEngine(), ctx(), 'I feel tired', scored(0, 0, intake));
+      expect({ intake, light: last(turns).result?.light }).toEqual({ intake, light: 'yellow' });
+    }
+  });
+
+  it('the same answers on a cool day also end yellow, so only the heat adds the point', async () => {
+    for (const intake of [1, 2]) {
+      const turns = await interview(new PracticeEngine(), ctx({ weather: MILD_DAY }), 'I feel tired', scored(0, 0, intake));
+      expect({ intake, light: last(turns).result?.light }).toEqual({ intake, light: 'yellow' });
+    }
+  });
+
+  it('hot weather with "Not sure" about drinking scores as before: yellow', async () => {
+    const hot = await interview(new PracticeEngine(), ctx({ weather: HOT }), 'I feel tired', scored(0, 0, 3));
+    const none = await interview(new PracticeEngine(), ctx(), 'I feel tired', scored(0, 0, 3));
+    expect(last(hot).result?.light).toBe('yellow');
+    expect(last(none).result?.light).toBe('yellow');
+  });
+
+  it('hot weather with "All as usual" stays green', async () => {
+    const turns = await interview(new PracticeEngine(), ctx({ weather: HOT }), 'I feel tired', MILD);
+    expect(last(turns).result?.light).toBe('green');
+  });
+
+  it('a green result in hot weather starts doNow with heatTip', async () => {
+    const turns = await interview(new PracticeEngine(), ctx({ weather: HOT }), 'I feel tired', MILD);
+    const result = last(turns).result;
+    expect(result?.light).toBe('green');
+    expect(result?.doNow).toEqual([heatTip('English'), ...practiceResult('green', 'English', papa).doNow]);
+  });
+
+  it('the tip follows the language the chat ends in', async () => {
+    const engine = new PracticeEngine();
+    await engine.start(ctx({ lang: 'Hinglish', weather: HOT }));
+    await engine.reply('mujhe thakan hai');
+    let turn: EngineTurn = await engine.reply(opt(0, 0, 'Hinglish'));
+    for (let q = 1; q < 8; q += 1) turn = await engine.reply(q === 1 || q === 2 ? 'kal raat se' : opt(q, 0, 'Hinglish'));
+    expect(turn.result?.doNow[0]).toBe(heatTip('Hinglish'));
+  });
+
+  it('a yellow result in hot weather has heatTip second, right after its first line', async () => {
+    const turns = await interview(new PracticeEngine(), ctx({ weather: HOT }), 'I feel tired', scored(1, 0, 0));
+    const result = last(turns).result;
+    const [first, ...rest] = practiceResult('yellow', 'English', papa).doNow;
+    expect(result?.light).toBe('yellow');
+    expect(result?.doNow).toEqual([first, heatTip('English'), ...rest]);
+  });
+
+  it('a yellow result on a cold day has coldTip second', async () => {
+    const turns = await interview(new PracticeEngine(), ctx({ weather: COLD }), 'I feel tired', scored(1, 0, 0));
+    const [first, ...rest] = practiceResult('yellow', 'English', papa).doNow;
+    expect(last(turns).result?.doNow).toEqual([first, coldTip('English'), ...rest]);
+  });
+
+  it('a cold day starts doNow with coldTip, and a mild day adds nothing', async () => {
+    const cold = last(await interview(new PracticeEngine(), ctx({ weather: COLD }), 'I feel tired', MILD)).result;
+    expect(cold?.doNow).toEqual([coldTip('English'), ...practiceResult('green', 'English', papa).doNow]);
+
+    const mild = last(await interview(new PracticeEngine(), ctx({ weather: MILD_DAY }), 'I feel tired', MILD)).result;
+    expect(mild).toEqual(practiceResult('green', 'English', papa));
+  });
+
+  it('writes the tips in each language', () => {
+    expect(heatTip('English')).toBe('It is very hot today: keep drinking water and stay in the shade.');
+    expect(heatTip('Hinglish')).toBe('Aaj bahut garmi hai: paani peete rahein aur chhaon mein rahein.');
+    expect(coldTip('English')).toBe('It is cold today: keep warm and drink warm fluids.');
+    expect(coldTip('Hinglish')).toBe('Aaj thand hai: garam kapde pehnein aur garam cheezein piyein.');
+    expect(heatTip('Hindi')).toBe('आज बहुत गर्मी है: पानी पीते रहें और छाँव में रहें।');
+    expect(coldTip('Hindi')).toBe('आज ठंड है: गरम कपड़े पहनें और गरम चीज़ें पिएँ।');
+  });
+
+  it('a red result gets no weather tip', async () => {
+    for (const weather of [HOT, COLD]) {
+      const turns = await interview(new PracticeEngine(), ctx({ weather }), 'I feel tired', scored(2, 2, 0));
+      expect(last(turns).result).toEqual(practiceResult('red', 'English', papa));
+    }
+    const engine = new PracticeEngine();
+    await engine.start(ctx({ weather: HOT }));
+    expect((await engine.reply('chest pain and cannot breathe')).result).toEqual(emergencyResult('English'));
+  });
+
+  it('no weather: results are exactly as before', async () => {
+    for (const answers of [MILD, scored(1, 1, 1), scored(2, 2, 2)]) {
+      const plain = last(await interview(new PracticeEngine(), ctx(), 'I feel tired', answers)).result;
+      const light = plain?.light ?? 'green';
+      expect(plain).toEqual(practiceResult(light, 'English', papa));
+    }
+  });
+});
+
+describe('PracticeEngine prescription', () => {
+  const RX = { visitDate: '2026-10-12', doctor: 'Dr Sharma' };
+  const HOT: Weather = { tempC: 41, feelsLikeC: 44, humidity: 30, at: '2026-10-29T06:30:00.000Z' };
+  const LANGS: Lang[] = ['English', 'Hinglish', 'Hindi'];
+
+  it('writes the line in each language, with the date as formatDate prints it', () => {
+    expect(prescriptionLine(RX, 'English')).toBe('I can see the prescription from Dr Sharma on 12 Oct 2026.');
+    expect(prescriptionLine(RX, 'Hinglish')).toBe('Mujhe 12 Oct 2026 ki Dr Sharma wali parchi dikh rahi hai.');
+    expect(prescriptionLine(RX, 'Hindi')).toBe('मुझे 12 Oct 2026 की Dr Sharma वाली पर्ची दिख रही है।');
+  });
+
+  it.each(LANGS)('the opening mentions the latest prescription (%s)', async (lang) => {
+    const turn = await new PracticeEngine().start(ctx({ lang, latestPrescription: RX }));
+    expect(turn.message).toContain(prescriptionLine(RX, lang));
+    expect(turn.message).toBe(openingMessage('Papa', undefined, NOW, lang, undefined, RX));
+    // The question is still the last thing read.
+    expect(turn.message.endsWith(openingMessage('Papa', undefined, NOW, lang))).toBe(true);
+    expect(turn.message.startsWith(prescriptionLine(RX, lang))).toBe(true);
+  });
+
+  it('comes after the weather line and before the question', async () => {
+    const turn = await new PracticeEngine().start(ctx({ weather: HOT, latestPrescription: RX }));
+    const weather = turn.message.indexOf(weatherLine(HOT, 'English'));
+    const rx = turn.message.indexOf(prescriptionLine(RX, 'English'));
+    expect(weather).toBeGreaterThan(-1);
+    expect(rx).toBeGreaterThan(weather);
+    expect(turn.message.indexOf(openingMessage('Papa', undefined, NOW, 'English'))).toBeGreaterThan(rx);
+    expect(turn.message.endsWith(openingMessage('Papa', undefined, NOW, 'English'))).toBe(true);
+  });
+
+  it.each(LANGS)('a doctor name is optional: the line still reads (%s)', async (lang) => {
+    const none = { visitDate: '2026-10-12', doctor: '' };
+    const blank = { visitDate: '2026-10-12', doctor: '   ' };
+    expect(prescriptionLine(blank, lang)).toBe(prescriptionLine(none, lang));
+    expect(prescriptionLine(none, lang)).toContain('12 Oct 2026');
+    const turn = await new PracticeEngine().start(ctx({ lang, latestPrescription: none }));
+    expect(turn.message).toContain(prescriptionLine(none, lang));
+  });
+
+  it('with no doctor says "from the visit on" in English', () => {
+    expect(prescriptionLine({ visitDate: '2026-10-12', doctor: '' }, 'English')).toBe(
+      'I can see the prescription from the visit on 12 Oct 2026.',
+    );
+  });
+
+  it('without one the opening is unchanged', async () => {
+    const turn = await new PracticeEngine().start(ctx({ lang: 'English' }));
+    expect(turn.message).toBe(openingMessage('Papa', undefined, NOW, 'English'));
+    expect(turn.message).not.toContain('prescription');
   });
 });

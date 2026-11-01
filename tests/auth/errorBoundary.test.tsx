@@ -17,6 +17,7 @@ import Index from '../../app/index';
 import SignIn from '../../app/sign-in';
 import { secureStorage } from '../../src/auth/secureStorage';
 import { openDb, takeFreshStart } from '../../src/db/open';
+import { sweepPhotos } from '../../src/prescriptions/photos';
 
 const mockAuth = {
   signInWithOtp: jest.fn(),
@@ -45,6 +46,10 @@ const workingDb = () => ({
   tx: jest.fn(async (work: () => Promise<unknown>) => work()),
   close: jest.fn().mockResolvedValue(undefined),
 });
+jest.mock('../../src/prescriptions/photos', () => ({
+  ...jest.requireActual('../../src/prescriptions/photos'),
+  sweepPhotos: jest.fn(async () => undefined),
+}));
 jest.mock('../../src/db/open', () => ({ openDb: jest.fn(), takeFreshStart: jest.fn(() => false) }));
 
 const routes = {
@@ -95,7 +100,7 @@ describe('the root error boundary', () => {
 
     expect(await screen.findByRole('header', { name: PROBLEM })).toBeOnTheScreen();
     expect(screen.getByRole('button', { name: 'Try again' })).toBeOnTheScreen();
-    expect(screen.getByRole('button', { name: 'Sign out' })).toBeOnTheScreen();
+    expect(screen.getByRole('button', { name: 'Log out' })).toBeOnTheScreen();
     expect(screen.queryByText('file is not a database')).not.toBeOnTheScreen(); // no raw error text
   });
 
@@ -113,7 +118,7 @@ describe('the root error boundary', () => {
     expect(openDb).toHaveBeenCalledTimes(2);
   });
 
-  it('signs out of this phone on "Sign out" and goes back to sign-in', async () => {
+  it('signs out of this phone on "Log out" and goes back to sign-in', async () => {
     jest.mocked(openDb).mockRejectedValue(new Error('file is not a database'));
     await renderRouter(routes, { initialUrl: '/(tabs)/family' });
     await screen.findByRole('header', { name: PROBLEM });
@@ -121,7 +126,7 @@ describe('the root error boundary', () => {
     (secureStorage.getItem as jest.Mock).mockResolvedValue(null);
 
     await act(async () => {
-      fireEvent.press(screen.getByRole('button', { name: 'Sign out' }));
+      fireEvent.press(screen.getByRole('button', { name: 'Log out' }));
     });
 
     expect(mockAuth.signOut).toHaveBeenCalledWith({ scope: 'local' });
@@ -152,5 +157,23 @@ describe('starting fresh after an unreadable old database', () => {
     await waitFor(() => expect(screen.getByRole('header', { name: 'Who is not feeling well today?' })).toBeOnTheScreen());
     expect(takeFreshStart).toHaveBeenCalledWith('user-1');
     expect(screen.queryByText(FRESH)).not.toBeOnTheScreen();
+  });
+});
+
+describe('tidying the prescription photos', () => {
+  it("sweeps the signed-in account's photo folder once its database has opened", async () => {
+    const db = workingDb();
+    jest.mocked(openDb).mockResolvedValue(db as never);
+    await renderRouter(routes, { initialUrl: '/(tabs)/family' });
+
+    await waitFor(() => expect(sweepPhotos).toHaveBeenCalledWith(expect.objectContaining({ run: db.run }), 'user-1'));
+  });
+
+  it('sweeps nothing when the database could not be opened', async () => {
+    jest.mocked(openDb).mockRejectedValue(new Error('file is not a database'));
+    await renderRouter(routes, { initialUrl: '/(tabs)/family' });
+    await screen.findByRole('header', { name: PROBLEM });
+
+    expect(sweepPhotos).not.toHaveBeenCalled();
   });
 });

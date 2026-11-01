@@ -54,6 +54,7 @@ describe('startCheckin / getCheckin', () => {
       light: null,
       triageSuggestion: null,
       practice: true,
+      weather: null,
     });
   });
 
@@ -61,6 +62,23 @@ describe('startCheckin / getCheckin', () => {
     const real = await startCheckin(db, 'papa', false, deps(T1));
 
     expect((await getCheckin(db, real))?.practice).toBe(false);
+  });
+
+  it('stores and reads back the weather; old rows read null', async () => {
+    const weather = { tempC: 41, feelsLikeC: 44, humidity: 30, at: T1 };
+    const d = deps(T1, T2, T3, T4);
+    const withWeather = await startCheckin(db, 'papa', true, d, weather);
+    const without = await startCheckin(db, 'papa', true, d);
+    // A row from before the weather column existed has NULL there; a damaged value must not crash.
+    const damaged = await startCheckin(db, 'papa', true, d);
+    await db.run('UPDATE checkins SET weather = ? WHERE id = ?', ['{not json', damaged]);
+    const wrongShape = await startCheckin(db, 'papa', true, d);
+    await db.run('UPDATE checkins SET weather = ? WHERE id = ?', ['{"tempC":"hot"}', wrongShape]);
+
+    expect((await getCheckin(db, withWeather))?.weather).toEqual(weather);
+    expect((await getCheckin(db, without))?.weather).toBeNull();
+    expect((await getCheckin(db, damaged))?.weather).toBeNull();
+    expect((await getCheckin(db, wrongShape))?.weather).toBeNull();
   });
 
   it('returns null for a check-in that does not exist', async () => {
@@ -103,6 +121,7 @@ describe('restartCheckin', () => {
       light: null,
       triageSuggestion: null,
       practice: true,
+      weather: null,
     });
     expect((await messagesFor(db, id)).map((m) => m.text)).toEqual(['Hello']);
   });

@@ -7,6 +7,7 @@ import * as Sharing from 'expo-sharing';
 import { addMessage, finishCheckin, startCheckin } from '../../src/db/checkins';
 import type { OpenDb } from '../../src/db/Db';
 import { saveMember } from '../../src/db/members';
+import { addPrescription } from '../../src/db/prescriptions';
 import { getSetting, setSetting } from '../../src/db/settings';
 import { exportMemberReport } from '../../src/export/exportMemberReport';
 import { member, suggestion } from '../db/fixtures';
@@ -113,6 +114,41 @@ describe('exportMemberReport', () => {
     expect(html).toContain('Not finished');
     expect(html).toContain('My knee');
     expect(html).toContain('Practice conversation — not a medical assessment');
+  });
+
+  it('carries the weather a check-in was made in into the report', async () => {
+    const weather = { tempC: 41, feelsLikeC: 44, humidity: 30, at: new Date(2026, 9, 5, 10, 0).toISOString() };
+    const id = await checkinAt('mother', new Date(2026, 9, 5, 10, 0), { light: 'yellow', words: ['Hello'] });
+    await db.run('UPDATE checkins SET weather = ? WHERE id = ?', [JSON.stringify(weather), id]);
+
+    await exportMemberReport(db, 'mother', now);
+
+    const { html } = printToFile.mock.calls[0][0] as { html: string };
+    expect(html).toContain('Weather near you now: 41°C, feels like 44°C.');
+  });
+
+  it("puts the person's prescriptions in it, newest visit first, and nobody else's", async () => {
+    const base = { medicines: ['Paracetamol'], notes: '', photoPath: 'file:///docs/p.jpg' };
+    let n = 0;
+    const deps = { newId: () => `rx-${++n}`, now: () => '2026-10-30T09:00:00.000Z' };
+    await addPrescription(db, { ...base, memberId: 'mother', visitDate: '2026-08-01', doctor: 'Dr Older' }, deps);
+    await addPrescription(db, { ...base, memberId: 'mother', visitDate: '2026-10-12', doctor: 'Dr Newer' }, deps);
+    await addPrescription(db, { ...base, memberId: 'father', visitDate: '2026-10-13', doctor: 'Dr His' }, deps);
+
+    await exportMemberReport(db, 'mother', now);
+
+    const { html } = printToFile.mock.calls[0][0] as { html: string };
+    expect(html).toContain('Prescriptions');
+    expect(html.indexOf('Dr Newer')).toBeLessThan(html.indexOf('Dr Older'));
+    expect(html).not.toContain('Dr His');
+    expect(html).not.toContain('p.jpg');
+  });
+
+  it('has no Prescriptions section for a person with none', async () => {
+    await exportMemberReport(db, 'mother', now);
+
+    const { html } = printToFile.mock.calls[0][0] as { html: string };
+    expect(html).not.toContain('Prescriptions');
   });
 
   it('dates the report from the moment it was made', async () => {

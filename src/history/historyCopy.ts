@@ -17,3 +17,13 @@ export const PRACTICE_WORD = 'Practice';
 /** What a screen reader says a tap on a row does. */
 export const OPENS_RESULT = 'Opens the result';
 export const OPENS_CHAT = 'Opens the chat to finish this check-in';
+
+/** Deleting a check-in. */
+export const DELETE_TITLE = 'Delete this check-in for ever?';
+export const DELETE_EXPLAIN =
+  'This removes the check-in and its whole conversation from this phone. It cannot be undone. Type DELETE to confirm.';
+export const DELETE_FIELD = 'Type DELETE';
+export const DELETE_YES = 'Delete for ever';
+export const DELETE_NO = 'Cancel';
+export const DELETED_TOAST = 'Check-in deleted';
+export const DELETE_FAILED = 'Could not delete it. Please try again.';

@@ -56,6 +56,23 @@ const MIGRATIONS: string[][] = [
       value TEXT NOT NULL
     )`,
   ],
+  // Version 2: the weather a check-in was made in, as JSON text. NULL when there was none.
+  ['ALTER TABLE checkins ADD COLUMN weather TEXT'],
+  // Version 3: prescriptions from past doctor visits. visit_date is YYYY-MM-DD, medicines a JSON
+  // array of strings, and photo_path the address of a copy of the photo kept on the phone (NULL
+  // when there is none).
+  [
+    `CREATE TABLE prescriptions (
+      id TEXT PRIMARY KEY NOT NULL,
+      member_id TEXT NOT NULL,
+      visit_date TEXT NOT NULL,
+      doctor TEXT NOT NULL DEFAULT '',
+      medicines TEXT NOT NULL DEFAULT '[]',
+      notes TEXT NOT NULL DEFAULT '',
+      photo_path TEXT,
+      created_at TEXT NOT NULL
+    )`,
+  ],
 ];
 
 /**

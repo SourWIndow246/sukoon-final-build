@@ -6,7 +6,9 @@
 
 import {
   closingMessage,
+  coldTip,
   emergencyResult,
+  heatTip,
   openingMessage,
   ownWordsLine,
   pleaseTapBestLine,
@@ -17,6 +19,7 @@ import { detectLanguage } from '../domain/language';
 import { QUESTION_COUNT, findOptionIndex, questionBanks } from '../domain/questions';
 import type { Lang, Light, Member } from '../domain/types';
 import { hasSelfHarmWords, hasUrgentWords, normaliseForMatching } from '../domain/urgent';
+import { isCold, isHot, type Weather } from '../weather/weather';
 import type { CareContext, CareEngine, EngineTurn } from './CareEngine';
 
 // Which answers count. Questions and options are numbered from 0, in every language, so a
@@ -202,6 +205,12 @@ const OPTION_POINTS: Record<number, readonly number[]> = {
   6: [0, 1, 2, 1],
 };
 
+/** Question 7, drinking / eating / urine: the options that mean "less than usual". */
+const INTAKE_QUESTION = 6;
+const LESS_INTAKE_OPTIONS: readonly number[] = [1, 2];
+/** Hot weather makes drinking or eating less, or much less urine, count for one point more. */
+const HEAT_POINT = 1;
+
 /** The "I will describe them / it" option of questions 6 and 8, by question. */
 const DESCRIBE_OPTION: Record<number, number> = { 5: 1, 7: 1 };
 
@@ -219,6 +228,8 @@ function lightFor(score: number): Light {
 type Session = {
   member: Member;
   lang: Lang;
+  /** The weather when the check-in began; the same on a replay, because it is stored with it. */
+  weather: Weather | undefined;
   /** `complaint`: waiting for the complaint. `questions`: interviewing. `done`: result given. */
   phase: 'complaint' | 'questions' | 'done';
   /** Questions answered so far; also the index of the question currently asked. */
@@ -242,7 +253,7 @@ export class PracticeEngine implements CareEngine {
 
   async start(ctx: CareContext): Promise<EngineTurn> {
     const turn: EngineTurn = {
-      message: openingMessage(ctx.member.name, ctx.lastCheckin, ctx.now, ctx.lang),
+      message: openingMessage(ctx.member.name, ctx.lastCheckin, ctx.now, ctx.lang, ctx.weather, ctx.latestPrescription),
       options: [],
       answered: 0,
       expected: QUESTION_COUNT,
@@ -250,6 +261,7 @@ export class PracticeEngine implements CareEngine {
     this.session = {
       member: ctx.member,
       lang: ctx.lang,
+      weather: ctx.weather,
       phase: 'complaint',
       answered: 0,
       score: 0,
@@ -304,6 +316,10 @@ export class PracticeEngine implements CareEngine {
       // counts as the most concerning option: green needs every scored answer tapped.
       if (option === -1 && !session.askedAgain) return this.askAgain(session, pleaseTapBestLine(session.lang));
       session.score += option === -1 ? Math.max(...points) : (points[option] ?? 0);
+      // In hot weather (feels like 38 or more), "Drinking or eating less" or "Much less urine" adds
+      // one more point: those answers are more worrying when the body is losing water to the heat.
+      const lessIntake = asked === INTAKE_QUESTION && LESS_INTAKE_OPTIONS.includes(option);
+      if (lessIntake && session.weather !== undefined && isHot(session.weather)) session.score += HEAT_POINT;
       return this.next(session);
     }
 
@@ -361,6 +377,21 @@ export class PracticeEngine implements CareEngine {
     return { ...turn, message: `${line} ${turn.message}` };
   }
 
+  /**
+   * The result for a light. When it is very hot or cold, a green result starts with a tip and a
+   * yellow one has it right after its first line. Red has none: it is only about getting help.
+   */
+  private resultFor(session: Session, light: Light, selfHarm: boolean) {
+    if (light === 'red') return emergencyResult(session.lang, selfHarm);
+    const result = practiceResult(light, session.lang, session.member);
+    const { weather } = session;
+    if (weather === undefined) return result;
+    const tip = isHot(weather) ? heatTip(session.lang) : isCold(weather) ? coldTip(session.lang) : undefined;
+    if (tip === undefined) return result;
+    const at = light === 'green' ? 0 : 1;
+    return { ...result, doNow: [...result.doNow.slice(0, at), tip, ...result.doNow.slice(at)] };
+  }
+
   /** The last turn: the closing line and the result. */
   private finish(session: Session, light: Light, extra: { complaint?: string; selfHarm?: boolean } = {}): EngineTurn {
     session.phase = 'done';
@@ -369,10 +400,7 @@ export class PracticeEngine implements CareEngine {
       options: [],
       answered: session.answered,
       expected: QUESTION_COUNT,
-      result:
-        light === 'red' && extra.selfHarm === true
-          ? emergencyResult(session.lang, true)
-          : practiceResult(light, session.lang, session.member),
+      result: this.resultFor(session, light, extra.selfHarm === true),
     };
     if (extra.complaint !== undefined) turn.complaint = extra.complaint;
     return turn;

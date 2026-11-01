@@ -10,7 +10,7 @@ import {
 } from 'react';
 import { useColorScheme } from 'react-native';
 
-import { tokens, type Palette, type TypeScale } from './tokens';
+import { tokens, type Palette, type TextStyleToken, type TypeScale } from './tokens';
 
 /** What the user picks. `system` follows the phone's light/dark setting. */
 export type ThemeMode = 'dark' | 'light' | 'system';
@@ -41,6 +41,12 @@ export type Theme = {
    * `onModeChange`, because there is nothing new to save. The function never changes identity.
    */
   restoreMode: (mode: ThemeMode) => void;
+  /** Whether Easy reading is on: bigger, bolder text and taller buttons everywhere. */
+  easyReading: boolean;
+  /** The person chose this: change the text size and tell `onEasyReadingChange`. Never changes identity. */
+  setEasyReading: (on: boolean) => void;
+  /** Put a saved Easy reading choice back in place without telling `onEasyReadingChange`. Never changes identity. */
+  restoreEasyReading: (on: boolean) => void;
 };
 
 type ThemeProviderProps = {
@@ -49,7 +55,26 @@ type ThemeProviderProps = {
   initialMode?: ThemeMode;
   /** Called whenever the user changes the choice with `setMode` (never by `restoreMode`). */
   onModeChange?: (mode: ThemeMode) => void;
+  /** Called whenever the user changes Easy reading with `setEasyReading` (never by `restoreEasyReading`). */
+  onEasyReadingChange?: (on: boolean) => void;
 };
+
+/** Every text style gets bigger by the same step when Easy reading is on; the faces stay as they are. */
+function enlarge(t: TypeScale): TypeScale {
+  const grow = (style: TextStyleToken): TextStyleToken => ({
+    ...style,
+    fontSize: Math.round(style.fontSize * t.scale.extraLarge),
+    lineHeight: Math.round(style.lineHeight * t.scale.extraLarge),
+  });
+  return {
+    ...t,
+    h1: grow(t.h1),
+    h2: grow(t.h2),
+    body: grow(t.body),
+    bodyStrong: grow(t.bodyStrong),
+    caption: grow(t.caption),
+  };
+}
 
 const ThemeContext = createContext<Theme | null>(null);
 
@@ -57,8 +82,10 @@ export function ThemeProvider({
   children,
   initialMode = DEFAULT_THEME_MODE,
   onModeChange,
+  onEasyReadingChange,
 }: ThemeProviderProps) {
   const [preference, setPreference] = useState<ThemeMode>(initialMode);
+  const [easyReading, setEasyReadingState] = useState(false);
   const systemScheme = useColorScheme();
 
   // Held in a ref so `setMode` keeps one identity however the caller writes its callback: a new
@@ -75,13 +102,35 @@ export function ThemeProvider({
 
   const restoreMode = useCallback((next: ThemeMode) => setPreference(next), []);
 
+  const onEasyReadingChangeRef = useRef(onEasyReadingChange);
+  useEffect(() => {
+    onEasyReadingChangeRef.current = onEasyReadingChange;
+  }, [onEasyReadingChange]);
+
+  const setEasyReading = useCallback((on: boolean) => {
+    setEasyReadingState(on);
+    onEasyReadingChangeRef.current?.(on);
+  }, []);
+
+  const restoreEasyReading = useCallback((on: boolean) => setEasyReadingState(on), []);
+
   // Dark is the app's default, so an unknown phone setting also resolves to dark.
   const mode: 'dark' | 'light' =
     preference === 'system' ? (systemScheme === 'light' ? 'light' : 'dark') : preference;
 
   const value = useMemo<Theme>(
-    () => ({ c: tokens.color[mode], t: tokens.type, mode, preference, setMode, restoreMode }),
-    [mode, preference, setMode, restoreMode],
+    () => ({
+      c: tokens.color[mode],
+      t: easyReading ? enlarge(tokens.type) : tokens.type,
+      mode,
+      preference,
+      setMode,
+      restoreMode,
+      easyReading,
+      setEasyReading,
+      restoreEasyReading,
+    }),
+    [mode, preference, setMode, restoreMode, easyReading, setEasyReading, restoreEasyReading],
   );
 
   return <ThemeContext.Provider value={value}>{children}</ThemeContext.Provider>;

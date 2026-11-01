@@ -63,6 +63,9 @@ function TabItem({ label, icon: Icon, focused, onPress, onLongPress }: TabItemPr
       <Text
         variant="caption"
         numberOfLines={2}
+        // Easy reading already makes the captions bigger; the phone's own font size may add only a
+        // little more, or a label like "Settings" breaks in its slot.
+        maxFontSizeMultiplier={tokens.type.scale.large}
         style={[styles.label, { color: colour, fontFamily: focused ? t.family.bold : t.family.regular }]}
       >
         {label}

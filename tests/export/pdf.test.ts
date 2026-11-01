@@ -2,6 +2,8 @@
 // typed, and that it never uses the word the app promises not to.
 
 import { DISCLAIMER } from '../../src/auth/consent';
+import type { Prescription } from '../../src/db/prescriptions';
+import { weatherLine } from '../../src/domain/careCopy';
 import { memberReportHtml, type ReportCheckin } from '../../src/export/pdf';
 import { member, suggestion } from '../db/fixtures';
 
@@ -273,5 +275,95 @@ describe('gender in the profile', () => {
     expect(page).toMatch(/<th>Gender<\/th><td>—<\/td>/);
     expect(page).not.toContain('Unspecified');
     expect(page).not.toMatch(/<th>Gender<\/th><td>Other<\/td>/);
+  });
+});
+
+describe('weather in a check-in', () => {
+  const weather = { tempC: 41, feelsLikeC: 44, humidity: 30, at: '2026-10-20T10:00:00.000Z' };
+
+  it('shows the weather line for a check-in that had weather', () => {
+    const html = memberReportHtml(mother, [checkin({ weather })], generatedAt);
+
+    expect(html).toContain(weatherLine(weather, 'English'));
+    expect(html).toContain('Weather near you now: 41°C, feels like 44°C.');
+  });
+
+  it('shows no weather line for a check-in without weather', () => {
+    const html = memberReportHtml(mother, [checkin()], generatedAt);
+
+    expect(html).not.toContain('Weather near you');
+  });
+
+  it('escapes the weather line like every other line', () => {
+    const odd = { ...weather, tempC: '<script>alert(1)</script>' as unknown as number };
+
+    const html = memberReportHtml(mother, [checkin({ weather: odd })], generatedAt);
+
+    expect(html).not.toContain('<script>');
+    expect(html).toContain('&lt;script&gt;alert(1)&lt;/script&gt;');
+  });
+});
+
+describe('prescriptions', () => {
+  const rx = (overrides: Partial<Prescription> = {}): Prescription => ({
+    id: 'rx-1',
+    memberId: 'mother',
+    visitDate: '2026-10-12',
+    doctor: 'Dr Sharma',
+    medicines: ['Paracetamol', 'Cetirizine'],
+    notes: 'Review in two weeks',
+    photoPath: null,
+    createdAt: '2026-10-12T10:00:00.000Z',
+    ...overrides,
+  });
+
+  it('has a Prescriptions section with date, doctor, medicines and notes, escaped, and no photo', () => {
+    const html = memberReportHtml(mother, [], generatedAt, [
+      rx({ photoPath: 'file:///docs/prescriptions/a.jpg' }),
+      rx({
+        id: 'rx-2',
+        visitDate: '2026-08-01',
+        doctor: '<b>Dr "Rao" & Co</b>',
+        medicines: ['<script>alert(1)</script>'],
+        notes: "<img src=x onerror=alert('n')>",
+      }),
+    ]);
+
+    expect(html).toContain('<h2>Prescriptions</h2>');
+    expect(html).toContain('12 Oct 2026');
+    expect(html).toContain('Dr Sharma');
+    expect(html).toContain('<li>Paracetamol</li>');
+    expect(html).toContain('<li>Cetirizine</li>');
+    expect(html).toContain('Review in two weeks');
+    expect(html).toContain('1 Aug 2026');
+    expect(html).toContain('&lt;b&gt;Dr &quot;Rao&quot; &amp; Co&lt;/b&gt;');
+    expect(html).toContain('&lt;script&gt;alert(1)&lt;/script&gt;');
+    expect(html).toContain('&lt;img src=x onerror=alert(&#39;n&#39;)&gt;');
+    expect(html).not.toContain('<script>');
+    expect(html).not.toContain('<b>Dr');
+    expect(html).not.toContain('<img');
+    expect(html).not.toContain('a.jpg');
+  });
+
+  it('keeps the order it is given (newest first) and puts the section before the check-ins', () => {
+    const html = memberReportHtml(mother, [checkin()], generatedAt, [
+      rx({ doctor: 'Newer doc', visitDate: '2026-10-12' }),
+      rx({ id: 'rx-2', doctor: 'Older doc', visitDate: '2026-08-01' }),
+    ]);
+
+    expect(html.indexOf('Newer doc')).toBeLessThan(html.indexOf('Older doc'));
+    expect(html.indexOf('<h2>Prescriptions</h2>')).toBeLessThan(html.indexOf('<h2>Check-ins</h2>'));
+  });
+
+  it('still reads when a prescription has no doctor, medicines or notes', () => {
+    const html = memberReportHtml(mother, [], generatedAt, [rx({ doctor: '', medicines: [], notes: '' })]);
+
+    expect(html).toContain('12 Oct 2026');
+    expect(html).toContain('Not recorded');
+  });
+
+  it('has no Prescriptions section with none', () => {
+    expect(memberReportHtml(mother, [], generatedAt, [])).not.toContain('Prescriptions');
+    expect(memberReportHtml(mother, [], generatedAt)).not.toContain('Prescriptions');
   });
 });

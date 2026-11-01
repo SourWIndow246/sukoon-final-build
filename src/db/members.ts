@@ -26,7 +26,7 @@ type MemberRow = {
 type ParentRow = { child_id: string; parent_id: string };
 
 /** Read a JSON list of strings. Anything else (even damaged text) reads as an empty list. */
-function toList(json: string): string[] {
+export function toList(json: string): string[] {
   try {
     const value: unknown = JSON.parse(json);
     return Array.isArray(value) ? value.filter((item): item is string => typeof item === 'string') : [];
@@ -126,11 +126,20 @@ export async function saveMember(db: Db, m: Member): Promise<void> {
 }
 
 /**
- * Remove a member, their check-ins and the messages in them, and every parent link they
- * are part of, as one step. Their children stay; they just lose the link to this parent.
+ * Remove a member, their check-ins and the messages in them, their prescriptions, and every
+ * parent link they are part of, as one step. Their children stay; they just lose the link to this
+ * parent. Resolves to the photo files their prescriptions had, which the caller deletes once the
+ * removal has gone through (nothing is returned if it did not).
  */
-export async function removeMember(db: Db, id: string): Promise<void> {
+export async function removeMember(db: Db, id: string): Promise<string[]> {
+  let photoPaths: string[] = [];
   await db.tx(async () => {
+    const photos = await db.all<{ photo_path: string }>(
+      'SELECT photo_path FROM prescriptions WHERE member_id = ? AND photo_path IS NOT NULL',
+      [id],
+    );
+    photoPaths = photos.map((row) => row.photo_path);
+    await db.run('DELETE FROM prescriptions WHERE member_id = ?', [id]);
     await db.run(
       'DELETE FROM messages WHERE checkin_id IN (SELECT id FROM checkins WHERE member_id = ?)',
       [id],
@@ -139,4 +148,5 @@ export async function removeMember(db: Db, id: string): Promise<void> {
     await db.run('DELETE FROM member_parents WHERE child_id = ? OR parent_id = ?', [id, id]);
     await db.run('DELETE FROM members WHERE id = ?', [id]);
   });
+  return photoPaths;
 }
