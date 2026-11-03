@@ -46,6 +46,7 @@ function chatWith(overrides: Partial<CareChat>): CareChat {
     continueLast: jest.fn().mockResolvedValue(undefined),
     startFresh: jest.fn().mockResolvedValue(undefined),
     startNew: jest.fn().mockResolvedValue(undefined),
+    carryOnPractice: jest.fn().mockResolvedValue(undefined),
     ...overrides,
   };
 }

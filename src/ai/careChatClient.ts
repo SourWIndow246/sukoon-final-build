@@ -4,6 +4,9 @@
 import type { ChatRequest, ModelTurn } from '../../supabase/functions/_shared/careChat';
 import { DAILY_LIMIT_ERROR } from '../../supabase/functions/_shared/careChat';
 import { getSupabase, readCachedUserId } from '../auth/supabase';
+import { AiLimitError, isAiLimitError } from './aiLimit';
+
+export { AiLimitError, isAiLimitError };
 
 /**
  * How long to wait for one reply. The function's own worst case is about 35 s (a model call, then
@@ -19,18 +22,6 @@ export const CARE_CHAT_TIMEOUT_MS = 40_000;
 export const SESSION_TIMEOUT_MS = 5_000;
 
 const FAILED = 'The AI chat could not be reached.';
-
-/** The account has used today's smart-chat replies; the chat offers the practice chat instead. */
-export class AiLimitError extends Error {
-  constructor() {
-    super("The smart chat has reached today's limit.");
-    this.name = 'AiLimitError';
-  }
-}
-
-export function isAiLimitError(error: unknown): error is AiLimitError {
-  return error instanceof AiLimitError;
-}
 
 /** True when a failed call was care-chat's own 429 for the daily limit, not any other refusal. */
 async function isDailyLimit(error: unknown): Promise<boolean> {

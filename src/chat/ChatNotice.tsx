@@ -1,5 +1,6 @@
 import { StyleSheet } from 'react-native';
 
+import { AI_CARRY_ON, AI_RESTING } from '../ai/aiCopy';
 import { tokens } from '../theme/tokens';
 import { Button } from '../ui/Button';
 import { Card } from '../ui/Card';
@@ -10,14 +11,21 @@ type ChatNoticeProps = {
   error: ChatError;
   busy: boolean;
   onRetry: () => void;
+  /** At the daily limit: start a practice check-in instead. */
+  onCarryOn: () => void;
 };
 
 /** A plain line when something went wrong in the chat, never the raw error. */
-export function ChatNotice({ error, busy, onRetry }: ChatNoticeProps) {
+export function ChatNotice({ error, busy, onRetry, onCarryOn }: ChatNoticeProps) {
   return (
     <Card tone="raised" style={styles.notice} testID="chat-notice">
       {error === 'save' ? (
         <Text accessibilityLiveRegion="polite">We couldn't save that. Please try again.</Text>
+      ) : error === 'limit' ? (
+        <>
+          <Text accessibilityLiveRegion="polite">{AI_RESTING}</Text>
+          <Button label={AI_CARRY_ON} variant="secondary" loading={busy} onPress={onCarryOn} />
+        </>
       ) : (
         <>
           <Text accessibilityLiveRegion="polite">Sukoon couldn't reply just now.</Text>
