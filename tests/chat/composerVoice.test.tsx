@@ -1,7 +1,7 @@
 // Voice typing in the composer. What is heard goes into the text box; nothing is ever sent until
 // the person taps Send. The recogniser is the fake from tests/voice/fakeRecognition.ts.
 
-import { act, fireEvent, render, renderHook, screen } from '@testing-library/react-native';
+import { act, fireEvent, render, renderHook, screen, within } from '@testing-library/react-native';
 
 import { Composer } from '../../src/chat/Composer';
 import type { Lang } from '../../src/domain/types';
@@ -41,6 +41,15 @@ describe('Composer voice typing', () => {
     const { view } = renderComposer();
     await view;
     expect(screen.queryByRole('button', { name: START_VOICE })).toBeNull();
+  });
+
+  it('gives the text box a row of its own, with the mic and Send beneath it, so big text still fits', async () => {
+    const { view } = renderComposer();
+    await view;
+    const buttons = screen.getByTestId('composer-buttons');
+    expect(within(buttons).getByRole('button', { name: START_VOICE })).toBeOnTheScreen();
+    expect(within(buttons).getByRole('button', { name: 'Send' })).toBeOnTheScreen();
+    expect(within(buttons).queryByTestId('composer-input')).toBeNull();
   });
 
   it.each([

@@ -71,23 +71,40 @@ export function Composer({ lang, busy, onSend, onNotice, onVoiceStart }: Compose
     }
   }
 
+  const field = (wide: boolean) => (
+    <TextInput
+      value={text}
+      onChangeText={type}
+      placeholder={placeholder}
+      placeholderTextColor={c.textMuted}
+      accessibilityLabel={placeholder}
+      multiline
+      style={[
+        styles.input,
+        wide ? styles.wide : styles.beside,
+        t.body,
+        { color: c.text, backgroundColor: c.surface, borderColor: c.textMuted },
+      ]}
+      testID="composer-input"
+    />
+  );
+  const send = <Button label="Send" icon={SendHorizontal} disabled={busy || empty} onPress={() => void submit()} />;
+
+  // Without a mic, the text box and Send share one row, as before. With one, the text box gets the
+  // whole width and the two buttons sit beneath it: three side by side leave the box too narrow to
+  // read, above all with Easy reading on.
+  if (!dictation.available) {
+    return (
+      <View style={styles.row}>
+        {field(false)}
+        {send}
+      </View>
+    );
+  }
   return (
-    <View style={styles.row}>
-      <TextInput
-        value={text}
-        onChangeText={type}
-        placeholder={placeholder}
-        placeholderTextColor={c.textMuted}
-        accessibilityLabel={placeholder}
-        multiline
-        style={[
-          styles.input,
-          t.body,
-          { color: c.text, backgroundColor: c.surface, borderColor: c.textMuted },
-        ]}
-        testID="composer-input"
-      />
-      {dictation.available ? (
+    <View style={styles.column}>
+      {field(true)}
+      <View style={styles.buttons} testID="composer-buttons">
         <Pressable
           accessibilityRole="button"
           accessibilityLabel={dictation.listening ? STOP_VOICE : START_VOICE}
@@ -96,22 +113,22 @@ export function Composer({ lang, busy, onSend, onNotice, onVoiceStart }: Compose
           style={[styles.mic, { borderColor: c.accent, backgroundColor: dictation.listening ? c.accent : 'transparent' }]}
           testID="composer-mic"
         >
-          {dictation.listening ? (
-            <MicOff color={c.bg} size={MIC_SIZE} />
-          ) : (
-            <Mic color={c.accent} size={MIC_SIZE} />
-          )}
+          {dictation.listening ? <MicOff color={c.bg} size={MIC_SIZE} /> : <Mic color={c.accent} size={MIC_SIZE} />}
         </Pressable>
-      ) : null}
-      <Button label="Send" icon={SendHorizontal} disabled={busy || empty} onPress={() => void submit()} />
+        {send}
+      </View>
     </View>
   );
 }
 
 const styles = StyleSheet.create({
   row: { flexDirection: 'row', alignItems: 'flex-end', gap: tokens.space[2] },
+  column: { gap: tokens.space[1] },
+  buttons: { flexDirection: 'row', alignItems: 'center', justifyContent: 'flex-end', gap: tokens.space[2] },
+  // Beside Send it takes what is left of the row; on a row of its own, the whole width.
+  beside: { flex: 1 },
+  wide: { alignSelf: 'stretch' },
   input: {
-    flex: 1,
     minHeight: tokens.touch + tokens.space[2],
     maxHeight: tokens.touch * 3,
     paddingVertical: tokens.space[2],
