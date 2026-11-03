@@ -3,7 +3,7 @@
 // (nextTurn), lives in ../_shared/careChat.ts and is tested there.
 //
 // Privacy: never log the request, the model text or any key. Only short status reasons are logged.
-import { answeredCount, geminiBody, nextTurn, validateRequest } from '../_shared/careChat.ts';
+import { DAILY_LIMIT_ERROR, answeredCount, geminiBody, nextTurn, validateRequest } from '../_shared/careChat.ts';
 import type { AskResult } from '../_shared/careChat.ts';
 
 const MAX_BODY_BYTES = 200000;
@@ -43,6 +43,34 @@ async function isSignedIn(authorization: string | null): Promise<boolean> {
     return res.status === 200;
   } catch {
     return false;
+  }
+}
+
+// Counts one AI reply for the caller and says whether today's limit allows it: true or false, or
+// null when the count could not be reached (the caller then gets no reply, so a broken count can
+// never mean an unlimited one). The limit and the day live in SQL (use_ai_reply), and the caller's
+// own token is used, so an account can only spend its own count.
+async function withinDailyLimit(authorization: string): Promise<boolean | null> {
+  const url = Deno.env.get('SUPABASE_URL');
+  const key = publishableKey();
+  if (!url || !key) return null;
+  try {
+    const res = await fetch(`${url}/rest/v1/rpc/use_ai_reply`, {
+      method: 'POST',
+      headers: { Authorization: authorization, apikey: key, 'content-type': 'application/json' },
+      body: '{}',
+      signal: AbortSignal.timeout(AUTH_TIMEOUT_MS),
+    });
+    if (!res.ok) {
+      await res.body?.cancel();
+      console.error(`usage ${res.status}`);
+      return null;
+    }
+    const allowed = await res.json();
+    return typeof allowed === 'boolean' ? allowed : null;
+  } catch {
+    console.error('usage request failed');
+    return null;
   }
 }
 
@@ -88,7 +116,8 @@ Deno.serve(async (request: Request): Promise<Response> => {
     if (Number(request.headers.get('content-length') ?? 0) > MAX_BODY_BYTES) {
       return json(413, { error: 'request too large' });
     }
-    if (!(await isSignedIn(request.headers.get('Authorization')))) return json(401, { error: 'not signed in' });
+    const authorization = request.headers.get('Authorization');
+    if (!(await isSignedIn(authorization))) return json(401, { error: 'not signed in' });
 
     const apiKey = Deno.env.get('GEMINI_API_KEY');
     if (!apiKey) return json(503, { error: 'not configured' });
@@ -101,6 +130,11 @@ Deno.serve(async (request: Request): Promise<Response> => {
     }
     const req = validateRequest(payload);
     if (typeof req === 'string') return json(400, { error: req });
+
+    // Counted only for a request that would reach the model, so a malformed one costs nothing.
+    const allowed = await withinDailyLimit(authorization as string);
+    if (allowed === null) return json(502, { error: 'model unavailable' });
+    if (!allowed) return json(429, { error: DAILY_LIMIT_ERROR });
 
     const body = geminiBody(req) as { contents: unknown[] };
     const turn = await nextTurn((b) => askGemini(apiKey, b), body, answeredCount(req.transcript), req.lang);

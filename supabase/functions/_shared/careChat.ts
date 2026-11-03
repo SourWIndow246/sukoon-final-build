@@ -47,6 +47,8 @@ export const MAX_MESSAGES = 40;
 export const MAX_CHARS = 1500;
 export const MIN_ANSWERS = 4;
 export const MAX_OPTIONS = 4;
+/** The `error` care-chat sends with a 429 when the account has used today's AI replies. */
+export const DAILY_LIMIT_ERROR = 'daily limit';
 
 const LANGS: readonly ChatLang[] = ['English', 'Hindi', 'Hinglish'];
 const LIGHTS: readonly Light[] = ['green', 'yellow', 'red'];
