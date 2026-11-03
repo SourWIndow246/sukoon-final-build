@@ -122,6 +122,19 @@ describe('the latest prescription', () => {
     expect((await messagesFor(db, session.checkinId))[0].text).toBe(session.turn.message);
   });
 
+  it("tells the engine the family history of the person's blood relatives, by relation", async () => {
+    await saveMember(db, member({ id: 'dadaji', name: 'Ram', relation: 'Dadaji', conditions: ['Sugar'] }));
+    const son = { ...papa, parentIds: ['dadaji'] };
+    await saveMember(db, son);
+    const engine = new PracticeEngine();
+    const start = jest.spyOn(engine, 'start');
+
+    await beginCheckin(db, son, engine, 'practice', 'English');
+
+    expect(start.mock.calls[0][0].familyHistory).toEqual(['diabetes (Dadaji)']);
+    expect(JSON.stringify(start.mock.calls[0][0].familyHistory)).not.toContain('Ram');
+  });
+
   it('passes nothing, and opens as before, when the person has no prescription', async () => {
     const engine = new PracticeEngine();
     const start = jest.spyOn(engine, 'start');

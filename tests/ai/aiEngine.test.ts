@@ -134,6 +134,13 @@ describe('the first reply (the complaint)', () => {
     expect(JSON.stringify(req)).not.toContain('Asha');
   });
 
+  it("adds the bloodline's history to the member's own family flags, by relation", async () => {
+    const { engine, send } = setup([ask('Q1')]);
+    await engine.start(ctx({ familyHistory: ['diabetes (Dadaji, sibling)'] }));
+    await engine.reply('headache');
+    expect(send.mock.calls[0][0].profile.familyFlags).toEqual(['heart disease', 'diabetes (Dadaji, sibling)']);
+  });
+
   it('leaves out weather, prescription and last check-in when there are none', async () => {
     const { engine, send } = setup([ask('Q1')]);
     await engine.start(ctx());
