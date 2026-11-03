@@ -215,9 +215,13 @@ describe('ChatThread scrolling to the question', () => {
     expect(scrollTarget({ questionY: 420, buttons: true })).toEqual({ y: 412 });
   });
 
-  it('goes to the end for anything else: a question answered in words, a result, or before the question is laid out', () => {
+  it('goes to the end for anything else: a question answered in words, or a result', () => {
     expect(scrollTarget({ questionY: 420, buttons: false })).toBe('end');
-    expect(scrollTarget({ questionY: null, buttons: true })).toBe('end');
+    expect(scrollTarget({ questionY: null, buttons: false })).toBe('end');
+  });
+
+  it('waits, rather than going to the end first, until the question has been laid out', () => {
+    expect(scrollTarget({ questionY: null, buttons: true })).toBe('wait');
   });
 
   it('never scrolls above the top', () => {

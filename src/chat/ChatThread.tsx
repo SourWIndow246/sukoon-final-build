@@ -58,10 +58,12 @@ const ABOVE_QUESTION = tokens.space[1];
 /**
  * Where the thread scrolls when it changes. A question with answer buttons goes to the top, so the
  * buttons beneath it (tall with Easy reading on) cannot push it out of sight; anything else goes to
- * the end, as a chat does.
+ * the end, as a chat does. Until that question has been measured the thread stays still: scrolling
+ * to the end first starts an animation that, on Android, outlasts the scroll to the question.
  */
-export function scrollTarget({ questionY, buttons }: { questionY: number | null; buttons: boolean }): { y: number } | 'end' {
-  if (!buttons || questionY === null) return 'end';
+export function scrollTarget({ questionY, buttons }: { questionY: number | null; buttons: boolean }): { y: number } | 'end' | 'wait' {
+  if (!buttons) return 'end';
+  if (questionY === null) return 'wait';
   return { y: Math.max(0, questionY - ABOVE_QUESTION) };
 }
 
@@ -98,6 +100,7 @@ export function ChatThread({ chat, onOpenResult, onStartNew, readAloud, onNotice
   const showNewest = () => {
     const at = questionY.current !== null && questionY.current.key === buttonsFor ? questionY.current.y : null;
     const target = scrollTarget({ questionY: at, buttons: buttonsFor !== -1 });
+    if (target === 'wait') return;
     if (target === 'end') scrollRef.current?.scrollToEnd({ animated: !reduced });
     else scrollRef.current?.scrollTo({ y: target.y, animated: !reduced });
   };
