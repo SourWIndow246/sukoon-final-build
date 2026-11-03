@@ -15,6 +15,7 @@ import { AboutSection } from './AboutSection';
 import { AiChatSection } from './AiChatSection';
 import { AppearanceSection } from './AppearanceSection';
 import { BackupSection } from './BackupSection';
+import { DemoSection } from './DemoSection';
 import { EasyReadingSection } from './EasyReadingSection';
 import { LanguageSection } from './LanguageSection';
 import { PlanSection } from './PlanSection';
@@ -64,6 +65,7 @@ export function SettingsScreen() {
           </>
         )}
         <BackupSection />
+        <DemoSection />
         <AboutSection />
       </View>
     </Screen>
