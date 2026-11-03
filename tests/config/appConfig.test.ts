@@ -82,16 +82,27 @@ describe('the icon and splash', () => {
     }
   });
 
-  // Sukoon photographs prescriptions and never records sound or reads the whole gallery, so the
-  // picker plugin must not add the microphone permission or ask for photo-library access.
-  it('asks the image picker for the camera only: no microphone, no gallery permission', () => {
+  // Sukoon photographs prescriptions and never reads the whole gallery. The microphone is for voice
+  // typing: the picker must not block it (false would remove RECORD_AUDIO for the whole app).
+  it('asks the image picker for the camera, no gallery permission, and leaves the microphone to voice typing', () => {
     const picker = expo.plugins.find((plugin): plugin is [string, Record<string, unknown>] =>
       Array.isArray(plugin) && plugin[0] === 'expo-image-picker',
     )?.[1];
     expect(picker).toEqual({
       cameraPermission: 'Sukoon uses the camera to photograph prescriptions.',
       photosPermission: false,
-      microphonePermission: false,
+      microphonePermission: 'Sukoon uses the microphone for voice typing.',
     });
+  });
+
+  it("lets voice typing use the microphone through Google's speech service, without asking for iOS speech access", () => {
+    const speech = expo.plugins.find((plugin): plugin is [string, Record<string, unknown>] =>
+      Array.isArray(plugin) && plugin[0] === 'expo-speech-recognition',
+    );
+    expect(speech?.[1]).toMatchObject({
+      microphonePermission: 'Sukoon uses the microphone for voice typing.',
+      speechRecognitionPermission: false,
+    });
+    expect(expo.android.blockedPermissions).not.toContain('android.permission.RECORD_AUDIO');
   });
 });

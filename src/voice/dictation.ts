@@ -1,0 +1,97 @@
+// Voice typing through the phone's own speech recogniser (Google's on most Android phones, so the
+// audio goes to Google). What is heard is handed back as text; this never sends anything itself.
+
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { ExpoSpeechRecognitionModule as recogniser } from 'expo-speech-recognition';
+
+import type { Lang } from '../domain/types';
+
+export type DictationStart = 'ok' | 'denied' | 'failed';
+
+type Subscription = { remove: () => void };
+
+/** Hindi is heard as Devanagari; English and Hinglish as Latin letters, the way a Hinglish chat is written. */
+export function dictationLocale(lang: Lang): 'hi-IN' | 'en-IN' {
+  return lang === 'Hindi' ? 'hi-IN' : 'en-IN';
+}
+
+function canRecognise(): boolean {
+  try {
+    return recogniser.isRecognitionAvailable();
+  } catch {
+    return false;
+  }
+}
+
+export function useDictation() {
+  const [available] = useState(canRecognise);
+  const [listening, setListening] = useState(false);
+  const subscriptions = useRef<Subscription[]>([]);
+
+  const release = useCallback(() => {
+    for (const subscription of subscriptions.current) subscription.remove();
+    subscriptions.current = [];
+    setListening(false);
+  }, []);
+
+  /** Listen once, in the chat's language; `onText` gets the whole of what was heard so far each time. */
+  const start = useCallback(
+    async (lang: Lang, onText: (text: string) => void): Promise<DictationStart> => {
+      release();
+      try {
+        const permission = await recogniser.requestPermissionsAsync();
+        if (!permission.granted) return 'denied';
+        subscriptions.current = [
+          recogniser.addListener('result', (event) => {
+            const transcript = event.results[0]?.transcript;
+            if (typeof transcript === 'string') onText(transcript);
+          }),
+          recogniser.addListener('end', release),
+        ];
+        recogniser.start({
+          lang: dictationLocale(lang),
+          interimResults: true,
+          continuous: false,
+          addsPunctuation: true,
+        });
+        setListening(true);
+        return 'ok';
+      } catch {
+        release();
+        return 'failed';
+      }
+    },
+    [release],
+  );
+
+  /** Finish listening; the last words still arrive before it ends. */
+  const stop = useCallback(() => {
+    try {
+      recogniser.stop();
+    } catch {
+      release();
+    }
+  }, [release]);
+
+  /** Stop at once and take nothing more from it. */
+  const abort = useCallback(() => {
+    release();
+    try {
+      recogniser.abort();
+    } catch {
+      // Nothing was listening.
+    }
+  }, [release]);
+
+  // Nothing goes on listening once the chat has closed.
+  const active = useRef(false);
+  active.current = listening;
+  useEffect(
+    () => () => {
+      if (active.current || subscriptions.current.length > 0) abort();
+    },
+    [abort],
+  );
+
+  return { available, listening, start, stop, abort };
+}

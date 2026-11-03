@@ -52,7 +52,15 @@
         {
           "cameraPermission": "Sukoon uses the camera to photograph prescriptions.",
           "photosPermission": false,
-          "microphonePermission": false
+          "microphonePermission": "Sukoon uses the microphone for voice typing."
+        }
+      ],
+      [
+        "expo-speech-recognition",
+        {
+          "microphonePermission": "Sukoon uses the microphone for voice typing.",
+          "speechRecognitionPermission": false,
+          "androidSpeechServicePackages": ["com.google.android.googlequicksearchbox", "com.google.android.as"]
         }
       ],
       "expo-asset"

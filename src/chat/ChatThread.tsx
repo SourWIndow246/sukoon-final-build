@@ -27,6 +27,10 @@ type ChatThreadProps = {
   onStartNew: () => void;
   /** The speaker buttons on Sukoon's messages; none when it is not given. */
   readAloud?: ReadAloud;
+  /** A short line for the person from the composer (the microphone refused, say). */
+  onNotice?: (text: string) => void;
+  /** Voice typing began. */
+  onVoiceStart?: () => void;
 };
 
 const SPEAKER_SIZE = tokens.space[4];
@@ -60,7 +64,7 @@ function lastAssistantKey(messages: ChatMessage[]): number {
  * The chat itself: the light box and progress line pinned at the top, the conversation that scrolls
  * beneath them, and, until the check-in ends, the composer. The disclaimer is always at the bottom.
  */
-export function ChatThread({ chat, onOpenResult, onStartNew, readAloud }: ChatThreadProps) {
+export function ChatThread({ chat, onOpenResult, onStartNew, readAloud, onNotice, onVoiceStart }: ChatThreadProps) {
   const reduced = useReducedMotion();
   const scrollRef = useRef<ScrollViewInstance>(null);
   // Messages that were already there when the chat opened (a resumed check-in) are not animated in.
@@ -147,7 +151,15 @@ export function ChatThread({ chat, onOpenResult, onStartNew, readAloud }: ChatTh
         )}
       </ScrollView>
 
-      {result === undefined ? <Composer lang={lang} busy={busy || error === 'reply'} onSend={chat.send} /> : null}
+      {result === undefined ? (
+        <Composer
+          lang={lang}
+          busy={busy || error === 'reply'}
+          onSend={chat.send}
+          onNotice={onNotice}
+          onVoiceStart={onVoiceStart}
+        />
+      ) : null}
       <Text variant="caption" style={styles.disclaimer}>
         {DISCLAIMER}
       </Text>

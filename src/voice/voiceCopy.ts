@@ -14,3 +14,8 @@ export function noVoiceLine(locale: VoiceLocale): string {
   const language = locale === 'hi-IN' ? 'Hindi' : 'English';
   return `This phone has no ${language} voice. You can add one in Android's text-to-speech settings.`;
 }
+
+export const START_VOICE = 'Speak your answer';
+export const STOP_VOICE = 'Stop listening';
+export const MIC_DENIED = 'Sukoon needs the microphone for voice typing. You can allow it in Settings.';
+export const VOICE_FAILED = "Voice typing didn't start. Please try again, or type your answer.";

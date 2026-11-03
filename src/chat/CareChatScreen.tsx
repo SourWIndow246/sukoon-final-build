@@ -13,7 +13,8 @@ import { Screen } from '../ui/Screen';
 import { Text } from '../ui/Text';
 import { useToast } from '../ui/Toast';
 import { useReadAloud } from '../voice/useReadAloud';
-import { noVoiceLine } from '../voice/voiceCopy';
+import { VOICE_TYPING_NOTE, noVoiceLine } from '../voice/voiceCopy';
+import { firstVoiceUse } from '../voice/voiceNotice';
 import { AiConsentSheet } from './AiConsentSheet';
 import { ChatHeader } from './ChatHeader';
 import { ChatThread } from './ChatThread';
@@ -103,6 +104,12 @@ function CareChat({ memberId, close }: { memberId: string; close: () => void }) 
             onOpenResult={(checkinId) => router.push(`/result/${encodeURIComponent(checkinId)}`)}
             onStartNew={() => void chat.startNew()}
             readAloud={readAloud}
+            onNotice={(text) => toast.show(text)}
+            onVoiceStart={() => {
+              // One voice at a time: Sukoon stops reading when the person starts speaking.
+              readAloud.stop();
+              void firstVoiceUse(db).then((first) => first && toast.show(VOICE_TYPING_NOTE));
+            }}
           />
         )}
       </Screen>

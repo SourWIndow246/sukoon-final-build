@@ -1,11 +1,13 @@
 import { useRef, useState } from 'react';
-import { StyleSheet, TextInput, View } from 'react-native';
-import { SendHorizontal } from 'lucide-react-native';
+import { Pressable, StyleSheet, TextInput, View } from 'react-native';
+import { Mic, MicOff, SendHorizontal } from 'lucide-react-native';
 
 import type { Lang } from '../domain/types';
 import { useTheme } from '../theme/ThemeProvider';
 import { tokens } from '../theme/tokens';
 import { Button } from '../ui/Button';
+import { useDictation } from '../voice/dictation';
+import { MIC_DENIED, START_VOICE, STOP_VOICE, VOICE_FAILED } from '../voice/voiceCopy';
 import { composerPlaceholder } from './chatCopy';
 
 type ComposerProps = {
@@ -14,21 +16,47 @@ type ComposerProps = {
   busy: boolean;
   /** Resolves false when nothing was sent, so the words can be put back. */
   onSend: (text: string) => Promise<boolean>;
+  /** A short line for the person, such as the microphone being refused. */
+  onNotice?: (text: string) => void;
+  /** Voice typing has begun listening. */
+  onVoiceStart?: () => void;
 };
 
+const MIC_SIZE = tokens.space[4];
+
 /** A big text field and a Send button with its word on it. Words that were not sent are never lost. */
-export function Composer({ lang, busy, onSend }: ComposerProps) {
+export function Composer({ lang, busy, onSend, onNotice, onVoiceStart }: ComposerProps) {
   const { c, t } = useTheme();
   const [text, setText] = useState('');
   // A ref, so a double tap on Send is already refused before the screen draws again.
   const sending = useRef(false);
+  const dictation = useDictation();
+  // What was in the box when listening began: what is heard goes after it.
+  const before = useRef('');
 
   const placeholder = composerPlaceholder(lang);
   const empty = text.trim() === '';
 
+  async function toggleVoice() {
+    if (dictation.listening) return dictation.stop();
+    before.current = text.trim();
+    const started = await dictation.start(lang, (heard) =>
+      setText(before.current === '' ? heard : `${before.current} ${heard}`),
+    );
+    if (started === 'ok') onVoiceStart?.();
+    else onNotice?.(started === 'denied' ? MIC_DENIED : VOICE_FAILED);
+  }
+
+  function type(next: string) {
+    // Typing takes over from listening: nothing heard after this replaces what was typed.
+    if (dictation.listening) dictation.abort();
+    setText(next);
+  }
+
   async function submit() {
     const words = text.trim();
     if (words === '' || sending.current) return;
+    if (dictation.listening) dictation.abort();
     sending.current = true;
     setText('');
     try {
@@ -44,7 +72,7 @@ export function Composer({ lang, busy, onSend }: ComposerProps) {
     <View style={styles.row}>
       <TextInput
         value={text}
-        onChangeText={setText}
+        onChangeText={type}
         placeholder={placeholder}
         placeholderTextColor={c.textMuted}
         accessibilityLabel={placeholder}
@@ -56,6 +84,22 @@ export function Composer({ lang, busy, onSend }: ComposerProps) {
         ]}
         testID="composer-input"
       />
+      {dictation.available ? (
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={dictation.listening ? STOP_VOICE : START_VOICE}
+          accessibilityState={{ selected: dictation.listening }}
+          onPress={() => void toggleVoice()}
+          style={[styles.mic, { borderColor: c.accent, backgroundColor: dictation.listening ? c.accent : 'transparent' }]}
+          testID="composer-mic"
+        >
+          {dictation.listening ? (
+            <MicOff color={c.bg} size={MIC_SIZE} />
+          ) : (
+            <Mic color={c.accent} size={MIC_SIZE} />
+          )}
+        </Pressable>
+      ) : null}
       <Button label="Send" icon={SendHorizontal} disabled={busy || empty} onPress={() => void submit()} />
     </View>
   );
@@ -72,5 +116,13 @@ const styles = StyleSheet.create({
     borderWidth: tokens.border.hair,
     borderRadius: tokens.radius.md,
     textAlignVertical: 'top',
+  },
+  mic: {
+    width: tokens.touch,
+    height: tokens.touch,
+    borderRadius: tokens.touch / 2,
+    borderWidth: tokens.border.strong,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
 });
