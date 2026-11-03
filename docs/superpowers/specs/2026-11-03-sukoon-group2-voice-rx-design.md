@@ -33,7 +33,7 @@ adding one is a photo and a check rather than a page of typing.
    read once when it arrives. A restored thread is not read again (the same rule as the screen-reader
    announcements). With TalkBack on, nothing is read automatically, so the two never talk over each other.
    (controller)
-4. Speech stops when the chat screen closes, or when the person starts typing or recording.
+4. Speech stops when the chat screen closes, or when the person starts voice typing. (Typing does not stop it: a ruling made while building, so a question can be heard while the answer is typed.)
 5. If the phone has no voice for the language, the button shows a toast: "This phone has no Hindi
    voice. You can add one in Android's text-to-speech settings." (controller)
 

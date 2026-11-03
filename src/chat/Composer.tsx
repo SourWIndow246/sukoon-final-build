@@ -40,9 +40,12 @@ export function Composer({ lang, busy, onSend, onNotice, onVoiceStart }: Compose
   async function toggleVoice() {
     if (dictation.listening) return dictation.stop();
     before.current = text.trim();
-    const started = await dictation.start(lang, (heard) =>
-      setText(before.current === '' ? heard : `${before.current} ${heard}`),
+    const started = await dictation.start(
+      lang,
+      (heard) => setText(before.current === '' ? heard : `${before.current} ${heard}`),
+      () => onNotice?.(VOICE_FAILED),
     );
+    if (started === 'busy') return;
     if (started === 'ok') onVoiceStart?.();
     else onNotice?.(started === 'denied' ? MIC_DENIED : VOICE_FAILED);
   }

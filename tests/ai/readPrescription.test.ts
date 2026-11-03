@@ -26,6 +26,9 @@ describe('medicineName', () => {
     ['  Glycomet  GP 1 ', 'Glycomet GP'],
     ['Thyronorm twice a day', 'Thyronorm'],
     ['Crocin BD', 'Crocin'],
+    ['Dolo-650', 'Dolo'],
+    ['Vitamin B12', 'Vitamin B'],
+    ['Augmentin625 Duo', 'Augmentin'],
     ['650', ''],
     ['Tab.', ''],
   ])('reads %p as %p', (raw, name) => {

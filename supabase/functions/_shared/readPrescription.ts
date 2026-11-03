@@ -74,7 +74,14 @@ export function medicineName(raw: string): string {
   const words = raw.trim().replace(/\s+/g, ' ').replace(FORM_PREFIX, '').split(' ');
   const name: string[] = [];
   for (const word of words) {
-    if (word === '' || /\d/.test(word) || DOSE_WORD.test(word.replace(/[.,;:]+$/, ''))) break;
+    if (word === '' || DOSE_WORD.test(word.replace(/[.,;:]+$/, ''))) break;
+    const digit = word.search(/\d/);
+    // Cut at the first digit, even inside a word ("Dolo-650" is Dolo), and stop there.
+    if (digit >= 0) {
+      const before = word.slice(0, digit).replace(/[-./]+$/, '');
+      if (before !== '') name.push(before);
+      break;
+    }
     name.push(word);
   }
   const text = name.join(' ').replace(/[.,;:-]+$/, '');

@@ -149,6 +149,30 @@ describe('Read this prescription', () => {
     expect(await getSetting(db, 'aiRestDay')).toBe(localDay(new Date()));
   });
 
+  it('fills a date the person cleared', async () => {
+    await setSetting(db, 'rxReading', 'on');
+    await openFormWithPhoto();
+    await fireEvent.changeText(field(VISIT_DATE), '');
+    await fireEvent.press(await readButton());
+
+    await screen.findByText(RX_CHECK);
+    expect(field(VISIT_DATE).props.value).toBe('20/10/2026');
+  });
+
+  it('drops a reading that comes back after the photo was taken again', async () => {
+    await setSetting(db, 'rxReading', 'on');
+    let finish: (value: Awaited<ReturnType<typeof readPrescription>>) => void = () => undefined;
+    read.mockImplementation(() => new Promise((resolve) => (finish = resolve)));
+    await openFormWithPhoto();
+    await fireEvent.press(await readButton());
+
+    await fireEvent.press(screen.getByRole('button', { name: TAKE_PHOTO }));
+    await act(async () => finish({ doctor: 'Dr. Old', visitDate: '', medicines: ['Old'] }));
+
+    expect(field(DOCTOR).props.value).toBe('');
+    expect(screen.queryByText('Old')).toBeNull();
+  });
+
   it('saves nothing until Save, even after reading', async () => {
     await setSetting(db, 'rxReading', 'on');
     await openFormWithPhoto();

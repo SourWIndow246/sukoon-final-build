@@ -122,9 +122,11 @@ export function PrescriptionForm({ members, initialMemberId, onClose }: Prescrip
   /** Fill in what is still empty from a reading of the photo. Nothing the person wrote is replaced. */
   function fillFrom(reading: RxReading) {
     if (reading.doctor !== '') setDoctor((now) => (now.trim() === '' ? reading.doctor : now));
-    if (reading.visitDate !== '' && !dateTouched.current) {
+    if (reading.visitDate !== '') {
       const [y, m, d] = reading.visitDate.split('-').map(Number);
-      setDateText(visitDateText(new Date(y, m - 1, d)));
+      const read = visitDateText(new Date(y, m - 1, d));
+      // Empty means still today's default, or cleared by the person.
+      setDateText((now) => (!dateTouched.current || now.trim() === '' ? read : now));
     }
     setMedicines((now) => {
       const have = new Set(now.map((name) => name.toLowerCase()));

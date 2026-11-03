@@ -34,9 +34,13 @@ export function RxReader({ photoPath, onRead }: RxReaderProps) {
   const [note, setNote] = useState<string | null>(null);
   const mounted = useRef(true);
   const busy = useRef(false);
+  // The photo on the form now: a reading of an earlier one is dropped when it comes back.
+  const currentPhoto = useRef(photoPath);
+  currentPhoto.current = photoPath;
 
   useEffect(() => {
     mounted.current = true;
+    setNote(null);
     void (async () => {
       const offer =
         (await aiReachable()) &&
@@ -54,13 +58,14 @@ export function RxReader({ photoPath, onRead }: RxReaderProps) {
     busy.current = true;
     setReading(true);
     setNote(RX_READING);
+    const photo = photoPath;
     try {
-      const result = await readPrescription(photoPath);
-      if (!mounted.current) return;
+      const result = await readPrescription(photo);
+      if (!mounted.current || currentPhoto.current !== photo) return;
       onRead(result);
       setNote(RX_CHECK);
     } catch (error) {
-      if (!mounted.current) return;
+      if (!mounted.current || currentPhoto.current !== photo) return;
       if (isAiLimitError(error)) {
         await restAiToday(db).catch(() => undefined);
         setNote(AI_RESTING);

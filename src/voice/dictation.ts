@@ -27,6 +27,8 @@ export function useDictation() {
   const [available] = useState(canRecognise);
   const [listening, setListening] = useState(false);
   const subscriptions = useRef<Subscription[]>([]);
+  // Asking for the microphone takes a moment; a second tap in that time must not start twice.
+  const starting = useRef(false);
 
   const release = useCallback(() => {
     for (const subscription of subscriptions.current) subscription.remove();
@@ -34,9 +36,15 @@ export function useDictation() {
     setListening(false);
   }, []);
 
-  /** Listen once, in the chat's language; `onText` gets the whole of what was heard so far each time. */
+  /**
+   * Listen once, in the chat's language; `onText` gets the whole of what was heard so far each time.
+   * `onFailed` hears of a failure while listening (no internet for Hindi, say), but not of simply
+   * hearing nothing.
+   */
   const start = useCallback(
-    async (lang: Lang, onText: (text: string) => void): Promise<DictationStart> => {
+    async (lang: Lang, onText: (text: string) => void, onFailed?: () => void): Promise<DictationStart | 'busy'> => {
+      if (starting.current) return 'busy';
+      starting.current = true;
       release();
       try {
         const permission = await recogniser.requestPermissionsAsync();
@@ -47,6 +55,9 @@ export function useDictation() {
             if (typeof transcript === 'string') onText(transcript);
           }),
           recogniser.addListener('end', release),
+          recogniser.addListener('error', (event) => {
+            if (event.error !== 'no-speech' && event.error !== 'aborted' && event.error !== 'speech-timeout') onFailed?.();
+          }),
         ];
         recogniser.start({
           lang: dictationLocale(lang),
@@ -59,6 +70,8 @@ export function useDictation() {
       } catch {
         release();
         return 'failed';
+      } finally {
+        starting.current = false;
       }
     },
     [release],

@@ -1,12 +1,13 @@
 // Voice typing in the composer. What is heard goes into the text box; nothing is ever sent until
 // the person taps Send. The recogniser is the fake from tests/voice/fakeRecognition.ts.
 
-import { act, fireEvent, render, screen } from '@testing-library/react-native';
+import { act, fireEvent, render, renderHook, screen } from '@testing-library/react-native';
 
 import { Composer } from '../../src/chat/Composer';
 import type { Lang } from '../../src/domain/types';
 import { ThemeProvider } from '../../src/theme/ThemeProvider';
-import { MIC_DENIED, START_VOICE, STOP_VOICE } from '../../src/voice/voiceCopy';
+import { useDictation } from '../../src/voice/dictation';
+import { MIC_DENIED, START_VOICE, STOP_VOICE, VOICE_FAILED } from '../../src/voice/voiceCopy';
 import { heard, emit, listenerCount, recognition, resetRecognition } from '../voice/fakeRecognition';
 
 function renderComposer(over: { lang?: Lang; onSend?: jest.Mock; onNotice?: jest.Mock; onVoiceStart?: jest.Mock } = {}) {
@@ -112,6 +113,30 @@ describe('Composer voice typing', () => {
 
     expect(input().props.value).toBe('bukhar');
     expect(mic()).toBeOnTheScreen();
+  });
+
+  it('starts listening once for a quick double tap', async () => {
+    const { result } = await renderHook(() => useDictation());
+    let outcomes: string[] = [];
+    await act(async () => {
+      outcomes = await Promise.all([result.current.start('Hinglish', jest.fn()), result.current.start('Hinglish', jest.fn())]);
+    });
+    expect(outcomes.sort()).toEqual(['busy', 'ok']);
+    expect(recognition.started).toHaveLength(1);
+    expect(listenerCount('result')).toBe(1);
+  });
+
+  it('says so when listening fails, but not when the person simply said nothing', async () => {
+    const { view, onNotice } = renderComposer();
+    await view;
+    await fireEvent.press(mic());
+    await act(async () => emit('error', { error: 'no-speech', message: '' }));
+    expect(onNotice).not.toHaveBeenCalled();
+
+    await act(async () => emit('end'));
+    await fireEvent.press(mic());
+    await act(async () => emit('error', { error: 'network', message: 'offline' }));
+    expect(onNotice).toHaveBeenCalledWith(VOICE_FAILED);
   });
 
   it('lets go of the recogniser when it leaves the screen', async () => {

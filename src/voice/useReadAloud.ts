@@ -43,9 +43,14 @@ export function useReadAloud({ messages, checkinId, auto, onNoVoice }: ReadAloud
   const read = useCallback(
     async (message: ChatMessage) => {
       mark(message.key);
-      const outcome = await speak(message.text, () => {
-        if (current.current === message.key) mark(null);
-      });
+      const outcome = await speak(
+        message.text,
+        () => {
+          if (current.current === message.key) mark(null);
+        },
+        // Not after the chat has closed, or after another message's button was pressed.
+        () => mounted.current && current.current === message.key,
+      );
       if (outcome === 'ok') return;
       if (current.current === message.key) mark(null);
       if (outcome === 'no-voice') noVoice.current(voiceFor(message.text));

@@ -5,7 +5,7 @@
 import * as Speech from 'expo-speech';
 
 export type VoiceLocale = 'hi-IN' | 'en-IN';
-export type SpeakOutcome = 'ok' | 'no-voice' | 'failed';
+export type SpeakOutcome = 'ok' | 'no-voice' | 'stopped' | 'failed';
 
 const DEVANAGARI = /[ऀ-ॿ]/;
 // A little slower than normal: the people listening are often older.
@@ -17,16 +17,25 @@ export function voiceFor(text: string): VoiceLocale {
 
 const normalised = (language: string) => language.replace(/_/g, '-').toLowerCase();
 
-/** False only when the phone lists its voices and none speaks this language. */
-async function hasVoice(locale: VoiceLocale): Promise<boolean> {
+/**
+ * The phone's voices, or [] when it will not say. Android's expo-speech cannot take "hi-IN" as a
+ * language (it wants "hi") and falls back to the phone's own language, so the voice is named
+ * instead: one for exactly this locale if there is one, else any voice for the language.
+ */
+async function voices(): Promise<Speech.Voice[]> {
   try {
-    const voices = await Speech.getAvailableVoicesAsync();
-    if (voices.length === 0) return true; // the phone does not say: try anyway
-    const wanted = locale.slice(0, 2);
-    return voices.some((voice) => normalised(voice.language).startsWith(wanted));
+    return await Speech.getAvailableVoicesAsync();
   } catch {
-    return true;
+    return [];
   }
+}
+
+function voiceIn(list: Speech.Voice[], locale: VoiceLocale): Speech.Voice | undefined {
+  const wanted = locale.toLowerCase();
+  return (
+    list.find((voice) => normalised(voice.language) === wanted) ??
+    list.find((voice) => normalised(voice.language).startsWith(wanted.slice(0, 2)))
+  );
 }
 
 /** Stop anything being read now. Never throws. */
@@ -38,13 +47,27 @@ export function stopSpeaking(): void {
   }
 }
 
-/** Read `text` aloud after stopping whatever was being read. `onDone` runs when it ends or is stopped. */
-export async function speak(text: string, onDone?: () => void): Promise<SpeakOutcome> {
-  const language = voiceFor(text);
-  if (!(await hasVoice(language))) return 'no-voice';
+/**
+ * Read `text` aloud after stopping whatever was being read. `onDone` runs when it ends or is
+ * stopped. `stillWanted` is asked once the voices are known (the first time can take a moment), so
+ * a message is not read out after the chat has closed.
+ */
+export async function speak(text: string, onDone?: () => void, stillWanted: () => boolean = () => true): Promise<SpeakOutcome> {
+  const locale = voiceFor(text);
+  const list = await voices();
+  const voice = voiceIn(list, locale);
+  if (list.length > 0 && voice === undefined) return 'no-voice';
+  if (!stillWanted()) return 'stopped';
   stopSpeaking();
   try {
-    Speech.speak(text, { language, rate: RATE, onDone, onStopped: onDone, onError: onDone });
+    Speech.speak(text, {
+      language: locale.slice(0, 2),
+      ...(voice ? { voice: voice.identifier } : {}),
+      rate: RATE,
+      onDone,
+      onStopped: onDone,
+      onError: onDone,
+    });
     return 'ok';
   } catch {
     return 'failed';

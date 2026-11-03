@@ -7,17 +7,23 @@ import { ImageManipulator } from 'expo-image-manipulator';
 import { AiLimitError } from '../../src/ai/aiLimit';
 import { getSupabase, readCachedUserId } from '../../src/auth/supabase';
 import { readPrescription } from '../../src/prescriptions/rxClient';
+import { deleted, files, resetFiles } from '../export/fakeFileSystem';
 
 jest.mock('../../src/auth/supabase', () => ({ getSupabase: jest.fn(), readCachedUserId: jest.fn() }));
 
-const mockResize = jest.fn();
-let mockSize = { width: 3000, height: 4000 };
+jest.mock('expo-file-system', () => jest.requireActual('../export/fakeFileSystem').fileSystemMock);
+const SMALLER = 'file:///cache/ImageManipulator/smaller.jpg';
 jest.mock('expo-image-manipulator', () => ({
   SaveFormat: { JPEG: 'jpeg' },
   ImageManipulator: {
     manipulate: jest.fn(() => ({
-      resize: (...args: unknown[]) => mockResize(...args),
-      renderAsync: async () => ({ ...mockSize, saveAsync: async () => ({ base64: 'QUJD' }) }),
+      renderAsync: async () => ({
+        saveAsync: async () => {
+          const { files: made } = jest.requireActual('../export/fakeFileSystem');
+          made.add('file:///cache/ImageManipulator/smaller.jpg');
+          return { uri: 'file:///cache/ImageManipulator/smaller.jpg', base64: 'QUJD', width: 1200, height: 1600 };
+        },
+      }),
     })),
   },
 }));
@@ -27,23 +33,26 @@ const READING = { doctor: 'Dr. Mehta', visitDate: '2026-10-20', medicines: ['Dol
 
 beforeEach(() => {
   jest.clearAllMocks();
-  mockSize = { width: 3000, height: 4000 };
+  resetFiles();
   jest.mocked(getSupabase).mockReturnValue({ functions: { invoke } } as unknown as ReturnType<typeof getSupabase>);
   jest.mocked(readCachedUserId).mockResolvedValue('user-1');
   invoke.mockResolvedValue({ data: { reading: READING }, error: null });
 });
 
-it('sends the photo as a smaller JPEG and returns the reading', async () => {
+it('loads the photo at most 1600 pixels on a side, once, and sends it as a JPEG', async () => {
   await expect(readPrescription('file:///photo.jpg')).resolves.toEqual(READING);
-  expect(mockResize).toHaveBeenCalledWith({ height: 1600 });
+  expect(jest.mocked(ImageManipulator.manipulate)).toHaveBeenCalledTimes(1);
+  expect(jest.mocked(ImageManipulator.manipulate)).toHaveBeenCalledWith('file:///photo.jpg', { maxWidth: 1600, maxHeight: 1600 });
   expect(invoke).toHaveBeenCalledWith('read-prescription', { body: { mimeType: 'image/jpeg', data: 'QUJD' } });
-  expect(jest.mocked(ImageManipulator.manipulate)).toHaveBeenCalledWith('file:///photo.jpg');
 });
 
-it('does not make a small photo bigger', async () => {
-  mockSize = { width: 1200, height: 900 };
+it('deletes the smaller copy it made, whether the read worked or not', async () => {
   await readPrescription('file:///photo.jpg');
-  expect(mockResize).not.toHaveBeenCalled();
+  expect(deleted).toContain(SMALLER);
+
+  invoke.mockRejectedValue(new Error('offline'));
+  await readPrescription('file:///photo.jpg').catch(() => undefined);
+  expect(files.has(SMALLER)).toBe(false);
 });
 
 it('tells the daily limit apart', async () => {

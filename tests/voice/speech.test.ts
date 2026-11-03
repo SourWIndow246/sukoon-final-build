@@ -46,7 +46,7 @@ describe('speak', () => {
     expect(mocked.stop).toHaveBeenCalled();
     expect(mocked.speak).toHaveBeenCalledWith(
       'Kya bukhar hai?',
-      expect.objectContaining({ language: 'en-IN', onDone, onStopped: onDone }),
+      expect.objectContaining({ language: 'en', onDone, onStopped: onDone }),
     );
     expect(mocked.stop.mock.invocationCallOrder[0]).toBeLessThan(mocked.speak.mock.invocationCallOrder[0]);
   });
@@ -62,7 +62,28 @@ describe('speak', () => {
 
   it('still reads when the phone does not say which voices it has', async () => {
     await expect(speak('नमस्ते')).resolves.toBe('ok');
-    expect(mocked.speak).toHaveBeenCalledWith('नमस्ते', expect.objectContaining({ language: 'hi-IN' }));
+    expect(mocked.speak).toHaveBeenCalledWith('नमस्ते', expect.objectContaining({ language: 'hi' }));
+  });
+
+  // Android's expo-speech cannot take "hi-IN" as a language (Locale.Builder wants "hi") and falls back
+  // to the phone's own language, so the voice itself is named.
+  it('names the voice for the language, preferring an Indian one', async () => {
+    mocked.getAvailableVoicesAsync.mockResolvedValue([
+      { identifier: 'en-us-x-sfg', name: 'en-us-x-sfg', quality: 'Default', language: 'en-US' },
+      { identifier: 'hi-in-x-hie', name: 'hi-in-x-hie', quality: 'Default', language: 'hi-IN' },
+      { identifier: 'en-in-x-ene', name: 'en-in-x-ene', quality: 'Default', language: 'en-IN' },
+    ] as Speech.Voice[]);
+
+    await speak('नमस्ते');
+    expect(mocked.speak).toHaveBeenLastCalledWith('नमस्ते', expect.objectContaining({ language: 'hi', voice: 'hi-in-x-hie' }));
+
+    await speak('Kab se?');
+    expect(mocked.speak).toHaveBeenLastCalledWith('Kab se?', expect.objectContaining({ language: 'en', voice: 'en-in-x-ene' }));
+  });
+
+  it('reads nothing when it is no longer wanted by the time the voices are known', async () => {
+    await expect(speak('Kab se?', undefined, () => false)).resolves.toBe('stopped');
+    expect(mocked.speak).not.toHaveBeenCalled();
   });
 
   it('accepts a voice listed with an underscore', async () => {

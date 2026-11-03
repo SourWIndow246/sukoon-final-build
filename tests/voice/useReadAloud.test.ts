@@ -39,7 +39,7 @@ describe('the speaker button', () => {
 
     await act(async () => result.current.toggle(message));
 
-    expect(mockSpeak).toHaveBeenCalledWith('Kab se?', expect.any(Function));
+    expect(mockSpeak).toHaveBeenCalledWith('Kab se?', expect.any(Function), expect.any(Function));
     expect(result.current.speakingKey).toBe(1);
 
     const onDone = mockSpeak.mock.calls[0][1] as () => void;
@@ -83,7 +83,7 @@ describe('reading new questions by themselves', () => {
     const { rerender } = await renderHook((props: ReadAloudInput) => useReadAloud(props), {
       initialProps: input({ auto: true, messages: [opening] }),
     });
-    expect(mockSpeak).toHaveBeenLastCalledWith('Kya hua?', expect.any(Function));
+    expect(mockSpeak).toHaveBeenLastCalledWith('Kya hua?', expect.any(Function), expect.any(Function));
 
     await rerender(input({ auto: true, messages: [opening, person(2, 'bukhar')] }));
     await rerender(input({ auto: true, messages: [opening, person(2, 'bukhar'), sukoon(3, 'Kab se?')] }));
