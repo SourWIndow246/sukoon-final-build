@@ -110,7 +110,7 @@ export function ChatThread({ chat, onOpenResult, onStartNew }: ChatThreadProps) 
         )}
       </ScrollView>
 
-      {result === undefined ? <Composer lang={lang} busy={busy || error === 'reply' || error === 'limit'} onSend={chat.send} /> : null}
+      {result === undefined ? <Composer lang={lang} busy={busy || error === 'reply'} onSend={chat.send} /> : null}
       <Text variant="caption" style={styles.disclaimer}>
         {DISCLAIMER}
       </Text>

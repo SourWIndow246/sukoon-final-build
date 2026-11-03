@@ -149,7 +149,7 @@ function replaceName(text: string, member: Member, replacement: string): string 
  * so the name is taken out of it too. It is also what stands in for the name in the conversation, so
  * it must never carry the name back in.
  */
-function relationOf(member: Member): string {
+export function relationOf(member: Member): string {
   return replaceName(member.relation, member, NAMELESS_RELATION).trim() || NAMELESS_RELATION;
 }
 
