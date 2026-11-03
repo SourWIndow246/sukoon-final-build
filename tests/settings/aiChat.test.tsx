@@ -56,6 +56,7 @@ describe('Settings: Smart chat (AI)', () => {
       'Settings',
       'Appearance',
       'Easy reading',
+      'Voice',
       'Use local weather',
       'Smart chat (AI)',
       'Chat language',

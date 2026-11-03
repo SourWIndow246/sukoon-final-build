@@ -19,6 +19,7 @@ import { LanguageSection } from './LanguageSection';
 import { PlanSection } from './PlanSection';
 import { LOAD_FAILED, SETTINGS_TITLE } from './settingsCopy';
 import { SignOutSection } from './SignOutSection';
+import { VoiceSection } from './VoiceSection';
 import { WeatherSection } from './WeatherSection';
 
 type SavedSettings = { language: Lang; plus: boolean };
@@ -45,6 +46,7 @@ export function SettingsScreen() {
         <SignOutSection />
         <AppearanceSection />
         <EasyReadingSection />
+        <VoiceSection />
         <WeatherSection />
         <AiChatSection />
         {data === null ? (
