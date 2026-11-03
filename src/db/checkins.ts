@@ -8,6 +8,21 @@ import type { Db } from './Db';
 import type { Light, TriageSuggestion } from '../domain/types';
 import type { Weather } from '../weather/weather';
 
+/** What the doctor made of a result: in line with it, more or less serious, or no doctor seen. */
+export type DoctorVerdict = 'agreed' | 'more' | 'less' | 'none';
+
+export type DoctorFeedback = {
+  verdict: DoctorVerdict;
+  /** In the person's own words; may be empty. Never sent to the AI. */
+  note: string;
+  /** ISO 8601 timestamp of when it was given. */
+  at: string;
+};
+
+const VERDICTS: readonly string[] = ['agreed', 'more', 'less', 'none'];
+/** The longest note kept. */
+export const DOCTOR_NOTE_MAX = 300;
+
 export type Checkin = {
   id: string;
   memberId: string;
@@ -25,6 +40,8 @@ export type Checkin = {
   practice: boolean;
   /** The weather when the check-in began; null when it was off, unavailable, or the row is older. */
   weather: Weather | null;
+  /** What the doctor said about the result, once the person has said; null until then. */
+  doctorFeedback: DoctorFeedback | null;
 };
 
 export type MessageRole = 'user' | 'assistant';
@@ -61,6 +78,9 @@ type CheckinRow = {
   triage_suggestion: string | null;
   practice: number;
   weather: string | null;
+  doctor_verdict: string | null;
+  doctor_note: string | null;
+  doctor_at: string | null;
 };
 
 type MessageRow = {
@@ -99,6 +119,10 @@ function toCheckin(row: CheckinRow): Checkin {
       row.triage_suggestion === null ? null : (JSON.parse(row.triage_suggestion) as TriageSuggestion),
     practice: row.practice === 1,
     weather: readWeather(row.weather),
+    doctorFeedback:
+      row.doctor_verdict !== null && VERDICTS.includes(row.doctor_verdict) && row.doctor_at !== null
+        ? { verdict: row.doctor_verdict as DoctorVerdict, note: row.doctor_note ?? '', at: row.doctor_at }
+        : null,
   };
 }
 
@@ -168,6 +192,21 @@ export async function finishCheckin(
     deps.now(),
     s.light,
     JSON.stringify(s),
+    id,
+  ]);
+}
+
+/** Save, or change, what the doctor said about this check-in's result. The note is trimmed and kept short. */
+export async function setDoctorFeedback(
+  db: Db,
+  id: string,
+  feedback: { verdict: DoctorVerdict; note: string },
+  now: Date = new Date(),
+): Promise<void> {
+  await db.run('UPDATE checkins SET doctor_verdict = ?, doctor_note = ?, doctor_at = ? WHERE id = ?', [
+    feedback.verdict,
+    feedback.note.trim().slice(0, DOCTOR_NOTE_MAX),
+    now.toISOString(),
     id,
   ]);
 }

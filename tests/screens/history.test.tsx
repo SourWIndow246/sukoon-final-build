@@ -9,7 +9,7 @@ import { testRouter } from 'expo-router/testing-library';
 import * as Print from 'expo-print';
 import * as Sharing from 'expo-sharing';
 
-import { finishCheckin, addMessage, startCheckin } from '../../src/db/checkins';
+import { finishCheckin, addMessage, setDoctorFeedback, startCheckin } from '../../src/db/checkins';
 import type { OpenDb } from '../../src/db/Db';
 import { saveMember } from '../../src/db/members';
 import { setSetting } from '../../src/db/settings';
@@ -578,5 +578,19 @@ describe('History: Export for your doctor', () => {
 
     await act(async () => finish({ uri: 'file:///cache/Print/one.pdf', numberOfPages: 1 }));
     await waitFor(() => expect(share).toHaveBeenCalledTimes(1));
+  });
+});
+
+describe('History: what the doctor said', () => {
+  it('shows the answer on the row of a check-in that has one, and nothing on the others', async () => {
+    await saveMember(db, member({ id: 'papa', name: 'Papa', face: 2 }));
+    const id = await checkin('papa', 1, 'red');
+    await checkin('papa', 2, 'green');
+    await setDoctorFeedback(db, id, { verdict: 'agreed', note: '' });
+
+    await openHistory();
+
+    expect(await screen.findByText('Doctor: agreed with Sukoon')).toBeOnTheScreen();
+    expect(screen.getAllByText(/^Doctor:/)).toHaveLength(1);
   });
 });

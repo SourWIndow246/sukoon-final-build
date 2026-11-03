@@ -69,6 +69,7 @@ export async function exportMemberReport(db: Db, memberId: string, now: Date = n
         messages: await messagesFor(db, checkin.id),
         practice: checkin.practice,
         weather: checkin.weather ?? undefined,
+        doctorFeedback: checkin.doctorFeedback ?? undefined,
       });
     }
 

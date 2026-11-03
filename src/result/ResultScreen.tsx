@@ -1,5 +1,6 @@
 import { useRouter } from 'expo-router';
 
+import { setDoctorFeedback } from '../db/checkins';
 import { useDb } from '../db/DbProvider';
 import { Screen } from '../ui/Screen';
 import { useFocusLoad } from '../ui/useFocusLoad';
@@ -50,6 +51,11 @@ export function ResultScreen({ checkinId }: { checkinId: string }) {
       suggestion={data.suggestion}
       practice={data.checkin.practice}
       weather={data.checkin.weather}
+      doctorFeedback={data.checkin.doctorFeedback}
+      onSaveFeedback={async (feedback) => {
+        await setDoctorFeedback(db, data.checkin.id, feedback);
+        reload();
+      }}
       onBack={close}
     />
   );

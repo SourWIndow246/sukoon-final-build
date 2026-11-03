@@ -11,6 +11,7 @@ import { tokens } from '../theme/tokens';
 import { FaceAvatar } from '../ui/FaceAvatar';
 import { usePressScale } from '../ui/motion';
 import { Text } from '../ui/Text';
+import { historyDoctorLine } from '../result/doctorCopy';
 import { AI_WORD, OPENS_CHAT, OPENS_RESULT, PRACTICE_WORD } from './historyCopy';
 import type { HistoryItem } from './loadHistory';
 
@@ -91,6 +92,9 @@ export function HistoryRow({
             <View testID="history-dot" style={[styles.dot, dot]} />
             <Text variant="label">{word}</Text>
           </View>
+          {checkin.doctorFeedback ? (
+            <Text variant="caption">{historyDoctorLine(checkin.doctorFeedback.verdict)}</Text>
+          ) : null}
         </View>
         <ChevronRight color={c.textMuted} size={CHEVRON} />
       </Pressable>

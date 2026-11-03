@@ -388,3 +388,20 @@ describe('prescriptions', () => {
     expect(memberReportHtml(mother, [], generatedAt)).not.toContain('Prescriptions');
   });
 });
+
+describe('what the doctor said', () => {
+  it('adds it, with the note, to that check-in', () => {
+    const html = memberReportHtml(
+      mother,
+      [checkin({ doctorFeedback: { verdict: 'more', note: 'Sent for an <X-ray>', at: '2026-10-21T10:00:00.000Z' } })],
+      generatedAt,
+    );
+    expect(html).toContain('What the doctor said');
+    expect(html).toContain('More serious than Sukoon said');
+    expect(html).toContain('Sent for an &lt;X-ray&gt;');
+  });
+
+  it('says nothing about a doctor for a check-in without an answer', () => {
+    expect(memberReportHtml(mother, [checkin()], generatedAt)).not.toContain('What the doctor said');
+  });
+});

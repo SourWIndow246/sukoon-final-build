@@ -55,6 +55,7 @@ describe('startCheckin / getCheckin', () => {
       triageSuggestion: null,
       practice: true,
       weather: null,
+      doctorFeedback: null,
     });
   });
 
@@ -122,6 +123,7 @@ describe('restartCheckin', () => {
       triageSuggestion: null,
       practice: true,
       weather: null,
+      doctorFeedback: null,
     });
     expect((await messagesFor(db, id)).map((m) => m.text)).toEqual(['Hello']);
   });
