@@ -23,10 +23,18 @@ export const SESSION_TIMEOUT_MS = 5_000;
 
 const FAILED = 'The AI chat could not be reached.';
 
+type ResponseLike = { status: number; clone: () => { json: () => Promise<unknown> } };
+
+/** A response by its shape: on the phone it is expo/fetch's FetchResponse, which is not a `Response`. */
+function isResponseLike(value: unknown): value is ResponseLike {
+  const v = value as Partial<ResponseLike> | null;
+  return typeof v?.status === 'number' && typeof v.clone === 'function';
+}
+
 /** True when a failed call was care-chat's own 429 for the daily limit, not any other refusal. */
 async function isDailyLimit(error: unknown): Promise<boolean> {
   const context = (error as { context?: unknown } | null)?.context;
-  if (!(context instanceof Response) || context.status !== 429) return false;
+  if (!isResponseLike(context) || context.status !== 429) return false;
   try {
     const body = (await context.clone().json()) as { error?: unknown } | null;
     return body?.error === DAILY_LIMIT_ERROR;

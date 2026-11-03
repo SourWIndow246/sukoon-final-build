@@ -22,6 +22,7 @@ import {
   type ResumeOffer,
 } from './careSession';
 import { isAiLimitError } from '../ai/aiLimit';
+import { hasUrgentWords } from '../domain/urgent';
 import { chooseEngineKind, restAiToday, type EngineKind } from './engineChoice';
 
 export type ChatMessage = {
@@ -289,6 +290,7 @@ export function useCareChat(memberId: string, makeEngine: (kind: EngineKind) => 
           if (isAiLimitError(error)) {
             // The answer stays saved in this check-in, unanswered, for another day.
             live.current.resting = true;
+            live.current.pending = null;
             await restAiToday(db).catch(() => undefined);
             patch(runId, { error: 'limit' });
             return;
@@ -331,9 +333,10 @@ export function useCareChat(memberId: string, makeEngine: (kind: EngineKind) => 
       exclusive(async (runId) => {
         const text = raw.trim();
         const { status, checkinId, finished, pending, resting } = live.current;
-        if (text === '' || status !== 'chatting' || checkinId === null || finished || pending !== null || resting) {
-          return false;
-        }
+        // After the limit only an emergency is taken here: the engine turns it red on the phone,
+        // without sending it anywhere. Anything else waits for the practice chat.
+        if (text === '' || status !== 'chatting' || checkinId === null || finished || pending !== null) return false;
+        if (resting && !hasUrgentWords(text)) return false;
 
         patch(runId, { error: null });
         try {

@@ -6,6 +6,7 @@ import { File } from 'expo-file-system';
 import * as Print from 'expo-print';
 import * as Sharing from 'expo-sharing';
 
+import { relationOf } from '../ai/AiEngine';
 import { listCheckins, messagesFor } from '../db/checkins';
 import type { Db } from '../db/Db';
 import { getMember } from '../db/members';
@@ -26,12 +27,13 @@ const A4 = { width: 595, height: 842 };
  * own earlier reports are already gone by now (deleteSavedReports), so a file that still has the
  * name is not Sukoon's, and is left alone.
  */
-async function rename(uri: string, name: string): Promise<string> {
+async function rename(uri: string, name: string, leftBehind: string[]): Promise<string> {
   try {
     const target = new File(uri.slice(0, uri.lastIndexOf('/') + 1) + name);
     if (target.uri === uri || target.exists) return uri;
     await new File(uri).copy(target);
-    deleteReportFile(uri);
+    // A printed copy that will not go is still Sukoon's to clear: it is remembered with the new one.
+    if (!deleteReportFile(uri)) leftBehind.push(uri);
     return target.uri;
   } catch {
     return uri;
@@ -73,8 +75,11 @@ export async function exportMemberReport(db: Db, memberId: string, now: Date = n
     const prescriptions = await listPrescriptions(db, memberId);
 
     const printed = await Print.printToFileAsync({ html: memberReportHtml(member, entries, now, prescriptions), ...A4 });
-    const uri = await rename(printed.uri, reportFileName(member.relation, now));
+    const leftBehind: string[] = [];
+    // The relation, with any name in it taken out, the same as the smart chat is sent.
+    const uri = await rename(printed.uri, reportFileName(relationOf(member), now), leftBehind);
     try {
+      for (const left of leftBehind) await rememberReport(db, left);
       await rememberReport(db, uri);
     } catch {
       // Nothing would know to delete it later, so it must not be left behind.

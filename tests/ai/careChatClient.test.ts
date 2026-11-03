@@ -173,6 +173,18 @@ describe('the daily limit', () => {
     expect(failure.message).not.toContain('Mother');
   });
 
+  it("recognises the limit in the phone's own response type, which is not Node's Response", async () => {
+    // expo/fetch hands supabase-js a FetchResponse: the same shape, but not an instance of Response.
+    const phoneResponse = {
+      status: 429,
+      clone: () => ({ json: async () => ({ error: 'daily limit' }) }),
+      json: async () => ({ error: 'daily limit' }),
+    };
+    fakeClient({ invoke: jest.fn(async () => ({ data: null, error: { name: 'FunctionsHttpError', context: phoneResponse } })) });
+    const failure = await sendCareChat(REQUEST).catch((e: unknown) => e);
+    expect(isAiLimitError(failure)).toBe(true);
+  });
+
   it.each([
     ['another 429', 429, '{"error":"too many requests"}'],
     ['a 429 with no JSON', 429, 'slow down'],

@@ -5,6 +5,7 @@
 import { AccessibilityInfo } from 'react-native';
 import { act, renderHook, waitFor } from '@testing-library/react-native';
 
+import { AiEngine } from '../../src/ai/AiEngine';
 import { AiLimitError } from '../../src/ai/careChatClient';
 import { getSupabase, readCachedUserId } from '../../src/auth/supabase';
 import { localDay, type EngineKind } from '../../src/chat/engineChoice';
@@ -1337,6 +1338,63 @@ describe("the smart chat's daily limit", () => {
     expect(result.current).toMatchObject({ status: 'chatting', kind: 'practice', error: null });
     expect(result.current.checkinId).not.toBe(smartId);
     expect((await getCheckin(db, smartId))?.endedAt ?? null).toBeNull();
+  });
+
+  it('still takes an emergency in the same chat after the limit, and ends red at once without sending', async () => {
+    await allowAi();
+    const send = jest.fn(async () => {
+      throw new AiLimitError();
+    });
+    const { result } = await openChat(new AiEngine(send));
+    await act(async () => {
+      await result.current.send('stomach ache');
+    });
+    expect(result.current.error).toBe('limit');
+
+    let accepted: boolean | undefined;
+    await act(async () => {
+      accepted = await result.current.send('he is not breathing');
+    });
+
+    expect(accepted).toBe(true);
+    expect(result.current.result?.light).toBe('red');
+    expect(send).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not take an ordinary answer in that chat after the limit', async () => {
+    const { result } = await hitTheLimit();
+    let accepted: boolean | undefined;
+    await act(async () => {
+      accepted = await result.current.send('since yesterday');
+    });
+    expect(accepted).toBe(false);
+  });
+
+  it('says so, and carries on with practice, when the limit is hit while finishing a stored check-in', async () => {
+    await allowAi();
+    // A smart check-in the app closed on after the answer was saved and before the reply came.
+    await startCheckin(db, 'papa', false, { newId: () => 'smart', now: () => new Date().toISOString() });
+    await addMessage(db, 'smart', { role: 'assistant', text: opening.message });
+    await addMessage(db, 'smart', { role: 'user', text: 'stomach ache' });
+    await addMessage(db, 'smart', { role: 'assistant', text: firstQuestion.message, options: firstQuestion.options });
+    await addMessage(db, 'smart', { role: 'user', text: 'very bad' });
+    const smart = { ...fakeEngine(), resume: jest.fn(async () => firstQuestion) };
+    smart.reply.mockRejectedValue(new AiLimitError());
+    const { result } = await openChat(smart, new PracticeEngine());
+    await act(async () => {
+      await result.current.continueLast();
+    });
+    expect(result.current.error).toBe('reply');
+    await act(async () => {
+      await result.current.retry();
+    });
+
+    expect(result.current.error).toBe('limit');
+    await act(async () => {
+      await result.current.carryOnPractice();
+    });
+    expect(result.current).toMatchObject({ status: 'chatting', kind: 'practice', error: null });
+    expect(await savedTexts('smart')).toContainEqual(['user', 'very bad']);
   });
 
   it('still ends red at once for an emergency in the practice chat that follows', async () => {

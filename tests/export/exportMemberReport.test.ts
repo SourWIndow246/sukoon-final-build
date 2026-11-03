@@ -71,6 +71,30 @@ describe('the shared file', () => {
     expect(JSON.parse((await getSetting(db, 'reportFiles')) as string)).toEqual([shared]);
   });
 
+  it('takes the name out of a relation that holds it', async () => {
+    await saveMember(db, member({ id: 'wife', name: 'Sunita', relation: 'Sunita (wife)' }));
+
+    await exportMemberReport(db, 'wife', now);
+
+    const shared = share.mock.calls[0][0] as string;
+    expect(shared).not.toMatch(/sunita/i);
+    expect(shared).toBe('file:///cache/Print/Sukoon-family-member-wife-2026-10-30.pdf');
+  });
+
+  it('remembers the printed file too when it cannot be deleted after the rename, so it is cleared later', async () => {
+    printToFile.mockImplementation(async () => {
+      const made = makeReportFile();
+      stuck.add(made.uri);
+      return made;
+    });
+
+    await exportMemberReport(db, 'mother', now);
+
+    expect(JSON.parse((await getSetting(db, 'reportFiles')) as string)).toEqual(
+      expect.arrayContaining(['file:///cache/Print/report-1.pdf', 'file:///cache/Print/Sukoon-Family-2026-10-30.pdf']),
+    );
+  });
+
   it('replaces its own older report of the same name made the same day', async () => {
     await exportMemberReport(db, 'mother', now);
     await exportMemberReport(db, 'mother', now);
