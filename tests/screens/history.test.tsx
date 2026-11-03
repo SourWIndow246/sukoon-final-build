@@ -528,7 +528,8 @@ describe('History: Export for your doctor', () => {
     expect(html).toContain('Papa');
     expect(html).toContain('Answer for c-papa-1');
     expect(html).not.toContain('c-dadi-2');
-    expect(share).toHaveBeenCalledWith('file:///cache/Print/report-1.pdf', {
+    // Shared under the relation and the day, never under the name.
+    expect(share).toHaveBeenCalledWith(expect.stringMatching(/^file:\/\/\/cache\/Print\/Sukoon-[^/]+-\d{4}-\d{2}-\d{2}\.pdf$/), {
       mimeType: 'application/pdf',
       dialogTitle: 'Share with your doctor',
     });
