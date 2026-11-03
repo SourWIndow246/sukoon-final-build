@@ -15,7 +15,8 @@ import type { Db } from '../db/Db';
 /** The same ids the account's database is named with (see openDb), so no id can reach outside its folder. */
 const SAFE_ACCOUNT_ID = /^[A-Za-z0-9-]+$/;
 
-function accountFolder(userId: string): Directory {
+/** This account's own photo folder. */
+export function accountFolder(userId: string): Directory {
   if (!SAFE_ACCOUNT_ID.test(userId)) throw new Error('Cannot keep photos: invalid user id.');
   return new Directory(Paths.document, 'prescriptions', userId);
 }

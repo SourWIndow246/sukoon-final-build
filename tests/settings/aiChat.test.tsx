@@ -61,6 +61,7 @@ describe('Settings: Smart chat (AI)', () => {
       'Smart chat (AI)',
       'Chat language',
       'Plan',
+      'Backup',
       'About Sukoon',
     ]);
   });

@@ -63,6 +63,7 @@ describe('Settings: what is on the page', () => {
       'Smart chat (AI)',
       'Chat language',
       'Plan',
+      'Backup',
       'About Sukoon',
     ]);
     expect(screen.getByRole('tab', { name: 'Settings' })).toBeSelected();

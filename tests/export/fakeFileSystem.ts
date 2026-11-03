@@ -12,6 +12,10 @@ export const stuck = new Set<string>();
 export const deleted: string[] = [];
 /** Every URI the app asked about, in order, whether or not it existed. */
 export const touched: string[] = [];
+/** What is in a file, as the app wrote it (base64 or text), for files the app reads or writes. */
+export const contents = new Map<string, string>();
+/** URIs that cannot be written (a full disk). */
+export const unwritable = new Set<string>();
 
 let counter = 0;
 
@@ -22,6 +26,8 @@ export function resetFiles(): void {
   deleted.length = 0;
   touched.length = 0;
   directories.clear();
+  contents.clear();
+  unwritable.clear();
   copied.length = 0;
   uncopyable.clear();
   unlistable.clear();
@@ -71,10 +77,27 @@ class FakeFile {
     copied.push([this.uri, destination.uri]);
   }
 
+  async text(): Promise<string> {
+    if (!files.has(this.uri)) throw new Error(`text: ${this.uri} does not exist`);
+    return contents.get(this.uri) ?? '';
+  }
+
+  async base64(): Promise<string> {
+    if (!files.has(this.uri)) throw new Error(`base64: ${this.uri} does not exist`);
+    return contents.get(this.uri) ?? '';
+  }
+
+  async write(content: string): Promise<void> {
+    if (unwritable.has(this.uri)) throw new Error(`write: cannot write ${this.uri}`);
+    files.add(this.uri);
+    contents.set(this.uri, content);
+  }
+
   delete(): void {
     if (!files.has(this.uri)) throw new Error(`delete: ${this.uri} does not exist`);
     if (stuck.has(this.uri)) throw new Error(`delete: ${this.uri} is locked`);
     files.delete(this.uri);
+    contents.delete(this.uri);
     deleted.push(this.uri);
   }
 }
@@ -106,5 +129,5 @@ class FakeDirectory {
 export const fileSystemMock = {
   File: FakeFile,
   Directory: FakeDirectory,
-  Paths: { document: new FakeDirectory('file:///data/document') },
+  Paths: { document: new FakeDirectory('file:///data/document'), cache: new FakeDirectory('file:///cache') },
 };
