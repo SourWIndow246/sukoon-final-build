@@ -5,8 +5,9 @@
 import { AccessibilityInfo } from 'react-native';
 import { act, renderHook, waitFor } from '@testing-library/react-native';
 
+import { AiLimitError } from '../../src/ai/careChatClient';
 import { getSupabase, readCachedUserId } from '../../src/auth/supabase';
-import type { EngineKind } from '../../src/chat/engineChoice';
+import { localDay, type EngineKind } from '../../src/chat/engineChoice';
 import { persistTurn } from '../../src/chat/careSession';
 import { useCareChat } from '../../src/chat/useCareChat';
 import {
@@ -21,8 +22,9 @@ import {
 } from '../../src/db/checkins';
 import type { OpenDb } from '../../src/db/Db';
 import { saveMember } from '../../src/db/members';
-import { setSetting } from '../../src/db/settings';
+import { getSetting, setSetting } from '../../src/db/settings';
 import type { CareEngine, EngineTurn } from '../../src/engine/CareEngine';
+import { PracticeEngine } from '../../src/engine/PracticeEngine';
 import { currentWeather, type Weather } from '../../src/weather/weather';
 import { member, suggestion } from '../db/fixtures';
 import { closeDb, freshDb } from '../screens/currentDb';
@@ -1300,5 +1302,53 @@ describe('weather', () => {
     });
     expect(lookup).toHaveBeenCalledTimes(2);
     expect(await weatherOf(result.current.checkinId)).toEqual(HOT);
+  });
+});
+
+describe("the smart chat's daily limit", () => {
+  async function hitTheLimit() {
+    await allowAi();
+    const smart = fakeEngine();
+    smart.reply.mockRejectedValueOnce(new AiLimitError());
+    const opened = await openChat(smart, new PracticeEngine());
+    await act(async () => {
+      await opened.result.current.send('stomach ache');
+    });
+    return opened;
+  }
+
+  it('says so instead of offering to try again, and remembers today as a resting day', async () => {
+    const { result } = await hitTheLimit();
+
+    expect(result.current.error).toBe('limit');
+    expect(result.current.options).toEqual([]);
+    expect(await getSetting(db, 'aiRestDay')).toBe(localDay(new Date()));
+  });
+
+  it('carries on with a fresh practice check-in, leaving the smart one unfinished', async () => {
+    const { result, makeEngine } = await hitTheLimit();
+    const smartId = result.current.checkinId as string;
+
+    await act(async () => {
+      await result.current.carryOnPractice();
+    });
+
+    expect(makeEngine).toHaveBeenLastCalledWith('practice');
+    expect(result.current).toMatchObject({ status: 'chatting', kind: 'practice', error: null });
+    expect(result.current.checkinId).not.toBe(smartId);
+    expect((await getCheckin(db, smartId))?.endedAt ?? null).toBeNull();
+  });
+
+  it('still ends red at once for an emergency in the practice chat that follows', async () => {
+    const { result } = await hitTheLimit();
+    await act(async () => {
+      await result.current.carryOnPractice();
+    });
+
+    await act(async () => {
+      await result.current.send('he is not breathing');
+    });
+
+    expect(result.current.result?.light).toBe('red');
   });
 });

@@ -93,7 +93,12 @@ export function ChatThread({ chat, onOpenResult, onStartNew }: ChatThreadProps) 
             onPick={(option) => void chat.send(option)}
           />
         ) : null}
-        {error === null ? null : <ChatNotice error={error} busy={busy} onRetry={() => void chat.retry()} />}
+        {error === null ? null : <ChatNotice
+            error={error}
+            busy={busy}
+            onRetry={() => void chat.retry()}
+            onCarryOn={() => void chat.carryOnPractice()}
+          />}
         {result === undefined || chat.checkinId === null ? null : (
           <FinishedCard
             result={result}
@@ -105,7 +110,7 @@ export function ChatThread({ chat, onOpenResult, onStartNew }: ChatThreadProps) 
         )}
       </ScrollView>
 
-      {result === undefined ? <Composer lang={lang} busy={busy || error === 'reply'} onSend={chat.send} /> : null}
+      {result === undefined ? <Composer lang={lang} busy={busy || error === 'reply' || error === 'limit'} onSend={chat.send} /> : null}
       <Text variant="caption" style={styles.disclaimer}>
         {DISCLAIMER}
       </Text>
