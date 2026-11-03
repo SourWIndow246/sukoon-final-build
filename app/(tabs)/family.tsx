@@ -2,7 +2,7 @@ import { useCallback, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 import Animated from 'react-native-reanimated';
 import { useFocusEffect, useRouter } from 'expo-router';
-import { Pencil, Trash2, UserPlus } from 'lucide-react-native';
+import { Network, Pencil, Trash2, UserPlus } from 'lucide-react-native';
 
 import type { Db } from '../../src/db/Db';
 import { useDb } from '../../src/db/DbProvider';
@@ -10,6 +10,7 @@ import { listMembers, removeMember } from '../../src/db/members';
 import { getSetting } from '../../src/db/settings';
 import { FREE_MEMBER_LIMIT, canAddMember, isPlusSetting, placesLeft } from '../../src/domain/plan';
 import type { Member } from '../../src/domain/types';
+import { OPEN_TREE } from '../../src/family/treeCopy';
 import { tokens } from '../../src/theme/tokens';
 import { Button } from '../../src/ui/Button';
 import { FaceAvatar } from '../../src/ui/FaceAvatar';
@@ -174,6 +175,9 @@ export default function Family() {
           {(members.length + 1) % 2 === 1 ? <View style={styles.cell} /> : null}
         </View>
       )}
+      {members.length > 0 ? (
+        <Button label={OPEN_TREE} icon={Network} variant="secondary" onPress={() => router.push('/family-tree')} />
+      ) : null}
 
       <Sheet visible={sheetOpen} onClose={() => setSheetOpen(false)}>
         {target ? (
