@@ -4,7 +4,13 @@
 
 import type { ChatRequest, ModelTurn } from '../../supabase/functions/_shared/careChat';
 import { getSupabase, readCachedUserId } from '../../src/auth/supabase';
-import { CARE_CHAT_TIMEOUT_MS, SESSION_TIMEOUT_MS, sendCareChat } from '../../src/ai/careChatClient';
+import {
+  AiLimitError,
+  CARE_CHAT_TIMEOUT_MS,
+  SESSION_TIMEOUT_MS,
+  isAiLimitError,
+  sendCareChat,
+} from '../../src/ai/careChatClient';
 
 jest.mock('../../src/auth/supabase', () => ({ getSupabase: jest.fn(), readCachedUserId: jest.fn() }));
 
@@ -143,5 +149,38 @@ describe('sendCareChat', () => {
     expect(outcome).toBe('pending');
     await jest.advanceTimersByTimeAsync(1);
     expect(outcome).toBe('rejected');
+  });
+});
+
+describe('the daily limit', () => {
+  // What supabase-js gives back for a non-2xx answer: an error whose context is the raw Response.
+  const httpError = (status: number, body: string) => ({
+    data: null,
+    error: { name: 'FunctionsHttpError', message: 'Edge Function returned a non-2xx status code', context: new Response(body, { status }) },
+  });
+
+  it('turns a 429 "daily limit" into an AiLimitError', async () => {
+    fakeClient({ invoke: jest.fn(async () => httpError(429, '{"error":"daily limit"}')) });
+    const failure = await sendCareChat(REQUEST).catch((e: unknown) => e);
+    expect(failure).toBeInstanceOf(AiLimitError);
+    expect(isAiLimitError(failure)).toBe(true);
+  });
+
+  it('never carries the request in the limit error', async () => {
+    fakeClient({ invoke: jest.fn(async () => httpError(429, '{"error":"daily limit"}')) });
+    const failure = (await sendCareChat(REQUEST).catch((e: unknown) => e)) as Error;
+    expect(failure.message).not.toContain('fever');
+    expect(failure.message).not.toContain('Mother');
+  });
+
+  it.each([
+    ['another 429', 429, '{"error":"too many requests"}'],
+    ['a 429 with no JSON', 429, 'slow down'],
+    ['a 500', 500, '{"error":"daily limit"}'],
+  ])('treats %s as an ordinary failure', async (_label, status, body) => {
+    fakeClient({ invoke: jest.fn(async () => httpError(status, body)) });
+    const failure = await sendCareChat(REQUEST).catch((e: unknown) => e);
+    expect(failure).toBeInstanceOf(Error);
+    expect(isAiLimitError(failure)).toBe(false);
   });
 });
