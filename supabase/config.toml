@@ -2,3 +2,6 @@
 # care-chat checks the caller itself (see the auth step in functions/care-chat/index.ts).
 [functions.care-chat]
 verify_jwt = false
+
+[functions.read-prescription]
+verify_jwt = false
