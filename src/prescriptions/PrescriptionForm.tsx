@@ -3,6 +3,7 @@ import { Image, StyleSheet, View } from 'react-native';
 import * as ImagePicker from 'expo-image-picker';
 import { Camera, Images, Trash2 } from 'lucide-react-native';
 
+import type { RxReading } from '../../supabase/functions/_shared/readPrescription';
 import { useAccountId, useDb } from '../db/DbProvider';
 import { addPrescription } from '../db/prescriptions';
 import type { Member } from '../domain/types';
@@ -16,6 +17,7 @@ import { Screen } from '../ui/Screen';
 import { TagInput } from '../ui/TagInput';
 import { Text } from '../ui/Text';
 import { useToast } from '../ui/Toast';
+import { RxReader } from './RxReader';
 import { deletePhotos, savePhoto } from './photos';
 import {
   ADD_PRESCRIPTION,
@@ -70,8 +72,9 @@ function withPending(medicines: string[], draft: string): string[] {
 
 /**
  * Adds a prescription from a past doctor visit: who it is for, a photo, the doctor, the date, the
- * medicines written on it and any notes. Sukoon keeps these as the person wrote them; it does not
- * read the photo or say anything about the medicines.
+ * medicines written on it and any notes. Sukoon keeps these as the person wrote them and says
+ * nothing about the medicines. With the person's leave, the photo can be read by AI to fill in what
+ * is still empty; the person checks it before Save.
  */
 export function PrescriptionForm({ members, initialMemberId, onClose }: PrescriptionFormProps) {
   const { c } = useTheme();
@@ -100,6 +103,8 @@ export function PrescriptionForm({ members, initialMemberId, onClose }: Prescrip
   // The copy of the photo this form made, and whether a saved prescription now owns it.
   const photoCopy = useRef<string | null>(null);
   const saved = useRef(false);
+  // The date starts as today; it counts as empty for a reading until the person changes it.
+  const dateTouched = useRef(false);
 
   // A photo copied for a form that is left without saving would stay on the phone for nothing.
   useEffect(() => {
@@ -113,6 +118,19 @@ export function PrescriptionForm({ members, initialMemberId, onClose }: Prescrip
   const visitDate = parseVisitDate(dateText);
   const memberError = showErrors && memberId === null ? CHOOSE_MEMBER : undefined;
   const dateError = showErrors && visitDate === null ? BAD_DATE : undefined;
+
+  /** Fill in what is still empty from a reading of the photo. Nothing the person wrote is replaced. */
+  function fillFrom(reading: RxReading) {
+    if (reading.doctor !== '') setDoctor((now) => (now.trim() === '' ? reading.doctor : now));
+    if (reading.visitDate !== '' && !dateTouched.current) {
+      const [y, m, d] = reading.visitDate.split('-').map(Number);
+      setDateText(visitDateText(new Date(y, m - 1, d)));
+    }
+    setMedicines((now) => {
+      const have = new Set(now.map((name) => name.toLowerCase()));
+      return [...now, ...reading.medicines.filter((name) => !have.has(name.toLowerCase()))];
+    });
+  }
 
   /** Keep this copy as the form's photo, and let go of the one it replaces. */
   function replacePhoto(path: string | null) {
@@ -206,6 +224,7 @@ export function PrescriptionForm({ members, initialMemberId, onClose }: Prescrip
                   style={[styles.photo, { backgroundColor: c.raised }]}
                 />
                 <Button icon={Trash2} label={REMOVE_PHOTO} onPress={() => replacePhoto(null)} variant="secondary" />
+                <RxReader photoPath={photoPath} onRead={fillFrom} />
               </>
             ) : null}
             <View style={styles.photoButtons}>
@@ -229,7 +248,10 @@ export function PrescriptionForm({ members, initialMemberId, onClose }: Prescrip
               invalid={dateError !== undefined}
               keyboardType="numbers-and-punctuation"
               maxLength={DATE_LENGTH}
-              onChangeText={setDateText}
+              onChangeText={(text) => {
+                dateTouched.current = true;
+                setDateText(text);
+              }}
               value={dateText}
             />
           </Field>

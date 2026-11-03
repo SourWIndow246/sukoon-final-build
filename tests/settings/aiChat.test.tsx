@@ -94,4 +94,15 @@ describe('Settings: Smart chat (AI)', () => {
     expect(await screen.findByText('Could not save your choice. Please try again.')).toBeOnTheScreen();
     expect(smartSwitch()).not.toBeChecked();
   });
+
+  it('has a "Read prescriptions with AI" switch, off until answered, saved as rxReading', async () => {
+    await renderScreens(tabRoutes, '/settings');
+    const rx = await screen.findByRole('switch', { name: 'Read prescriptions with AI' });
+    expect(rx).not.toBeChecked();
+
+    await fireEvent.press(rx);
+
+    await waitFor(() => expect(screen.getByRole('switch', { name: 'Read prescriptions with AI' })).toBeChecked());
+    expect(await getSetting(db, 'rxReading')).toBe('on');
+  });
 });
