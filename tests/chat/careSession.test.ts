@@ -131,7 +131,7 @@ describe('the latest prescription', () => {
 
     await beginCheckin(db, son, engine, 'practice', 'English');
 
-    expect(start.mock.calls[0][0].familyHistory).toEqual(['diabetes (Dadaji)']);
+    expect(start.mock.calls[0][0].familyHistory).toEqual(['diabetes (parent)']);
     expect(JSON.stringify(start.mock.calls[0][0].familyHistory)).not.toContain('Ram');
   });
 

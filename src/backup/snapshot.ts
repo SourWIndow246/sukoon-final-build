@@ -33,6 +33,13 @@ export type Snapshot = {
 
 const fileName = (path: string) => path.slice(path.lastIndexOf('/') + 1);
 
+/** A restored photo's place in this account's folder, or null for none or a name Sukoon would never make. */
+function photoPathIn(folder: string, path: unknown): string | null {
+  if (typeof path !== 'string') return null;
+  const name = fileName(path);
+  return PHOTO_NAME.test(name) ? `${folder}/${name}` : null;
+}
+
 async function schemaVersion(db: Db): Promise<number> {
   return (await db.first<{ user_version: number }>('PRAGMA user_version'))?.user_version ?? 0;
 }
@@ -97,12 +104,15 @@ export async function restoreSnapshot(db: Db, userId: string, value: unknown): P
   const snapshot = await checked(db, value);
 
   // The photos first, under this account's folder; if one will not go, the ones written are taken back.
+  // Names are fresh ids, so a photo already there under its name (a restore on the same phone) is the
+  // same photo: it is left as it is, and never deleted if the restore fails.
   const folder = accountFolder(userId);
   folder.create({ intermediates: true, idempotent: true });
   const written: File[] = [];
   try {
     for (const [name, data] of Object.entries(snapshot.photos)) {
       const file = new File(folder, name);
+      if (file.exists) continue;
       await file.write(data, { encoding: 'base64' });
       written.push(file);
     }
@@ -118,12 +128,19 @@ export async function restoreSnapshot(db: Db, userId: string, value: unknown): P
   }
 
   await db.tx(async () => {
-    for (const table of [...TABLES].reverse()) await db.run(`DELETE FROM ${table}`);
+    for (const table of [...TABLES].reverse()) {
+      // Only the family's own settings are replaced: the phone's bookkeeping (the PDFs it must clear
+      // away, a resting day) stays, and a backup cannot plant any of it.
+      if (table === 'settings') {
+        await db.run(`DELETE FROM settings WHERE key IN (${KEPT_SETTINGS.map(() => '?').join(', ')})`, KEPT_SETTINGS);
+      } else {
+        await db.run(`DELETE FROM ${table}`);
+      }
+    }
     for (const table of TABLES) {
       for (const row of snapshot.tables[table]) {
-        const restored = table === 'prescriptions' && typeof row.photo_path === 'string'
-          ? { ...row, photo_path: `${folder.uri}/${fileName(row.photo_path)}` }
-          : row;
+        if (table === 'settings' && !KEPT_SETTINGS.includes(String(row.key))) continue;
+        const restored = table === 'prescriptions' ? { ...row, photo_path: photoPathIn(folder.uri, row.photo_path) } : row;
         const keys = Object.keys(restored);
         if (keys.length === 0) continue;
         // Column names were checked against the table itself; the values are bound.

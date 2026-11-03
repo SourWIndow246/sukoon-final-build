@@ -67,8 +67,50 @@ export function fromBase64(text: string): Uint8Array {
   return out;
 }
 
+/**
+ * UTF-8 by hand, as base64 is: the phone's JavaScript engine is not certain to have TextEncoder and
+ * TextDecoder, and a backup that would not open on the phone would be worse than none.
+ */
+export function utf8Bytes(text: string): Uint8Array {
+  const out: number[] = [];
+  for (const char of text) {
+    const code = char.codePointAt(0) as number;
+    if (code < 0x80) out.push(code);
+    else if (code < 0x800) out.push(0xc0 | (code >> 6), 0x80 | (code & 63));
+    else if (code < 0x10000) out.push(0xe0 | (code >> 12), 0x80 | ((code >> 6) & 63), 0x80 | (code & 63));
+    else out.push(0xf0 | (code >> 18), 0x80 | ((code >> 12) & 63), 0x80 | ((code >> 6) & 63), 0x80 | (code & 63));
+  }
+  return Uint8Array.from(out);
+}
+
+export function utf8Text(bytes: Uint8Array): string {
+  const parts: string[] = [];
+  let chunk: number[] = [];
+  for (let i = 0; i < bytes.length; ) {
+    const b = bytes[i];
+    let code: number;
+    let size: number;
+    if (b < 0x80) [code, size] = [b, 1];
+    else if (b >> 5 === 6) [code, size] = [((b & 31) << 6) | (bytes[i + 1] & 63), 2];
+    else if (b >> 4 === 14) [code, size] = [((b & 15) << 12) | ((bytes[i + 1] & 63) << 6) | (bytes[i + 2] & 63), 3];
+    else if (b >> 3 === 30) {
+      [code, size] = [((b & 7) << 18) | ((bytes[i + 1] & 63) << 12) | ((bytes[i + 2] & 63) << 6) | (bytes[i + 3] & 63), 4];
+    } else throw new BackupError('damaged');
+    if (i + size > bytes.length) throw new BackupError('damaged');
+    chunk.push(code);
+    // A few thousand at a time: String.fromCodePoint cannot take millions of arguments at once.
+    if (chunk.length === 4096) {
+      parts.push(String.fromCodePoint(...chunk));
+      chunk = [];
+    }
+    i += size;
+  }
+  parts.push(String.fromCodePoint(...chunk));
+  return parts.join('');
+}
+
 async function keyFrom(password: string, salt: Uint8Array, iterations: number): Promise<Uint8Array> {
-  return pbkdf2Async(sha256, new TextEncoder().encode(password), salt, { c: iterations, dkLen: KEY_BYTES });
+  return pbkdf2Async(sha256, utf8Bytes(password), salt, { c: iterations, dkLen: KEY_BYTES });
 }
 
 export type SealOptions = {
@@ -84,7 +126,7 @@ export async function sealBackup(json: string, password: string, options: SealOp
   const salt = options.random(SALT_BYTES);
   const nonce = options.random(NONCE_BYTES);
   const key = await keyFrom(password, salt, iterations);
-  const data = gcm(key, nonce).encrypt(new TextEncoder().encode(json));
+  const data = gcm(key, nonce).encrypt(utf8Bytes(json));
   const envelope: Envelope = {
     format: BACKUP_FORMAT,
     version: BACKUP_VERSION,
@@ -115,7 +157,8 @@ export async function openBackup(text: string, password: string): Promise<string
     typeof iterations !== 'number' ||
     !Number.isInteger(iterations) ||
     iterations < 1 ||
-    iterations > 10_000_000 ||
+    // More than Sukoon itself would use only makes a file slow to try: it is not one of ours.
+    iterations > 2 * BACKUP_ITERATIONS ||
     typeof salt !== 'string' ||
     typeof nonce !== 'string' ||
     typeof data !== 'string'
@@ -130,5 +173,5 @@ export async function openBackup(text: string, password: string): Promise<string
     // GCM cannot tell a wrong password from a changed file; the password is by far the likelier.
     throw new BackupError('password');
   }
-  return new TextDecoder().decode(plain);
+  return utf8Text(plain);
 }

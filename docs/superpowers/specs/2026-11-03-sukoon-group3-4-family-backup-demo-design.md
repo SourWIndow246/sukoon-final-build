@@ -31,9 +31,12 @@ member's own flags.
    Dadaji is not family history. (controller)
 3. **The note** keeps today's wording and lists the relatives by name on the phone: "Family history:
    watch for early signs of diabetes (Dadaji, Papa)".
-4. **The AI chat** gets the same conditions as `familyFlags` entries labelled by **relation, never by
-   name**: e.g. `diabetes (Dadaji, sibling)`. The relative's own relation field is used, or "sibling" for
-   a sibling with no relation set. The member's own flags stay as they are. (controller)
+4. **The AI chat** gets the same conditions as `familyFlags` entries labelled by **kin worked out from
+   the tree** (parent, grandparent, great-grandparent, sibling), never by name and never by the
+   relation the family typed: e.g. `diabetes (parent, sibling)`. (controller; changed after review: the
+   typed relation is from the account holder's side and can hold a name, so "Grandfather" could be
+   sent for Papa's own father, or "Sunita ki saas" with a name in it.) The member's own flags stay as
+   they are.
 5. **Family tree screen** (`/family-tree`, from a "Family tree" button on the Family tab): generations from
    `familyLayers`, oldest first, each person a tappable card (face, name, relation) with the
    family-history conditions they carry as small chips, and "Child of Dadaji and Dadi" under anyone with

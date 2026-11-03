@@ -10,8 +10,17 @@ export const FAMILY_FLAGS = ['diabetes', 'hypertension', 'heart disease', 'thyro
 /** A condition that runs in the family, and the relative it comes from. */
 export type AncestorFlag = { condition: string; relative: string };
 
-/** The same, with how that relative is related ("Dadaji", or "sibling"), which is what the AI is told. */
-export type BloodlineNote = AncestorFlag & { relation: string };
+/** How a blood relative is related to the member, worked out from the tree itself. */
+export type Kin = 'parent' | 'grandparent' | 'great-grandparent' | 'sibling';
+
+/**
+ * The same, with the relation as the family typed it (for the screen) and the kin from the tree
+ * (for the AI). The typed relation is from the account holder's side and may hold a name, so the AI
+ * is only ever told the kin.
+ */
+export type BloodlineNote = AncestorFlag & { relation: string; kin: Kin };
+
+const KIN_BY_DEPTH: Kin[] = ['parent', 'grandparent'];
 
 // Everyday ways of saying a family-history condition, read as the condition itself.
 const SAME_AS: Record<string, string> = {
@@ -134,19 +143,19 @@ export function unlinkParent(members: Member[], removedId: string): Member[] {
     .map((m) => ({ ...m, parentIds: m.parentIds.filter((parentId) => parentId !== removedId) }));
 }
 
-/** Everyone above this member through their parents, each once, nearest first. A loop cannot hang it. */
-function ancestorsOf(id: string, members: Member[]): Member[] {
-  const found: Member[] = [];
+/** Everyone above this member through their parents, each once, nearest first, with how far up. A loop cannot hang it. */
+function ancestorsOf(id: string, members: Member[]): { member: Member; depth: number }[] {
+  const found: { member: Member; depth: number }[] = [];
   const seen = new Set<string>([id]);
   let layer = members.find((m) => m.id === id)?.parentIds ?? [];
-  while (layer.length > 0) {
+  for (let depth = 1; layer.length > 0; depth++) {
     const next: string[] = [];
     for (const parentId of layer) {
       if (seen.has(parentId)) continue;
       seen.add(parentId);
       const parent = members.find((m) => m.id === parentId);
       if (!parent) continue;
-      found.push(parent);
+      found.push({ member: parent, depth });
       next.push(...parent.parentIds);
     }
     layer = next;
@@ -164,47 +173,32 @@ export function bloodRelativeHistory(id: string, members: Member[]): BloodlineNo
   const member = members.find((m) => m.id === id);
   if (!member) return [];
   const ancestors = ancestorsOf(id, members);
-  const ancestorIds = new Set(ancestors.map((a) => a.id));
+  const ancestorIds = new Set(ancestors.map((a) => a.member.id));
   const parents = new Set(member.parentIds);
   const siblings = members.filter(
     (m) => m.id !== id && !ancestorIds.has(m.id) && m.parentIds.some((parentId) => parents.has(parentId)),
   );
 
   const notes: BloodlineNote[] = [];
-  const add = (relative: Member, fallback: string) => {
+  const add = (relative: Member, kin: Kin, fallback: string) => {
     const conditions = [...relative.familyFlags, ...relative.conditions]
       .map((raw) => familyCondition(raw))
       .filter((c): c is string => c !== null);
     for (const condition of new Set(conditions)) {
-      notes.push({ condition, relative: relative.name, relation: relative.relation.trim() || fallback });
+      notes.push({ condition, relative: relative.name, relation: relative.relation.trim() || fallback, kin });
     }
   };
-  for (const ancestor of ancestors) add(ancestor, 'relative');
-  for (const sibling of siblings) add(sibling, 'sibling');
+  for (const { member: ancestor, depth } of ancestors) add(ancestor, KIN_BY_DEPTH[depth - 1] ?? 'great-grandparent', 'relative');
+  for (const sibling of siblings) add(sibling, 'sibling', 'sibling');
   return notes;
 }
 
-// Explicit ranges, no \p{}: safe on every JavaScript engine the app runs on.
-const LETTER = 'A-Za-z\\u0900-\\u097F';
-const escapeForRegExp = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-
-/** The relation with the relative's name taken out of it, so a name never reaches the AI. */
-function relationWithoutName(note: BloodlineNote): string {
-  let relation = note.relation;
-  for (const word of note.relative.trim().split(/\s+/).filter((w) => w.length >= 2)) {
-    relation = relation.replace(new RegExp(`(^|[^${LETTER}])${escapeForRegExp(word)}(?![${LETTER}])`, 'gi'), '$1');
-  }
-  relation = relation.replace(/[()[\],]+/g, ' ').replace(/\s+/g, ' ').trim();
-  return relation || 'relative';
-}
-
-/** One line per condition for the AI, naming relations and never names: "diabetes (Dadaji, sibling)". */
+/** One line per condition for the AI, naming kin and never names: "diabetes (parent, sibling)". */
 export function familyHistoryForAi(notes: BloodlineNote[]): string[] {
   const byCondition = new Map<string, string[]>();
   for (const note of notes) {
     const relations = byCondition.get(note.condition) ?? [];
-    const relation = relationWithoutName(note);
-    if (!relations.includes(relation)) relations.push(relation);
+    if (!relations.includes(note.kin)) relations.push(note.kin);
     byCondition.set(note.condition, relations);
   }
   return [...byCondition].map(([condition, relations]) => `${condition} (${relations.join(', ')})`);

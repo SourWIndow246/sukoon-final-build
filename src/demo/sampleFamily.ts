@@ -41,7 +41,7 @@ function family(now: Date): Member[] {
     person({ id: 'dadi', name: 'Dadi', age: 74, relation: 'Grandmother', gender: 'Female', face: 3, conditions: ['Thyroid'] }, now),
     person({ id: 'papa', name: 'Papa', age: 52, relation: 'Father', gender: 'Male', face: 2, conditions: ['Hypertension'], parentIds: ['sample-dadaji', 'sample-dadi'] }, now),
     person({ id: 'mummy', name: 'Mummy', age: 48, relation: 'Mother', gender: 'Female', face: 1, allergies: ['Penicillin'] }, now),
-    person({ id: 'aarav', name: 'Aarav', age: 12, relation: 'Son', gender: 'Male', kind: 'Child', face: 0, parentIds: ['sample-papa', 'sample-mummy'] }, now),
+    person({ id: 'aarav', name: 'Aarav', age: 12, relation: 'Brother', gender: 'Male', kind: 'Child', face: 0, parentIds: ['sample-papa', 'sample-mummy'] }, now),
   ];
 }
 

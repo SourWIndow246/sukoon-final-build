@@ -135,4 +135,37 @@ describe('restoreSnapshot', () => {
     await expect(restoreSnapshot(db, NEW_PHONE, snapshot)).rejects.toThrow();
     expect((await listMembers(db)).map((m) => m.id)).toEqual(['keep']);
   });
+
+  it("keeps the phone's own bookkeeping settings, such as the list of PDFs to clear, and a backup cannot plant them", async () => {
+    await setSetting(db, 'reportFiles', '["file:///cache/Print/mine.pdf"]');
+    const snapshot = await snapshotFromOldPhone();
+    const planted = { ...snapshot, tables: { ...snapshot.tables, settings: [...snapshot.tables.settings, { key: 'reportFiles', value: '[]' }] } };
+
+    await restoreSnapshot(db, NEW_PHONE, planted);
+
+    expect(await getSetting(db, 'reportFiles')).toBe('["file:///cache/Print/mine.pdf"]');
+    expect(await getSetting(db, 'easyReading')).toBe('on');
+  });
+
+  it("does not delete the phone's own photo when restoring on the same phone fails part-way", async () => {
+    const snapshot = await snapshotFromOldPhone();
+    const mine = `file:///data/document/prescriptions/${NEW_PHONE}/rx-1.jpg`;
+    files.add(mine);
+    contents.set(mine, 'TUlORQ==');
+    const twoPhotos = { ...snapshot, photos: { ...snapshot.photos, 'rx-2.jpg': 'VFdP' } };
+    unwritable.add(`file:///data/document/prescriptions/${NEW_PHONE}/rx-2.jpg`);
+
+    await expect(restoreSnapshot(db, NEW_PHONE, twoPhotos)).rejects.toThrow();
+    expect(files.has(mine)).toBe(true);
+  });
+
+  it('never points a restored prescription outside the photo folder', async () => {
+    const snapshot = await snapshotFromOldPhone();
+    const sneaky = {
+      ...snapshot,
+      tables: { ...snapshot.tables, prescriptions: snapshot.tables.prescriptions.map((row) => ({ ...row, photo_path: 'file:///data/document/prescriptions/x/..' })) },
+    };
+    await restoreSnapshot(db, NEW_PHONE, sneaky);
+    expect((await listPrescriptions(db, 'dadaji'))[0].photoPath).toBeNull();
+  });
 });

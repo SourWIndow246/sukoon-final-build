@@ -146,15 +146,21 @@ export function ChatThread({ chat, onOpenResult, onStartNew, readAloud, onNotice
                 <Speaker speaking={readAloud.speakingKey === message.key} onPress={() => readAloud.toggle(message)} />
               </View>
             );
-          if (message.key !== lastKey) return shown;
-          // The latest question is measured, so the thread can bring it to the top.
+          if (message.role !== 'assistant') return shown;
+          // Every message from Sukoon sits in the same wrapper, so one does not move in the tree
+          // (and rise in again) when a newer one arrives. Only the latest is measured, so the
+          // thread can bring it to the top.
           return (
             <View
               key={message.key}
-              onLayout={(event) => {
-                questionY.current = { key: message.key, y: event.nativeEvent.layout.y };
-                showNewest();
-              }}
+              onLayout={
+                message.key === lastKey
+                  ? (event) => {
+                      questionY.current = { key: message.key, y: event.nativeEvent.layout.y };
+                      showNewest();
+                    }
+                  : undefined
+              }
               testID={`question-${message.key}`}
             >
               {shown}

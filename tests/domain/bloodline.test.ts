@@ -38,14 +38,14 @@ describe('bloodRelativeHistory', () => {
   it("lists a grandparent's condition and flag, through a parent", () => {
     expect(bloodRelativeHistory('papa', family)).toEqual(
       expect.arrayContaining([
-        { condition: 'diabetes', relative: 'Ram', relation: 'Dadaji' },
-        { condition: 'thyroid', relative: 'Kamla', relation: 'Dadi' },
+        { condition: 'diabetes', relative: 'Ram', relation: 'Dadaji', kin: 'parent' },
+        { condition: 'thyroid', relative: 'Kamla', relation: 'Dadi', kin: 'parent' },
       ]),
     );
   });
 
   it('lists a sibling who shares one parent, as "sibling" when no relation is set', () => {
-    expect(bloodRelativeHistory('papa', family)).toContainEqual({ condition: 'hypertension', relative: 'Suresh', relation: 'sibling' });
+    expect(bloodRelativeHistory('papa', family)).toContainEqual({ condition: 'hypertension', relative: 'Suresh', relation: 'sibling', kin: 'sibling' });
   });
 
   it('leaves out cousins, the member themself, and conditions that are not family history', () => {
@@ -55,8 +55,10 @@ describe('bloodRelativeHistory', () => {
     expect(history.map((h) => h.condition)).not.toContain('broken arm');
   });
 
-  it('reaches grandparents from a grandchild', () => {
-    expect(bloodRelativeHistory('me', family).map((h) => h.relative)).toEqual(expect.arrayContaining(['Ram', 'Kamla']));
+  it('reaches grandparents from a grandchild, and knows they are grandparents', () => {
+    const history = bloodRelativeHistory('me', family);
+    expect(history.filter((h) => h.relative === 'Ram' || h.relative === 'Kamla').every((h) => h.kin === 'grandparent')).toBe(true);
+    expect(history.map((h) => h.relative)).toEqual(expect.arrayContaining(['Ram', 'Kamla']));
   });
 
   it('does not hang or repeat on a tree that loops, or where a sibling is also listed as a parent', () => {
@@ -70,17 +72,25 @@ describe('bloodRelativeHistory', () => {
 });
 
 describe('familyHistoryForAi', () => {
-  it('names relations, never names, one line per condition', () => {
-    const history = [
-      { condition: 'diabetes', relative: 'Ram', relation: 'Dadaji' },
-      { condition: 'diabetes', relative: 'Suresh', relation: 'sibling' },
-      { condition: 'thyroid', relative: 'Kamla', relation: 'Dadi' },
-    ];
-    expect(familyHistoryForAi(history)).toEqual(['diabetes (Dadaji, sibling)', 'thyroid (Dadi)']);
+  const note = (condition: string, relative: string, relation: string, kin: 'parent' | 'grandparent' | 'great-grandparent' | 'sibling') => ({
+    condition,
+    relative,
+    relation,
+    kin,
   });
 
-  it('never lets a name through a relation that holds it', () => {
-    const history = [{ condition: 'diabetes', relative: 'Ram', relation: 'Ram (Dadaji)' }];
-    expect(familyHistoryForAi(history).join(' ')).not.toMatch(/ram/i);
+  it('says how each relative is related by the tree, one line per condition', () => {
+    const history = [
+      note('diabetes', 'Ram', 'Grandfather', 'parent'),
+      note('diabetes', 'Suresh', '', 'sibling'),
+      note('thyroid', 'Kamla', 'Grandmother', 'parent'),
+    ];
+    expect(familyHistoryForAi(history)).toEqual(['diabetes (parent, sibling)', 'thyroid (parent)']);
+  });
+
+  it('never sends a name or the relation as the family typed it', () => {
+    const history = [note('diabetes', 'Kamla', 'Sunita ki saas', 'parent')];
+    const text = familyHistoryForAi(history).join(' ');
+    expect(text).not.toMatch(/kamla|sunita|saas/i);
   });
 });

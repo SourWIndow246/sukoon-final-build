@@ -50,4 +50,26 @@ describe('the backup lock', () => {
     await expect(openBackup('not a backup', 'x')).rejects.toMatchObject({ reason: 'damaged' });
     await expect(openBackup('{"format":"something-else"}', 'x')).rejects.toMatchObject({ reason: 'damaged' });
   });
+
+  it("keeps Hindi, Hinglish and emoji exactly, without the engine's text decoder", async () => {
+    const decoder = globalThis.TextDecoder;
+    const encoder = globalThis.TextEncoder;
+    const text = JSON.stringify({ note: 'पापा को बुखार 🙏 — chakkar' });
+    try {
+      // @ts-expect-error: the phone's engine may not have them
+      delete globalThis.TextDecoder;
+      // @ts-expect-error: the phone's engine may not have them
+      delete globalThis.TextEncoder;
+      const file = await sealBackup(text, 'correct horse', FAST);
+      await expect(openBackup(file, 'correct horse')).resolves.toBe(text);
+    } finally {
+      globalThis.TextDecoder = decoder;
+      globalThis.TextEncoder = encoder;
+    }
+  });
+
+  it('refuses a file that asks for far more rounds than Sukoon uses', async () => {
+    const envelope = JSON.parse(await sealBackup('{}', 'correct horse', FAST));
+    await expect(openBackup(JSON.stringify({ ...envelope, iterations: 5_000_000 }), 'correct horse')).rejects.toMatchObject({ reason: 'damaged' });
+  });
 });

@@ -224,3 +224,16 @@ describe('ChatThread scrolling to the question', () => {
     expect(scrollTarget({ questionY: 3, buttons: true })).toEqual({ y: 0 });
   });
 });
+
+describe('ChatThread keeps earlier questions where they are', () => {
+  it('leaves an earlier question in the same place when a newer one arrives, so it does not rise in again', async () => {
+    const first = [assistant(1, 'Kya hua?'), user(2, 'bukhar'), assistant(3, 'Kab se?')];
+    const view = await render(thread(chatWith({ messages: first })));
+    expect(screen.getByTestId('question-3')).toBeOnTheScreen();
+
+    await view.rerender(thread(chatWith({ messages: [...first, user(4, 'kal se'), assistant(5, 'Aur kuch?')] })));
+
+    expect(screen.getByTestId('question-3')).toBeOnTheScreen();
+    expect(screen.getByTestId('question-5')).toBeOnTheScreen();
+  });
+});
