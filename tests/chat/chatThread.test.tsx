@@ -5,7 +5,7 @@
 import { fireEvent, render, screen } from '@testing-library/react-native';
 
 import type { CareChat, ChatMessage } from '../../src/chat/useCareChat';
-import { ChatThread } from '../../src/chat/ChatThread';
+import { ChatThread, scrollTarget } from '../../src/chat/ChatThread';
 import { ThemeProvider } from '../../src/theme/ThemeProvider';
 
 // Counts each time a set of answer buttons is put on the screen (mounted), not each time it is drawn.
@@ -207,5 +207,20 @@ describe('ChatThread speaker buttons', () => {
     );
 
     expect(screen.getByRole('button', { name: 'Stop reading' })).toBeOnTheScreen();
+  });
+});
+
+describe('ChatThread scrolling to the question', () => {
+  it('brings a question with buttons to the top, so its buttons cannot push it out of sight', () => {
+    expect(scrollTarget({ questionY: 420, buttons: true })).toEqual({ y: 412 });
+  });
+
+  it('goes to the end for anything else: a question answered in words, a result, or before the question is laid out', () => {
+    expect(scrollTarget({ questionY: 420, buttons: false })).toBe('end');
+    expect(scrollTarget({ questionY: null, buttons: true })).toBe('end');
+  });
+
+  it('never scrolls above the top', () => {
+    expect(scrollTarget({ questionY: 3, buttons: true })).toEqual({ y: 0 });
   });
 });

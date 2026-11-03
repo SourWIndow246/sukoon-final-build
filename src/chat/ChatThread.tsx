@@ -52,6 +52,19 @@ function Speaker({ speaking, onPress }: { speaking: boolean; onPress: () => void
   );
 }
 
+// A little of what came before stays in sight above the question.
+const ABOVE_QUESTION = tokens.space[1];
+
+/**
+ * Where the thread scrolls when it changes. A question with answer buttons goes to the top, so the
+ * buttons beneath it (tall with Easy reading on) cannot push it out of sight; anything else goes to
+ * the end, as a chat does.
+ */
+export function scrollTarget({ questionY, buttons }: { questionY: number | null; buttons: boolean }): { y: number } | 'end' {
+  if (!buttons || questionY === null) return 'end';
+  return { y: Math.max(0, questionY - ABOVE_QUESTION) };
+}
+
 /** The key of the latest thing Sukoon said, which is the question the buttons are for. */
 function lastAssistantKey(messages: ChatMessage[]): number {
   for (let index = messages.length - 1; index >= 0; index--) {
@@ -75,11 +88,19 @@ export function ChatThread({ chat, onOpenResult, onStartNew, readAloud, onNotice
 
   // The newest bubble, and whatever sits under it, always comes into view: when something is added,
   // and when the keyboard opens and leaves the thread less room.
-  const showNewest = () => scrollRef.current?.scrollToEnd({ animated: !reduced });
+  // Where the question the buttons are for sits in the thread, once it has been laid out.
+  const questionY = useRef<{ key: number; y: number } | null>(null);
 
   // A question with buttons, or the result, closes the keyboard, which would otherwise cover them
   // after a typed answer (device check D1). A question answered in words leaves it open.
-  const buttonsFor = options.length > 0 ? lastAssistantKey(messages) : -1;
+  const lastKey = lastAssistantKey(messages);
+  const buttonsFor = options.length > 0 ? lastKey : -1;
+  const showNewest = () => {
+    const at = questionY.current !== null && questionY.current.key === buttonsFor ? questionY.current.y : null;
+    const target = scrollTarget({ questionY: at, buttons: buttonsFor !== -1 });
+    if (target === 'end') scrollRef.current?.scrollToEnd({ animated: !reduced });
+    else scrollRef.current?.scrollTo({ y: target.y, animated: !reduced });
+  };
   useEffect(() => {
     if (buttonsFor !== -1 || light !== undefined) Keyboard.dismiss();
   }, [buttonsFor, light]);
@@ -114,13 +135,29 @@ export function ChatThread({ chat, onOpenResult, onStartNew, readAloud, onNotice
               style={readAloud !== undefined && message.role === 'assistant' ? styles.besideSpeaker : undefined}
             />
           );
-          if (readAloud === undefined || message.role !== 'assistant') return bubble;
           // Beside the bubble, not inside it: the bubble is read out as one item, and a button
           // inside it could not be reached on its own.
+          const shown =
+            readAloud === undefined || message.role !== 'assistant' ? (
+              bubble
+            ) : (
+              <View key={message.key} style={styles.withSpeaker}>
+                {bubble}
+                <Speaker speaking={readAloud.speakingKey === message.key} onPress={() => readAloud.toggle(message)} />
+              </View>
+            );
+          if (message.key !== lastKey) return shown;
+          // The latest question is measured, so the thread can bring it to the top.
           return (
-            <View key={message.key} style={styles.withSpeaker}>
-              {bubble}
-              <Speaker speaking={readAloud.speakingKey === message.key} onPress={() => readAloud.toggle(message)} />
+            <View
+              key={message.key}
+              onLayout={(event) => {
+                questionY.current = { key: message.key, y: event.nativeEvent.layout.y };
+                showNewest();
+              }}
+              testID={`question-${message.key}`}
+            >
+              {shown}
             </View>
           );
         })}
