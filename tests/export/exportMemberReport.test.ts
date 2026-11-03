@@ -12,7 +12,7 @@ import { getSetting, setSetting } from '../../src/db/settings';
 import { exportMemberReport } from '../../src/export/exportMemberReport';
 import { member, suggestion } from '../db/fixtures';
 import { closeDb, freshDb } from '../screens/currentDb';
-import { deleted, files, makeReportFile, resetFiles, stuck, touched } from './fakeFileSystem';
+import { deleted, files, makeReportFile, resetFiles, stuck, touched, uncopyable } from './fakeFileSystem';
 
 jest.mock('expo-print', () => ({ printToFileAsync: jest.fn() }));
 jest.mock('expo-sharing', () => ({ shareAsync: jest.fn() }));
@@ -57,15 +57,54 @@ afterEach(async () => {
   await closeDb();
 });
 
+describe('the shared file', () => {
+  it('is named for the relation and the day, never the person, and only the renamed file is left', async () => {
+    await saveMember(db, member({ id: 'mummy', name: 'Kamla Devi', relation: 'Mummy' }));
+
+    await exportMemberReport(db, 'mummy', now);
+
+    const shared = share.mock.calls[0][0] as string;
+    expect(shared).toBe('file:///cache/Print/Sukoon-Mummy-2026-10-30.pdf');
+    expect(shared).not.toContain('Kamla');
+    expect(files.has(shared)).toBe(true);
+    expect(files.has('file:///cache/Print/report-1.pdf')).toBe(false);
+    expect(JSON.parse((await getSetting(db, 'reportFiles')) as string)).toEqual([shared]);
+  });
+
+  it('replaces its own older report of the same name made the same day', async () => {
+    await exportMemberReport(db, 'mother', now);
+    await exportMemberReport(db, 'mother', now);
+
+    expect(share).toHaveBeenLastCalledWith('file:///cache/Print/Sukoon-Family-2026-10-30.pdf', expect.anything());
+    expect(files.has('file:///cache/Print/Sukoon-Family-2026-10-30.pdf')).toBe(true);
+  });
+
+  it('shares the printed file as it is when it cannot be renamed', async () => {
+    printToFile.mockImplementation(async () => {
+      const made = makeReportFile();
+      uncopyable.add(made.uri);
+      return made;
+    });
+
+    await expect(exportMemberReport(db, 'mother', now)).resolves.toBe(true);
+
+    expect(share).toHaveBeenCalledWith('file:///cache/Print/report-1.pdf', expect.anything());
+  });
+});
+
 describe('exportMemberReport', () => {
   it('prints the report to a file, then opens the share sheet for that file as a PDF', async () => {
     const ok = await exportMemberReport(db, 'mother', now);
 
     expect(ok).toBe(true);
     expect(printToFile).toHaveBeenCalledTimes(1);
-    expect(printToFile).toHaveBeenCalledWith({ html: expect.stringContaining('Sunita Devi') });
+    expect(printToFile).toHaveBeenCalledWith({
+      html: expect.stringContaining('Sunita Devi'),
+      width: 595,
+      height: 842,
+    });
     expect(share).toHaveBeenCalledTimes(1);
-    expect(share).toHaveBeenCalledWith('file:///cache/Print/report-1.pdf', {
+    expect(share).toHaveBeenCalledWith('file:///cache/Print/Sukoon-Family-2026-10-30.pdf', {
       mimeType: 'application/pdf',
       dialogTitle: 'Share with your doctor',
     });
@@ -189,37 +228,42 @@ describe('exportMemberReport', () => {
 });
 
 describe('exportMemberReport: the PDF does not pile up on the phone', () => {
-  const FIRST = 'file:///cache/Print/report-1.pdf';
-  const SECOND = 'file:///cache/Print/report-2.pdf';
-  const THIRD = 'file:///cache/Print/report-3.pdf';
+  // One export a day, so each report has a name of its own.
+  const day = (n: number) => new Date(2026, 9, 30 + n, 12, 0);
+  const FIRST = 'file:///cache/Print/Sukoon-Family-2026-10-30.pdf';
+  const SECOND = 'file:///cache/Print/Sukoon-Family-2026-10-31.pdf';
+  const THIRD = 'file:///cache/Print/Sukoon-Family-2026-11-01.pdf';
+  const PRINTED = /\/report-\d+\.pdf$/;
   const savedReports = async () => JSON.parse((await getSetting(db, 'reportFiles')) ?? '[]') as string[];
+  /** What was deleted apart from the printed files that were renamed. */
+  const deletedReports = () => deleted.filter((uri) => !PRINTED.test(uri));
 
   it('leaves the new file where it is for the share sheet, and remembers it', async () => {
-    await exportMemberReport(db, 'mother', now);
+    await exportMemberReport(db, 'mother', day(0));
 
     expect([...files]).toEqual([FIRST]);
-    expect(deleted).toEqual([]);
+    expect(deletedReports()).toEqual([]);
     expect(await savedReports()).toEqual([FIRST]);
   });
 
   it('deletes the earlier report at the start of the next export, and keeps the new one', async () => {
-    await exportMemberReport(db, 'mother', now);
-    await exportMemberReport(db, 'father', now);
+    await exportMemberReport(db, 'mother', day(0));
+    await exportMemberReport(db, 'father', day(1));
 
     expect([...files]).toEqual([SECOND]);
-    expect(deleted).toEqual([FIRST]);
+    expect(deletedReports()).toEqual([FIRST]);
     expect(await savedReports()).toEqual([SECOND]);
   });
 
   it('deletes the earlier report before making the new one, so the share is never raced', async () => {
-    await exportMemberReport(db, 'mother', now);
+    await exportMemberReport(db, 'mother', day(0));
     let deletedByThen: string[] = [];
     printToFile.mockImplementationOnce(async () => {
-      deletedByThen = [...deleted];
+      deletedByThen = deletedReports();
       return makeReportFile();
     });
 
-    await exportMemberReport(db, 'mother', now);
+    await exportMemberReport(db, 'mother', day(1));
 
     expect(deletedByThen).toEqual([FIRST]);
     expect(share).toHaveBeenLastCalledWith(SECOND, expect.anything());
@@ -227,17 +271,17 @@ describe('exportMemberReport: the PDF does not pile up on the phone', () => {
   });
 
   it('keeps only the newest report however many are made', async () => {
-    for (let n = 0; n < 3; n++) await exportMemberReport(db, 'mother', now);
+    for (let n = 0; n < 3; n++) await exportMemberReport(db, 'mother', day(n));
 
     expect([...files]).toEqual([THIRD]);
-    expect(deleted).toEqual([FIRST, SECOND]);
+    expect(deletedReports()).toEqual([FIRST, SECOND]);
   });
 
   it('still makes and shares the PDF when an earlier one cannot be deleted, and tries again next time', async () => {
-    await exportMemberReport(db, 'mother', now);
+    await exportMemberReport(db, 'mother', day(0));
     stuck.add(FIRST);
 
-    expect(await exportMemberReport(db, 'mother', now)).toBe(true);
+    expect(await exportMemberReport(db, 'mother', day(1))).toBe(true);
 
     expect(share).toHaveBeenCalledTimes(2);
     expect(files.has(FIRST)).toBe(true);
@@ -246,19 +290,19 @@ describe('exportMemberReport: the PDF does not pile up on the phone', () => {
     expect(await savedReports()).toEqual([FIRST, SECOND]);
 
     stuck.delete(FIRST);
-    await exportMemberReport(db, 'mother', now);
+    await exportMemberReport(db, 'mother', day(2));
 
     expect([...files]).toEqual([THIRD]);
     expect(await savedReports()).toEqual([THIRD]);
   });
 
   it('is not troubled by an earlier report that is already gone', async () => {
-    await exportMemberReport(db, 'mother', now);
+    await exportMemberReport(db, 'mother', day(0));
     files.clear(); // the phone cleared its cache
 
-    expect(await exportMemberReport(db, 'mother', now)).toBe(true);
+    expect(await exportMemberReport(db, 'mother', day(1))).toBe(true);
 
-    expect(deleted).toEqual([]);
+    expect(deletedReports()).toEqual([]);
     expect(await savedReports()).toEqual([SECOND]);
   });
 
@@ -266,18 +310,28 @@ describe('exportMemberReport: the PDF does not pile up on the phone', () => {
     const theirs = ['file:///cache/Print/someone-elses.pdf', 'file:///cache/Print/report-9.pdf', 'file:///cache/other.pdf'];
     for (const uri of theirs) files.add(uri);
 
-    await exportMemberReport(db, 'mother', now);
-    await exportMemberReport(db, 'mother', now);
-    await exportMemberReport(db, 'mother', now);
+    for (let n = 0; n < 3; n++) await exportMemberReport(db, 'mother', day(n));
 
     for (const uri of theirs) expect(files.has(uri)).toBe(true);
-    expect(touched.every((uri) => /report-[123]\.pdf$/.test(uri) && !theirs.includes(uri))).toBe(true);
+    const ours = (uri: string) => /\/(?:report-[123]|Sukoon-Family-[\d-]+)\.pdf$/.test(uri);
+    expect(touched.every((uri) => ours(uri) && !theirs.includes(uri))).toBe(true);
+  });
+
+  it('does not take the name of a file it did not make, and shares the printed one instead', async () => {
+    files.add(FIRST); // not on Sukoon's list, so not Sukoon's
+
+    expect(await exportMemberReport(db, 'mother', day(0))).toBe(true);
+
+    expect(files.has(FIRST)).toBe(true);
+    expect(deleted).toEqual([]);
+    expect(share).toHaveBeenCalledWith('file:///cache/Print/report-1.pdf', expect.anything());
+    expect(await savedReports()).toEqual(['file:///cache/Print/report-1.pdf']);
   });
 
   it('carries on past a saved list that has been damaged', async () => {
     await setSetting(db, 'reportFiles', 'this is not json');
 
-    expect(await exportMemberReport(db, 'mother', now)).toBe(true);
+    expect(await exportMemberReport(db, 'mother', day(0))).toBe(true);
 
     expect(await savedReports()).toEqual([FIRST]);
   });
@@ -285,13 +339,12 @@ describe('exportMemberReport: the PDF does not pile up on the phone', () => {
   it('deletes the new file, and says it failed, if it cannot remember where it put it', async () => {
     const run = jest.spyOn(db, 'run').mockRejectedValue(new Error('disk full'));
 
-    expect(await exportMemberReport(db, 'mother', now)).toBe(false);
+    expect(await exportMemberReport(db, 'mother', day(0))).toBe(false);
 
     expect(run).toHaveBeenCalled();
     expect(files.size).toBe(0);
-    expect(deleted).toEqual([FIRST]);
+    expect(deletedReports()).toEqual([FIRST]);
     expect(share).not.toHaveBeenCalled();
     jest.restoreAllMocks();
   });
 });
-
