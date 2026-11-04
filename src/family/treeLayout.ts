@@ -1,8 +1,9 @@
 // Where each person's box goes in the family-tree flowchart, and the lines between them. Pure:
 // the screen draws what this returns.
 //
-// Rows are the generations from familyLayers, eldest at the top. In a row, each person sits as close
-// as they can under the middle of their parents, a parent who married in sits beside their partner,
+// Rows are the generations from familyLayers, eldest at the top, with every parent in the row just
+// above their children. In a row, each person sits as close as they can under the middle of their
+// parents, a parent with no parents in the app sits beside their partner,
 // people with no links come last, and boxes never overlap. Each set of parents and their children share one bar: a line goes down
 // from every parent to the bar, along it, and down from it to every child.
 

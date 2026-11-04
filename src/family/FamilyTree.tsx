@@ -1,4 +1,4 @@
-import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
+import { PixelRatio, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { useRouter } from 'expo-router';
 import Svg, { G, Line } from 'react-native-svg';
 
@@ -15,10 +15,22 @@ import { useFocusLoad } from '../ui/useFocusLoad';
 import { treeLayout, type TreeSize } from './treeLayout';
 import { EMPTY_TREE, FAMILY_TREE, childOf } from './treeCopy';
 
-// Box sizes, a little bigger with Easy reading. Three short lines fit: name, relation, conditions.
-const SIZE: TreeSize = { boxWidth: 136, boxHeight: 88, gapX: tokens.space[3], gapY: tokens.space[5] };
-const EASY_SIZE: TreeSize = { boxWidth: 184, boxHeight: 128, gapX: tokens.space[3], gapY: tokens.space[5] };
+// Boxes are wider with Easy reading, and as tall as their text needs at the phone's font size:
+// the name, the relation and up to two lines of conditions.
+const BOX_WIDTH = 136;
+const EASY_BOX_WIDTH = 184;
+const BOX_PADDING = tokens.space[2];
 const LINE_WIDTH = 2;
+
+function boxSize(t: ReturnType<typeof useTheme>['t'], easyReading: boolean): TreeSize {
+  const lines = t.bodyStrong.lineHeight + t.body.lineHeight + 2 * t.caption.lineHeight;
+  return {
+    boxWidth: easyReading ? EASY_BOX_WIDTH : BOX_WIDTH,
+    boxHeight: Math.ceil(lines * PixelRatio.getFontScale() + 2 * BOX_PADDING),
+    gapX: tokens.space[3],
+    gapY: tokens.space[5],
+  };
+}
 
 /** The family-history conditions this person has or carries, each once. */
 function carried(member: Member): string[] {
@@ -54,7 +66,7 @@ function PersonBox({ member, parents, x, y, size, onPress }: BoxProps) {
         </Text>
       ) : null}
       {conditions.length > 0 ? (
-        <Text variant="caption" numberOfLines={1}>
+        <Text variant="caption" numberOfLines={2}>
           {conditions.join(', ')}
         </Text>
       ) : null}
@@ -71,12 +83,12 @@ function PersonBox({ member, parents, x, y, size, onPress }: BoxProps) {
 export function FamilyTree() {
   const db = useDb();
   const router = useRouter();
-  const { c, easyReading } = useTheme();
+  const { c, t, easyReading } = useTheme();
   const { data } = useFocusLoad(() => listMembers(db), [db]);
   const close = () => (router.canGoBack() ? router.back() : router.replace('/(tabs)/family'));
 
   const members = data ?? [];
-  const size = easyReading ? EASY_SIZE : SIZE;
+  const size = boxSize(t, easyReading);
   const layout = treeLayout(members, size);
   const nameOf = new Map(members.map((m) => [m.id, m.name]));
 
@@ -138,8 +150,7 @@ const styles = StyleSheet.create({
   box: {
     position: 'absolute',
     justifyContent: 'center',
-    gap: tokens.space[0],
-    paddingHorizontal: tokens.space[2],
+    padding: BOX_PADDING,
     borderWidth: tokens.border.hair,
     borderRadius: tokens.radius.md,
   },

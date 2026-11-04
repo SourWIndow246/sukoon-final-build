@@ -2,13 +2,14 @@
 // person is the child of, the family-history conditions they carry, and a tap through to their page. Real navigation, real
 // in-memory database.
 
-import { StyleSheet, Text as NativeText } from 'react-native';
+import { PixelRatio, StyleSheet, Text as NativeText } from 'react-native';
 import { fireEvent, screen, within } from '@testing-library/react-native';
 
 import FamilyTreeRoute from '../../app/family-tree';
 import type { OpenDb } from '../../src/db/Db';
 import { saveMember } from '../../src/db/members';
 import { EMPTY_TREE } from '../../src/family/treeCopy';
+import { tokens } from '../../src/theme/tokens';
 import { member } from '../db/fixtures';
 import { closeDb, freshDb } from './currentDb';
 import { renderScreens } from './harness';
@@ -35,6 +36,7 @@ beforeEach(async () => {
 });
 
 afterEach(async () => {
+  jest.restoreAllMocks();
   await closeDb();
 });
 
@@ -61,6 +63,19 @@ describe('Family tree', () => {
     expect(top('dadaji')).toBe(top('dadi'));
     expect(top('papa')).toBeGreaterThan(top('dadaji'));
     expect(top('aarav')).toBeGreaterThan(top('papa'));
+  });
+
+  it("makes the boxes taller when the phone's font size is larger, and lets conditions take two lines", async () => {
+    await seed();
+    jest.spyOn(PixelRatio, 'getFontScale').mockReturnValue(1.3);
+    await renderScreens(routes, '/family-tree');
+
+    const box = await screen.findByTestId('tree-box-dadaji');
+    // What the name, the relation and two lines of conditions need at the normal font size.
+    const t = tokens.type;
+    const normal = t.bodyStrong.lineHeight + t.body.lineHeight + 2 * t.caption.lineHeight + 2 * tokens.space[2];
+    expect(StyleSheet.flatten(box.props.style).height).toBeGreaterThan(normal * 1.2);
+    expect(within(box).getByText('diabetes').props.numberOfLines).toBe(2);
   });
 
   it('scrolls sideways for a wide family', async () => {

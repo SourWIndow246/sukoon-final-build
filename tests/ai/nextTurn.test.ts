@@ -2,6 +2,7 @@ import {
   CONTINUE_LINE,
   EARLY_FINISH_NUDGE,
   EARLY_RED_NUDGE,
+  SECOND_LOOK_TIMEOUT_MS,
   nextTurn,
   type AskResult,
 } from '../../supabase/functions/_shared/careChat';
@@ -28,7 +29,7 @@ const body = (): Body => ({ contents: [{ role: 'user', parts: [{ text: 'context'
 // An ask() that returns the given answers one after the other and remembers the bodies it saw.
 function fakeAsk(...answers: AskResult[]) {
   const seen: Body[] = [];
-  const ask = jest.fn(async (b: Body): Promise<AskResult> => {
+  const ask = jest.fn(async (b: Body, _options?: { timeoutMs?: number }): Promise<AskResult> => {
     seen.push(b);
     const next = answers.shift();
     if (!next) throw new Error('ask called more often than expected');
@@ -154,7 +155,19 @@ describe('nextTurn', () => {
       const { ask, seen } = fakeAsk({ text: red }, { text: GOOD });
       await expect(nextTurn(ask, body(), 1, 'English')).resolves.toEqual(GOOD_TURN);
       expect(ask).toHaveBeenCalledTimes(2);
-      expect(seen[1].contents.at(-1)).toEqual({ role: 'user', parts: [{ text: EARLY_RED_NUDGE }] });
+      // The model sees its own red answer, then the nudge about it.
+      expect(seen[1].contents.slice(-2)).toEqual([
+        { role: 'model', parts: [{ text: red }] },
+        { role: 'user', parts: [{ text: EARLY_RED_NUDGE }] },
+      ]);
+    });
+
+    it('gives the second look a short time limit, so the red still reaches the phone in time', async () => {
+      const { ask } = fakeAsk({ text: red }, { text: GOOD });
+      await nextTurn(ask, body(), 1, 'English');
+      expect(ask.mock.calls[0][1]).toBeUndefined();
+      expect(ask.mock.calls[1][1]).toEqual({ timeoutMs: SECOND_LOOK_TIMEOUT_MS });
+      expect(SECOND_LOOK_TIMEOUT_MS).toBeLessThanOrEqual(8000);
     });
 
     it('keeps red when the second look says red again', async () => {

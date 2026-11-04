@@ -95,8 +95,8 @@ export function createsCycle(childId: string, parentId: string, members: Member[
 /**
  * Group members into generations for the family tree: layer 0 has people with no
  * parents in the family, and everyone else sits one layer below their deepest
- * parent. Someone with no parents but with children sits one layer above their
- * shallowest child, beside the other parent. Within a layer, members keep the order
+ * parent. A parent then comes down to the layer just above their shallowest child
+ * (beside the other parent) when that is lower. Within a layer, members keep the order
  * they were given in. Parent links
  * to members who no longer exist are ignored, and a loop in the data cannot hang
  * this (the loop is cut where it closes).
@@ -126,15 +126,29 @@ export function familyLayers(members: Member[]): Member[][] {
 
   for (const member of members) depthOf(member.id);
 
-  // Someone with no parents in the app but with children (a parent who married in, say) belongs in
-  // the row above their youngest-generation child, beside the other parent, not with the eldest.
-  // Every child stays below them: the row chosen is above the shallowest child.
-  for (const member of members) {
-    const hasParents = member.parentIds.some((parentId) => depths.has(parentId) && parentId !== member.id);
-    const childDepths = members
-      .filter((m) => m.id !== member.id && m.parentIds.includes(member.id))
-      .map((m) => depths.get(m.id) as number);
-    if (!hasParents && childDepths.length > 0) depths.set(member.id, Math.max(0, Math.min(...childDepths) - 1));
+  // A parent belongs in the row just above their shallowest child, so the line to that child
+  // never crosses a row: a parent who married in, or whose own side goes back fewer generations
+  // than the other parent's, comes down to sit beside their partner. A parent only ever moves
+  // down, never to or below one of their own parents, and never past their children, so this
+  // settles; the pass limit is only a guard for data with loops in it.
+  for (let pass = 0; pass < members.length; pass++) {
+    let moved = false;
+    for (const member of members) {
+      const childDepths = members
+        .filter((m) => m.id !== member.id && m.parentIds.includes(member.id))
+        .map((m) => depths.get(m.id) as number);
+      if (childDepths.length === 0) continue;
+      const wanted = Math.min(...childDepths) - 1;
+      const parentDepths = member.parentIds
+        .filter((id) => id !== member.id && depths.has(id))
+        .map((id) => depths.get(id) as number);
+      const lowest = parentDepths.length === 0 ? 0 : 1 + Math.max(...parentDepths);
+      if (wanted > (depths.get(member.id) as number) && wanted >= lowest) {
+        depths.set(member.id, wanted);
+        moved = true;
+      }
+    }
+    if (!moved) break;
   }
 
   const byDepth = new Map<number, Member[]>();

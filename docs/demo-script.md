@@ -27,7 +27,7 @@ Tap **See the family tree**: the family as a flowchart, Dadaji and Dadi at the t
 Tap **Papa**: point at the family-history notes.
 
 **0:30 — A check-in by voice (Care chat, 40 s)**
-Open Papa's care chat. Tap the **speaker** at the top (Read messages aloud): Sukoon reads its first question aloud.
+Open Papa's care chat. Turn on the **speaker** at the top (Read messages aloud; it is remembered, so check it shows as on): Sukoon reads its first question aloud.
 Tap the **mic** (Speak your answer) and say: *"Papa ko kal se chakkar aa rahe hain aur seene mein halka dard hai."*
 > "I'm speaking Hinglish. It types it for me, and nothing is sent until I tap Send."
 Tap **Send**. Answer its questions with the buttons; when it asks whether the chest pain goes away,

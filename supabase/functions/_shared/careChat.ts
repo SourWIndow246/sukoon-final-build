@@ -578,6 +578,12 @@ export const EARLY_FINISH_NUDGE = 'Please do not give a result yet. Ask the next
 export const EARLY_RED_NUDGE =
   'Only give a red result now if an emergency warning sign is clearly present in their answers. If it is, give the red result again. Otherwise ask the next most useful question.';
 
+/**
+ * The second look is quick: with sign-in, the usage check and the first call, a full-length second
+ * call could outlast the phone's wait, and the first red is the safe answer if it runs out.
+ */
+export const SECOND_LOOK_TIMEOUT_MS = 7000;
+
 // True when the model finished red before MIN_ANSWERS answers. Such a red gets one second look;
 // whatever happens to that look, a red is never lost.
 export function isEarlyRed(turn: ModelTurn, answered: number): boolean {
@@ -590,7 +596,7 @@ export function isEarlyRed(turn: ModelTurn, answered: number): boolean {
 // turn is still returned so the person is never left at a dead end. A red before MIN_ANSWERS gets
 // a second look and stays red unless that look asks a question instead. Null means give up (502).
 export async function nextTurn(
-  ask: (body: { contents: unknown[] }) => Promise<AskResult>,
+  ask: (body: { contents: unknown[] }, options?: { timeoutMs?: number }) => Promise<AskResult>,
   body: { contents: unknown[] },
   answered: number,
   lang: ChatLang,
@@ -602,8 +608,13 @@ export async function nextTurn(
   const raw = firstText === null ? null : parseRawModelTurn(firstText);
 
   // An early red is asked about once more. Red again, or a failed or unusable look, keeps the red.
-  if (raw !== null && isEarlyRed(raw, answered)) {
-    const look = await ask({ ...body, contents: [...body.contents, { role: 'user', parts: [{ text: EARLY_RED_NUDGE }] }] });
+  if (firstText !== null && raw !== null && isEarlyRed(raw, answered)) {
+    const contents = [
+      ...body.contents,
+      { role: 'model', parts: [{ text: firstText }] },
+      { role: 'user', parts: [{ text: EARLY_RED_NUDGE }] },
+    ];
+    const look = await ask({ ...body, contents }, { timeoutMs: SECOND_LOOK_TIMEOUT_MS });
     const second = 'text' in look ? parseModelTurn(look.text, answered, lang) : null;
     return second ?? raw;
   }
