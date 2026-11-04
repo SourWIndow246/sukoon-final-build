@@ -159,16 +159,11 @@ describe('Result: who and what', () => {
     expect(screen.getByRole('header', { name: 'What to do at home' })).toBeOnTheScreen();
   });
 
-  it('ends with the disclaimer, word for word, below the cards and the export button', async () => {
+  it('no longer shows the disclaimer: it is shown once, when Sukoon is first opened', async () => {
     await renderResult('green');
 
-    expect(screen.getByText(DISCLAIMER)).toBeOnTheScreen();
-    expect(DISCLAIMER).toBe(
-      'Sukoon is not a medical device and does not give diagnoses. Always consult a qualified doctor. In an emergency call 112.',
-    );
-    const [doctor, exportButton, disclaimer] = positionsOf(['result-section-doctor', 'result-export', 'result-disclaimer']);
-    expect(doctor).toBeLessThan(exportButton);
-    expect(exportButton).toBeLessThan(disclaimer);
+    expect(screen.getByTestId('result-export')).toBeOnTheScreen();
+    expect(screen.queryByText(DISCLAIMER)).not.toBeOnTheScreen();
   });
 
   it.each(['green', 'yellow', 'red'] as const)('offers to export for the doctor on %s', async (light) => {

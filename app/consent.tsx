@@ -12,9 +12,9 @@ const GAP = tokens.space[1];
 const SECTION = tokens.space[4];
 const BIG = tokens.space[5];
 
-// Shown once, before anything else. The start-up gate (app/index.tsx) decides who sees it.
+// Shown once, as a popup, before anything else. The start-up gate (app/index.tsx) decides who sees it.
 export default function Consent() {
-  const { c, t } = useTheme();
+  const { c, t, mode } = useTheme();
   const router = useRouter();
   const [error, setError] = useState<string | null>(null);
 
@@ -29,38 +29,48 @@ export default function Consent() {
     router.replace('/'); // the gate now sees consent and sends the user on to sign in
   }
 
+  // A popup over a dimmed page, the same way the app's other questions are asked. It has one
+  // answer, so there is nothing to tap outside it and no way to close it without answering.
+  const scrim = mode === 'dark' ? c.bg : c.text;
   return (
     <SafeAreaView style={[styles.root, { backgroundColor: c.bg }]}>
-      <View style={styles.content}>
-        <Text style={[t.h1, { color: c.accent }]}>sukoon.</Text>
+      <Text style={[t.h1, styles.brand, { color: c.accent }]}>sukoon.</Text>
+      <View pointerEvents="none" style={[StyleSheet.absoluteFill, { backgroundColor: scrim, opacity: tokens.opacity.scrim }]} />
+      <View
+        accessibilityViewIsModal
+        testID="consent-popup"
+        style={[styles.popup, { backgroundColor: c.surface, borderColor: c.line, borderRadius: tokens.radius.lg }]}
+      >
         <Text accessibilityRole="header" style={[t.h2, styles.heading, { color: c.text }]}>
           Before you start
         </Text>
         <Text style={[t.body, { color: c.text }]}>{DISCLAIMER}</Text>
-      </View>
 
-      {error !== null && (
-        <Text accessibilityLiveRegion="polite" style={[t.body, styles.error, { color: c.red }]}>
-          {error}
-        </Text>
-      )}
-      <Pressable
-        accessibilityRole="button"
-        onPress={agree}
-        style={[styles.button, { backgroundColor: c.primary, borderRadius: tokens.radius.md }]}
-      >
-        <Text style={[t.bodyStrong, { color: c.onPrimary }]}>I understand</Text>
-      </Pressable>
+        {error !== null && (
+          <Text accessibilityLiveRegion="polite" style={[t.body, styles.error, { color: c.red }]}>
+            {error}
+          </Text>
+        )}
+        <Pressable
+          accessibilityRole="button"
+          onPress={agree}
+          style={[styles.button, { backgroundColor: c.primary, borderRadius: tokens.radius.md }]}
+        >
+          <Text style={[t.bodyStrong, { color: c.onPrimary }]}>I understand</Text>
+        </Pressable>
+      </View>
     </SafeAreaView>
   );
 }
 
 const styles = StyleSheet.create({
-  root: { flex: 1, paddingHorizontal: SECTION, paddingBottom: SECTION },
-  content: { flex: 1, justifyContent: 'center' },
-  heading: { marginTop: BIG, marginBottom: GAP },
-  error: { marginBottom: GAP },
+  root: { flex: 1, paddingHorizontal: SECTION, justifyContent: 'center' },
+  brand: { position: 'absolute', top: BIG * 2, alignSelf: 'center' },
+  popup: { padding: SECTION, borderWidth: StyleSheet.hairlineWidth, gap: GAP },
+  heading: { marginBottom: GAP },
+  error: { marginTop: GAP },
   button: {
+    marginTop: SECTION,
     minHeight: tokens.touch,
     paddingVertical: SECTION,
     alignItems: 'center',

@@ -3,7 +3,6 @@ import { StyleSheet, View } from 'react-native';
 import { Stethoscope } from 'lucide-react-native';
 import { useRouter } from 'expo-router';
 
-import { DISCLAIMER } from '../auth/consent';
 import type { DoctorFeedback, DoctorVerdict } from '../db/checkins';
 import { weatherLine } from '../domain/careCopy';
 import { lightHeadline } from '../domain/lightWords';
@@ -107,9 +106,6 @@ export function ResultView({
             onPress={() => setAsking(true)}
           />
         ) : null}
-        <Text variant="caption" style={styles.disclaimer} testID="result-disclaimer">
-          {DISCLAIMER}
-        </Text>
       </View>
       <DoctorFeedbackSheet
         visible={asking}
@@ -126,5 +122,4 @@ export function ResultView({
 const styles = StyleSheet.create({
   page: { gap: tokens.space[3] },
   meter: { alignItems: 'center' },
-  disclaimer: { textAlign: 'center' },
 });

@@ -171,15 +171,11 @@ describe('Care chat: opening', () => {
     expect(screen.getAllByTestId(/^lamp-/)).toHaveLength(3);
   });
 
-  it('always shows the practice banner, and the disclaimer under the composer', async () => {
+  it('always shows the practice banner, and no disclaimer under the composer', async () => {
     await openPapa();
 
     expect(screen.getByText('Practice conversation — not a medical assessment')).toBeOnTheScreen();
-    expect(
-      screen.getByText(
-        'Sukoon is not a medical device and does not give diagnoses. Always consult a qualified doctor. In an emergency call 112.',
-      ),
-    ).toBeOnTheScreen();
+    expect(screen.queryByText(/Sukoon is not a medical device/)).not.toBeOnTheScreen();
   });
 
   it('says who the chat is about, with a Back button that has a word on it', async () => {
@@ -522,9 +518,8 @@ describe('Care chat: finishing', () => {
     expect(within(card).getByText('Some care at home')).toBeOnTheScreen();
     expect(within(card).getByRole('button', { name: 'See the full result' })).toBeOnTheScreen();
     expect(screen.getByRole('button', { name: 'Start a new check-in' })).toBeOnTheScreen();
-    // The notice and the disclaimer stay.
+    // The notice stays.
     expect(screen.getByText('Practice conversation — not a medical assessment')).toBeOnTheScreen();
-    expect(screen.getByText(/Sukoon is not a medical device/)).toBeOnTheScreen();
   });
 
   it('stores the finished check-in once, with its complaint and a practice result', async () => {

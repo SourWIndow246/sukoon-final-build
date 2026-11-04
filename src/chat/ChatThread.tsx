@@ -4,13 +4,11 @@ import { Square, Volume2 } from 'lucide-react-native';
 import { useReducedMotion } from 'react-native-reanimated';
 
 import { AI_RESULT_TAG } from '../ai/aiCopy';
-import { DISCLAIMER } from '../auth/consent';
 import { lightHeadline } from '../domain/lightWords';
 import { useTheme } from '../theme/ThemeProvider';
 import { tokens } from '../theme/tokens';
 import { Bubble } from '../ui/Bubble';
 import { ProgressLine } from '../ui/ProgressLine';
-import { Text } from '../ui/Text';
 import { TrafficLight } from '../ui/TrafficLight';
 import type { ReadAloud } from '../voice/useReadAloud';
 import { READ_ALOUD, STOP_READING } from '../voice/voiceCopy';
@@ -77,7 +75,8 @@ function lastAssistantKey(messages: ChatMessage[]): number {
 
 /**
  * The chat itself: the light box and progress line pinned at the top, the conversation that scrolls
- * beneath them, and, until the check-in ends, the composer. The disclaimer is always at the bottom.
+ * beneath them, and, until the check-in ends, the composer. The disclaimer is shown once, when Sukoon
+ * is first opened (app/consent.tsx), not here.
  */
 export function ChatThread({ chat, onOpenResult, onStartNew, readAloud, onNotice, onVoiceStart }: ChatThreadProps) {
   const reduced = useReducedMotion();
@@ -206,9 +205,6 @@ export function ChatThread({ chat, onOpenResult, onStartNew, readAloud, onNotice
           onVoiceStart={onVoiceStart}
         />
       ) : null}
-      <Text variant="caption" style={styles.disclaimer}>
-        {DISCLAIMER}
-      </Text>
     </>
   );
 }
@@ -217,7 +213,6 @@ const styles = StyleSheet.create({
   pinned: { gap: tokens.space[1] },
   thread: { flex: 1 },
   threadContent: { gap: tokens.space[2], paddingVertical: tokens.space[3] },
-  disclaimer: { textAlign: 'center', paddingVertical: tokens.space[1] },
   // Room for the speaker beside the bubble on a narrow phone.
   besideSpeaker: { maxWidth: '80%', flexShrink: 1 },
   withSpeaker: { flexDirection: 'row', alignItems: 'flex-end', gap: tokens.space[1] },
