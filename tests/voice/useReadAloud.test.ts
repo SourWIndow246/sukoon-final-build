@@ -119,3 +119,29 @@ describe('reading new questions by themselves', () => {
     expect(mockSpeak).not.toHaveBeenCalled();
   });
 });
+
+describe('turning the speaker on', () => {
+  it('reads the latest Sukoon message at once, not the person', async () => {
+    const messages = [sukoon(1, 'Kya hua?'), person(2, 'bukhar'), sukoon(3, 'Kab se?'), person(4, 'kal se')];
+    const { result } = await renderHook(() => useReadAloud(input({ messages })));
+
+    await act(async () => result.current.readLatest());
+
+    expect(mockSpeak).toHaveBeenCalledTimes(1);
+    expect(mockSpeak).toHaveBeenCalledWith('Kab se?', expect.any(Function), expect.any(Function));
+    expect(result.current.speakingKey).toBe(3);
+  });
+
+  it('reads nothing when Sukoon has said nothing yet', async () => {
+    const { result } = await renderHook(() => useReadAloud(input({ messages: [] })));
+    await act(async () => result.current.readLatest());
+    expect(mockSpeak).not.toHaveBeenCalled();
+  });
+
+  it('leaves the talking to TalkBack when a screen reader is on', async () => {
+    jest.spyOn(AccessibilityInfo, 'isScreenReaderEnabled').mockResolvedValue(true);
+    const { result } = await renderHook(() => useReadAloud(input({ messages: [sukoon(1, 'Kya hua?')] })));
+    await act(async () => result.current.readLatest());
+    expect(mockSpeak).not.toHaveBeenCalled();
+  });
+});

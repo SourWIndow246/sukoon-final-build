@@ -173,40 +173,19 @@ describe('ChatThread keyboard', () => {
 });
 
 describe('ChatThread speaker buttons', () => {
-  const readAloud = (speakingKey: number | null = null) => ({ speakingKey, toggle: jest.fn(), stop: jest.fn() });
-
-  it('puts a "Read aloud" button on each Sukoon message and none on the person\'s', async () => {
-    const voice = readAloud();
+  it('has no speaker on each message: reading aloud is one switch at the top of the chat', async () => {
     await render(
       <ThemeProvider>
         <ChatThread
           chat={chatWith({ messages: [assistant(1, 'Kya hua?'), user(2, 'bukhar'), assistant(3, 'Kab se?')] })}
           onOpenResult={jest.fn()}
           onStartNew={jest.fn()}
-          readAloud={voice}
         />
       </ThemeProvider>,
     );
 
-    const buttons = screen.getAllByRole('button', { name: 'Read aloud' });
-    expect(buttons).toHaveLength(2);
-    await fireEvent.press(buttons[1]);
-    expect(voice.toggle).toHaveBeenCalledWith(assistant(3, 'Kab se?'));
-  });
-
-  it('offers to stop the message being read', async () => {
-    await render(
-      <ThemeProvider>
-        <ChatThread
-          chat={chatWith({ messages: [assistant(1, 'Kya hua?')] })}
-          onOpenResult={jest.fn()}
-          onStartNew={jest.fn()}
-          readAloud={readAloud(1)}
-        />
-      </ThemeProvider>,
-    );
-
-    expect(screen.getByRole('button', { name: 'Stop reading' })).toBeOnTheScreen();
+    expect(screen.getByText('Kab se?')).toBeOnTheScreen();
+    expect(screen.queryByRole('button', { name: 'Read aloud' })).not.toBeOnTheScreen();
   });
 });
 
