@@ -1,6 +1,7 @@
 import {
   CONTINUE_LINE,
   EARLY_FINISH_NUDGE,
+  EARLY_RED_NUDGE,
   nextTurn,
   type AskResult,
 } from '../../supabase/functions/_shared/careChat';
@@ -144,11 +145,47 @@ describe('nextTurn', () => {
       });
     });
 
-    it('keeps an early red finish without asking again', async () => {
-      const red = JSON.stringify({ message: 'Get help.', options: [], done: true, result: resultOf('red') });
-      const { ask } = fakeAsk({ text: red });
+  });
+
+  describe('an early red finish', () => {
+    const red = JSON.stringify({ message: 'Get help.', options: [], done: true, result: resultOf('red') });
+
+    it('asks once more with the red nudge, and shows the question when the second look asks one', async () => {
+      const { ask, seen } = fakeAsk({ text: red }, { text: GOOD });
+      await expect(nextTurn(ask, body(), 1, 'English')).resolves.toEqual(GOOD_TURN);
+      expect(ask).toHaveBeenCalledTimes(2);
+      expect(seen[1].contents.at(-1)).toEqual({ role: 'user', parts: [{ text: EARLY_RED_NUDGE }] });
+    });
+
+    it('keeps red when the second look says red again', async () => {
+      const { ask } = fakeAsk({ text: red }, { text: red });
       const turn = await nextTurn(ask, body(), 0, 'English');
+      expect(turn?.result?.light).toBe('red');
+    });
+
+    it.each([
+      ['fails', { retryable: true }],
+      ['fails for good', { retryable: false }],
+      ['is unparseable', { text: 'not json' }],
+    ])('keeps the first red when the second look %s', async (_label, second) => {
+      const { ask } = fakeAsk({ text: red }, second as AskResult);
+      const turn = await nextTurn(ask, body(), 2, 'English');
       expect(turn?.done).toBe(true);
+      expect(turn?.result?.light).toBe('red');
+    });
+
+    it('holds back a green or yellow that the second look gives too early', async () => {
+      const { ask } = fakeAsk({ text: red }, { text: FINISH });
+      await expect(nextTurn(ask, body(), 1, 'English')).resolves.toEqual({
+        message: CONTINUE_LINE.English,
+        options: [],
+        done: false,
+      });
+    });
+
+    it('keeps a red after 4 answers without asking again', async () => {
+      const { ask } = fakeAsk({ text: red });
+      const turn = await nextTurn(ask, body(), 4, 'English');
       expect(turn?.result?.light).toBe('red');
       expect(ask).toHaveBeenCalledTimes(1);
     });

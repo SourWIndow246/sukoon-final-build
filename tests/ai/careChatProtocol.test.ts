@@ -257,6 +257,13 @@ describe('systemInstruction', () => {
     expect(text).toMatch(pattern);
   });
 
+  it('goes red early only for a clear emergency warning sign, and asks more otherwise', () => {
+    expect(text).not.toMatch(/even after one answer/i);
+    expect(text).toMatch(/red[^.]*only when an emergency warning sign is clearly present/i);
+    expect(text).toMatch(/could be serious[^.]*ask more/i);
+    expect(text).toMatch(/after at least 4 answers[^.]*seriously worried[^.]*red/i);
+  });
+
   it('names the chosen language for each setting', () => {
     expect(systemInstruction('English')).toMatch(/chosen English/i);
     expect(systemInstruction('Hindi')).toMatch(/chosen Hindi[^.]*Devanagari/i);
