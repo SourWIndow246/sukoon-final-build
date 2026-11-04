@@ -57,7 +57,7 @@ adding one is a photo and a check rather than a page of typing.
 
 11. **Consent.** The first time someone taps "Read this prescription", a sheet explains: "To read the
     prescription, Sukoon sends the photo to Google's Gemini AI. Prescriptions often show the patient's
-    name and the doctor's. Nothing is kept on the server. You can change this in Settings." Buttons
+    name and the doctor's. Sukoon keeps nothing on its server. You can change this in Settings." Buttons
     "Allow" and "I'll type it myself". Saved as `rxReading` = on/off; a switch in the Smart chat section
     of Settings changes it later.
 12. **The button.** In the prescription form, once a photo is attached and reading is reachable (a
