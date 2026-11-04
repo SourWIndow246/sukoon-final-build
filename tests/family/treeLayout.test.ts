@@ -64,6 +64,14 @@ describe('treeLayout', () => {
     expect(family?.lines.some(([x1, y1, x2, y2]) => y1 === barY && y2 === barY && x1 !== x2)).toBe(true);
   });
 
+  it('puts people with no links after the families in the top row, so the families show first', () => {
+    const family = [member({ id: 'single', name: 'Single' }), ...sample(), member({ id: 'alone', name: 'Alone' })];
+    const layout = treeLayout(family, SIZE);
+    const topRow = layout.nodes.filter((n) => n.y === 0).sort((a, b) => a.x - b.x).map((n) => n.member.id);
+    expect(topRow).toEqual(['dadaji', 'dadi', 'single', 'alone']);
+    expect(at(layout, 'aarav').x).toBeLessThan(at(layout, 'single').x);
+  });
+
   it('gives brothers and sisters one shared bar from their parents', () => {
     const family = [member({ id: 'ma' }), member({ id: 'a', parentIds: ['ma'] }), member({ id: 'b', parentIds: ['ma'] })];
     const layout = treeLayout(family, SIZE);

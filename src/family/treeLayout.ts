@@ -3,7 +3,7 @@
 //
 // Rows are the generations from familyLayers, eldest at the top. In a row, each person sits as close
 // as they can under the middle of their parents, a parent who married in sits beside their partner,
-// and boxes never overlap. Each set of parents and their children share one bar: a line goes down
+// people with no links come last, and boxes never overlap. Each set of parents and their children share one bar: a line goes down
 // from every parent to the bar, along it, and down from it to every child.
 
 import { familyLayers } from '../domain/family';
@@ -49,7 +49,9 @@ export function treeLayout(members: Member[], size: TreeSize): TreeLayout {
         rest.splice(rest.indexOf(m), 1);
       }
     }
-    order.push(...rest);
+    // People with no links at all go after the families, so the chart opens on a family.
+    const linked = (m: Member) => parentsOf(m).length > 0 || members.some((child) => child.id !== m.id && child.parentIds.includes(m.id));
+    order.push(...rest.filter(linked), ...rest.filter((m) => !linked(m)));
 
     // Left to right, as near as each can get to where they want to be without overlapping.
     const placedX: number[] = [];
