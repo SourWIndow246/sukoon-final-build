@@ -158,10 +158,19 @@ describe('familyLayers', () => {
     const family = [
       member({ id: 'g' }),
       member({ id: 'p', parentIds: ['g'] }),
+      member({ id: 'c', parentIds: ['p'] }),
+    ];
+    expect(ids(familyLayers(family))).toEqual([['g'], ['p'], ['c']]);
+  });
+
+  it('puts a partner with no parents in the app in the row above their youngest child, beside the other parent', () => {
+    const family = [
+      member({ id: 'g' }),
+      member({ id: 'p', parentIds: ['g'] }),
       member({ id: 'spouse' }),
       member({ id: 'c', parentIds: ['p', 'spouse'] }),
     ];
-    expect(ids(familyLayers(family))).toEqual([['g', 'spouse'], ['p'], ['c']]);
+    expect(ids(familyLayers(family))).toEqual([['g'], ['p', 'spouse'], ['c']]);
   });
 
   it('ignores parent links to members that no longer exist', () => {

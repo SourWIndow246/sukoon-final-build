@@ -72,10 +72,11 @@ to each message goes away.
   (e.g. Mummy) sits one row above their youngest-generation child, next to their partner, not in the
   eldest row.
 - Lines are drawn with `react-native-svg` (already installed); boxes are buttons that open the
-  person's page. Each box shows the name and relation; its spoken label adds "child of …".
+  person's page. Each box shows the name, the relation and, on one short line, the family-history
+  conditions they carry (kept for the bloodline story in the demo); its spoken label adds
+  "child of …".
 - Easy reading makes the boxes bigger.
-- The per-generation headings and the condition chips go (the chart replaces them); the member page
-  still shows conditions.
+- The per-generation headings go (the chart replaces them).
 
 ## Not changing
 

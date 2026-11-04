@@ -95,7 +95,9 @@ export function createsCycle(childId: string, parentId: string, members: Member[
 /**
  * Group members into generations for the family tree: layer 0 has people with no
  * parents in the family, and everyone else sits one layer below their deepest
- * parent. Within a layer, members keep the order they were given in. Parent links
+ * parent. Someone with no parents but with children sits one layer above their
+ * shallowest child, beside the other parent. Within a layer, members keep the order
+ * they were given in. Parent links
  * to members who no longer exist are ignored, and a loop in the data cannot hang
  * this (the loop is cut where it closes).
  */
@@ -122,9 +124,22 @@ export function familyLayers(members: Member[]): Member[][] {
     return depth;
   };
 
+  for (const member of members) depthOf(member.id);
+
+  // Someone with no parents in the app but with children (a parent who married in, say) belongs in
+  // the row above their youngest-generation child, beside the other parent, not with the eldest.
+  // Every child stays below them: the row chosen is above the shallowest child.
+  for (const member of members) {
+    const hasParents = member.parentIds.some((parentId) => depths.has(parentId) && parentId !== member.id);
+    const childDepths = members
+      .filter((m) => m.id !== member.id && m.parentIds.includes(member.id))
+      .map((m) => depths.get(m.id) as number);
+    if (!hasParents && childDepths.length > 0) depths.set(member.id, Math.max(0, Math.min(...childDepths) - 1));
+  }
+
   const byDepth = new Map<number, Member[]>();
   for (const member of members) {
-    const depth = depthOf(member.id);
+    const depth = depths.get(member.id) as number;
     byDepth.set(depth, [...(byDepth.get(depth) ?? []), member]);
   }
 
