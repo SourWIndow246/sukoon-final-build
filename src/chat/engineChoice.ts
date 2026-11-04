@@ -5,7 +5,7 @@
 import { AiEngine } from '../ai/AiEngine';
 import { getSupabase, readCachedUserId } from '../auth/supabase';
 import type { Db } from '../db/Db';
-import { getSetting } from '../db/settings';
+import { getSetting, setSetting } from '../db/settings';
 import type { CareEngine } from '../engine/CareEngine';
 import { PracticeEngine } from '../engine/PracticeEngine';
 
@@ -22,9 +22,25 @@ export async function aiReachable(): Promise<boolean> {
   return getSupabase() !== null && (await readCachedUserId()) !== null;
 }
 
-/** The engine for a new check-in: AI only when it is allowed and reachable. */
-export async function chooseEngineKind(db: Db): Promise<EngineKind> {
+/** The phone's own date as YYYY-MM-DD. */
+export function localDay(now: Date): string {
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
+}
+
+/**
+ * Remember that the smart chat reached its daily limit today, so the rest of today's check-ins use
+ * the practice chat and send nothing. The server counts by India's date; a phone in another time
+ * zone at worst tries once more the next morning and is told again.
+ */
+export async function restAiToday(db: Db, now: Date = new Date()): Promise<void> {
+  await setSetting(db, 'aiRestDay', localDay(now));
+}
+
+/** The engine for a new check-in: AI only when it is allowed, reachable and not resting today. */
+export async function chooseEngineKind(db: Db, now: Date = new Date()): Promise<EngineKind> {
   if ((await readAiChoice(db)) !== 'on') return 'practice';
+  if ((await getSetting(db, 'aiRestDay')) === localDay(now)) return 'practice';
   return (await aiReachable()) ? 'ai' : 'practice';
 }
 

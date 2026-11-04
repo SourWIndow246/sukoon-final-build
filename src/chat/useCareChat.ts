@@ -21,7 +21,9 @@ import {
   type OpenSession,
   type ResumeOffer,
 } from './careSession';
-import { chooseEngineKind, type EngineKind } from './engineChoice';
+import { isAiLimitError } from '../ai/aiLimit';
+import { hasUrgentWords } from '../domain/urgent';
+import { chooseEngineKind, restAiToday, type EngineKind } from './engineChoice';
 
 export type ChatMessage = {
   /** Stable for as long as the screen is open, so a bubble keeps its place and its animation. */
@@ -39,8 +41,9 @@ export type ChatStatus = 'loading' | 'missing' | 'failed' | 'resume' | 'chatting
 /**
  * `save`: the answer could not be saved, so nothing was sent. `reply`: the answer is saved and
  * shown, but the reply to it could not be worked out or saved; `retry()` picks up from there.
+ * `limit`: the smart chat has used today's replies; `carryOnPractice()` is the way on.
  */
-export type ChatError = 'save' | 'reply';
+export type ChatError = 'save' | 'reply' | 'limit';
 
 export type CareChat = {
   status: ChatStatus;
@@ -79,6 +82,8 @@ export type CareChat = {
   startFresh: () => Promise<void>;
   /** After a result: begin another check-in, with a fresh engine of the kind chosen now. */
   startNew: () => Promise<void>;
+  /** At the smart chat's daily limit: begin a practice check-in, leaving the smart one unfinished. */
+  carryOnPractice: () => Promise<void>;
 };
 
 /** The next step of a reply that did not finish. */
@@ -119,6 +124,8 @@ type Live = {
   finished: boolean;
   pending: Pending | null;
   offer: ResumeOffer | null;
+  /** The smart chat hit its daily limit in this check-in, so nothing more is sent from it. */
+  resting: boolean;
 };
 
 const freshLive = (): Live => ({
@@ -129,6 +136,7 @@ const freshLive = (): Live => ({
   finished: false,
   pending: null,
   offer: null,
+  resting: false,
 });
 
 /**
@@ -191,6 +199,7 @@ export function useCareChat(memberId: string, makeEngine: (kind: EngineKind) => 
         // A saved answer whose reply could not be worked out: `retry` picks up from there.
         pending: session.unanswered === undefined ? null : { kind: 'reply', text: session.unanswered },
         offer: null,
+        resting: false,
       };
       setStatus(runId, 'chatting', {
         kind: session.kind,
@@ -277,7 +286,15 @@ export function useCareChat(memberId: string, makeEngine: (kind: EngineKind) => 
       if (step.kind === 'reply') {
         try {
           turn = await engine.reply(step.text);
-        } catch {
+        } catch (error) {
+          if (isAiLimitError(error)) {
+            // The answer stays saved in this check-in, unanswered, for another day.
+            live.current.resting = true;
+            live.current.pending = null;
+            await restAiToday(db).catch(() => undefined);
+            patch(runId, { error: 'limit' });
+            return;
+          }
           live.current.pending = step;
           patch(runId, { error: 'reply' });
           return;
@@ -315,8 +332,11 @@ export function useCareChat(memberId: string, makeEngine: (kind: EngineKind) => 
     (raw: string) =>
       exclusive(async (runId) => {
         const text = raw.trim();
-        const { status, checkinId, finished, pending } = live.current;
+        const { status, checkinId, finished, pending, resting } = live.current;
+        // After the limit only an emergency is taken here: the engine turns it red on the phone,
+        // without sending it anywhere. Anything else waits for the practice chat.
         if (text === '' || status !== 'chatting' || checkinId === null || finished || pending !== null) return false;
+        if (resting && !hasUrgentWords(text)) return false;
 
         patch(runId, { error: null });
         try {
@@ -408,6 +428,24 @@ export function useCareChat(memberId: string, makeEngine: (kind: EngineKind) => 
     [db, exclusive, setStatus, show],
   );
 
+  const carryOnPractice = useCallback(
+    () =>
+      exclusive(async (runId) => {
+        const { member } = live.current;
+        if (member === null || !live.current.resting) return;
+        try {
+          const startLanguage = await readStartLanguage(db);
+          show(
+            runId,
+            await beginCheckin(db, member, makeEngineRef.current('practice'), 'practice', startLanguage, await currentWeather(db)),
+          );
+        } catch {
+          setStatus(runId, 'failed');
+        }
+      }, undefined),
+    [db, exclusive, setStatus, show],
+  );
+
   const lang = useMemo(
     () =>
       conversationLanguage(
@@ -418,7 +456,7 @@ export function useCareChat(memberId: string, makeEngine: (kind: EngineKind) => 
   );
 
   const { turn } = state;
-  const waitingForRetry = state.error === 'reply';
+  const waitingForRetry = state.error === 'reply' || state.error === 'limit';
 
   return {
     status: state.status,
@@ -439,5 +477,6 @@ export function useCareChat(memberId: string, makeEngine: (kind: EngineKind) => 
     continueLast,
     startFresh,
     startNew,
+    carryOnPractice,
   };
 }

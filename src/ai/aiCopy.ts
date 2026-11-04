@@ -7,6 +7,10 @@ import type { Lang } from '../domain/types';
 export const AI_RESULT_TAG = 'AI suggestion — not a medical assessment';
 
 /** The banner at the top of an AI chat. */
+/** The chat's notice once the account has used today's smart-chat replies. */
+export const AI_RESTING = 'Smart chat is resting until tomorrow. You can carry on with the practice chat.';
+export const AI_CARRY_ON = 'Carry on with practice chat';
+
 export const AI_BANNER = 'Smart chat by AI — not a doctor';
 
 /** The banner again in the person's language, shown beneath the English one. English needs none. */

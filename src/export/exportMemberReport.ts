@@ -2,18 +2,43 @@
 // built on the phone and goes nowhere on its own: it only leaves when the person picks an app
 // to send it to.
 
+import { File } from 'expo-file-system';
 import * as Print from 'expo-print';
 import * as Sharing from 'expo-sharing';
 
+import { relationOf } from '../ai/AiEngine';
 import { listCheckins, messagesFor } from '../db/checkins';
 import type { Db } from '../db/Db';
 import { getMember } from '../db/members';
 import { listPrescriptions } from '../db/prescriptions';
 import { memberReportHtml, type ReportCheckin } from './pdf';
+import { reportFileName } from './reportName';
 import { deleteReportFile, deleteSavedReports, rememberReport } from './reportFiles';
 
 /** What the share sheet is called, so the person knows who this is for. */
 export const SHARE_TITLE = 'Share with your doctor';
+
+/** A4 in points, the paper Indian clinics print on. */
+const A4 = { width: 595, height: 842 };
+
+/**
+ * Give the printed file its readable name, next to where it was printed. Returns where the file now
+ * is: the printed address itself if it could not be renamed, so the export still goes ahead. Sukoon's
+ * own earlier reports are already gone by now (deleteSavedReports), so a file that still has the
+ * name is not Sukoon's, and is left alone.
+ */
+async function rename(uri: string, name: string, leftBehind: string[]): Promise<string> {
+  try {
+    const target = new File(uri.slice(0, uri.lastIndexOf('/') + 1) + name);
+    if (target.uri === uri || target.exists) return uri;
+    await new File(uri).copy(target);
+    // A printed copy that will not go is still Sukoon's to clear: it is remembered with the new one.
+    if (!deleteReportFile(uri)) leftBehind.push(uri);
+    return target.uri;
+  } catch {
+    return uri;
+  }
+}
 
 /** What the screen says when the PDF could not be made or shared. */
 export const EXPORT_FAILED = "Couldn't make the PDF. Please try again.";
@@ -49,8 +74,12 @@ export async function exportMemberReport(db: Db, memberId: string, now: Date = n
 
     const prescriptions = await listPrescriptions(db, memberId);
 
-    const { uri } = await Print.printToFileAsync({ html: memberReportHtml(member, entries, now, prescriptions) });
+    const printed = await Print.printToFileAsync({ html: memberReportHtml(member, entries, now, prescriptions), ...A4 });
+    const leftBehind: string[] = [];
+    // The relation, with any name in it taken out, the same as the smart chat is sent.
+    const uri = await rename(printed.uri, reportFileName(relationOf(member), now), leftBehind);
     try {
+      for (const left of leftBehind) await rememberReport(db, left);
       await rememberReport(db, uri);
     } catch {
       // Nothing would know to delete it later, so it must not be left behind.
