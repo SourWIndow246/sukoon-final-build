@@ -177,3 +177,6 @@ releases/*.apk
 
 # Maestro screenshots (takeScreenshot writes them to the folder it is run from)
 /[0-9][0-9]-*.png
+
+# Build output of the local native module (modules/sukoon-kdf)
+/modules/*/android/build/
