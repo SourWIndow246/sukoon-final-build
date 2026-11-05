@@ -82,7 +82,10 @@ export type CareChat = {
   startFresh: () => Promise<void>;
   /** After a result: begin another check-in, with a fresh engine of the kind chosen now. */
   startNew: () => Promise<void>;
-  /** At the smart chat's daily limit: begin a practice check-in, leaving the smart one unfinished. */
+  /**
+   * At the smart chat's daily limit, or when it could not reply: begin a practice check-in, leaving
+   * the smart one unfinished.
+   */
   carryOnPractice: () => Promise<void>;
 };
 
@@ -126,6 +129,8 @@ type Live = {
   offer: ResumeOffer | null;
   /** The smart chat hit its daily limit in this check-in, so nothing more is sent from it. */
   resting: boolean;
+  /** Which engine runs this check-in. */
+  kind: EngineKind | null;
 };
 
 const freshLive = (): Live => ({
@@ -137,6 +142,7 @@ const freshLive = (): Live => ({
   pending: null,
   offer: null,
   resting: false,
+  kind: null,
 });
 
 /**
@@ -200,6 +206,7 @@ export function useCareChat(memberId: string, makeEngine: (kind: EngineKind) => 
         pending: session.unanswered === undefined ? null : { kind: 'reply', text: session.unanswered },
         offer: null,
         resting: false,
+        kind: session.kind,
       };
       setStatus(runId, 'chatting', {
         kind: session.kind,
@@ -431,8 +438,10 @@ export function useCareChat(memberId: string, makeEngine: (kind: EngineKind) => 
   const carryOnPractice = useCallback(
     () =>
       exclusive(async (runId) => {
-        const { member } = live.current;
-        if (member === null || !live.current.resting) return;
+        const { member, resting, kind, pending } = live.current;
+        // At the daily limit, or when a smart chat could not reply: never from a practice chat.
+        const replyFailed = kind === 'ai' && pending?.kind === 'reply';
+        if (member === null || (!resting && !replyFailed)) return;
         try {
           const startLanguage = await readStartLanguage(db);
           show(
