@@ -62,5 +62,6 @@ Settings → **Easy reading** on. Tap the sun/moon on Home.
 
 - **No internet:** turn off Smart chat. The practice chat runs fully offline, with the same safety rules.
 - **"Smart chat is resting until tomorrow":** that's the daily limit of 30 AI replies. Tap **Carry on with practice chat**.
+- **"Sukoon couldn't reply just now":** Google's AI is busy. Tap **Try again** once; if it fails again, tap **Carry on with practice chat**. Failed tries don't count towards the 30.
 - **The mic doesn't appear:** the phone has no speech service. Type the answer instead.
 - **After the demo:** Settings → Demo → **Remove sample family**.

@@ -1,11 +1,14 @@
 // The backup file's lock. The family's data is sealed with AES-256-GCM under a key made from the
-// person's password with PBKDF2-SHA256, using the audited pure-JS noble libraries (no native code).
+// person's password with PBKDF2-SHA256: natively when the app has its small Kotlin module, else with
+// the audited pure-JS noble libraries.
 // GCM also checks the file: a wrong password, or any change to the file, fails to open rather than
 // giving back damaged data. Pure functions: the random bytes are passed in.
 
 import { gcm } from '@noble/ciphers/aes.js';
 import { pbkdf2Async } from '@noble/hashes/pbkdf2.js';
 import { sha256 } from '@noble/hashes/sha2.js';
+
+import { nativeKdf } from './nativeKdf';
 
 export const BACKUP_FORMAT = 'sukoon-backup';
 export const BACKUP_VERSION = 1;
@@ -109,8 +112,19 @@ export function utf8Text(bytes: Uint8Array): string {
   return parts.join('');
 }
 
+/** The key, made natively when the app has the module (see nativeKdf.ts), else in JavaScript. */
 async function keyFrom(password: string, salt: Uint8Array, iterations: number): Promise<Uint8Array> {
-  return pbkdf2Async(sha256, utf8Bytes(password), salt, { c: iterations, dkLen: KEY_BYTES });
+  const bytes = utf8Bytes(password);
+  const native = nativeKdf();
+  if (native !== null) {
+    try {
+      const key = fromBase64(await native.pbkdf2Sha256(toBase64(bytes), toBase64(salt), iterations, KEY_BYTES));
+      if (key.length === KEY_BYTES) return key;
+    } catch {
+      // The slow way below still gives the same key.
+    }
+  }
+  return pbkdf2Async(sha256, bytes, salt, { c: iterations, dkLen: KEY_BYTES });
 }
 
 export type SealOptions = {
