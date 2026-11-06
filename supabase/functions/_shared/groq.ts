@@ -155,6 +155,8 @@ export async function askGroq(
       console.error(`groq ${model} empty`);
       return { retryable: true, busy: true };
     }
+    // Which service answered, and nothing else, so the logs show whether Groq is carrying the load.
+    console.log(`groq ${model} ok`);
     return { text };
   } catch (error) {
     const timedOut = (error as { name?: string } | null)?.name === 'TimeoutError';

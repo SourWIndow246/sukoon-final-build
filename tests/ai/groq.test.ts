@@ -186,9 +186,12 @@ describe('askGroq', () => {
   it('posts the chat request with the key and gives back the answer', async () => {
     const fetchMock = respond(200, { choices: [{ message: { content: '{"message":"Hi","options":[],"done":false,"result":null}' } }] });
 
+    const logs = jest.spyOn(console, 'log').mockImplementation(() => undefined);
     const reply = await askGroq('test-key', 'g/one', gemini, 5000);
 
     expect(reply).toEqual({ text: '{"message":"Hi","options":[],"done":false}' });
+    expect(logs.mock.calls).toEqual([['groq g/one ok']]);
+    logs.mockRestore();
     const [url, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit];
     expect(url).toBe('https://api.groq.com/openai/v1/chat/completions');
     expect((init.headers as Record<string, string>).authorization).toBe('Bearer test-key');
