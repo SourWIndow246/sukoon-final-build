@@ -1,8 +1,10 @@
 import { useEffect, useState } from 'react';
-import { StyleSheet, View } from 'react-native';
+import { Linking, StyleSheet, View } from 'react-native';
 import { useRouter } from 'expo-router';
 
+import { reportReplyUrl } from '../ai/reportReply';
 import { useDb } from '../db/DbProvider';
+import { CONTACT_EMAIL } from '../legal/links';
 import { getMember } from '../db/members';
 import { getSetting, setSetting } from '../db/settings';
 import { SAVE_FAILED } from '../settings/settingsCopy';
@@ -81,6 +83,16 @@ function CareChat({ memberId, close }: { memberId: string; close: () => void }) 
     }
   }
 
+  // Report the latest AI reply (and the result, once there is one) by email. Nothing is sent unless
+  // the person sends it from their email app.
+  function reportLatest() {
+    const latest = [...chat.messages].reverse().find((message) => message.role === 'assistant');
+    const result = chat.result ? { light: chat.result.light, heading: chat.result.heading } : undefined;
+    Linking.openURL(reportReplyUrl(latest?.text ?? '', result)).catch(() =>
+      toast.show(`No email app found. Write to ${CONTACT_EMAIL}.`),
+    );
+  }
+
   if (chat.status === 'loading') return <Screen>{null}</Screen>;
   if (chat.status === 'missing') return <Problem title="We couldn't find this person." onBack={close} />;
   if (chat.status === 'failed') {
@@ -100,7 +112,7 @@ function CareChat({ memberId, close }: { memberId: string; close: () => void }) 
       <Screen>
         <View style={styles.top}>
           <ChatHeader member={chat.member} onBack={close} speaker={{ on: autoRead, onToggle: () => void toggleSpeaker() }} />
-          {chat.kind === 'ai' ? <AiBanner lang={chat.lang} /> : <PracticeBanner lang={chat.lang} />}
+          {chat.kind === 'ai' ? <AiBanner lang={chat.lang} onReport={reportLatest} /> : <PracticeBanner lang={chat.lang} />}
         </View>
         {chat.status === 'resume' && chat.resumable !== null ? (
           <ResumePrompt

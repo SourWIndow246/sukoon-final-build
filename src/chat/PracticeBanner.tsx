@@ -2,10 +2,11 @@ import type { ComponentType } from 'react';
 import { StyleSheet, View } from 'react-native';
 import { FlaskConical, Sparkles } from 'lucide-react-native';
 
-import { AI_BANNER, aiNote } from '../ai/aiCopy';
+import { AI_BANNER, AI_REPORT, aiNote } from '../ai/aiCopy';
 import type { Lang } from '../domain/types';
 import { useTheme } from '../theme/ThemeProvider';
 import { tokens } from '../theme/tokens';
+import { Button } from '../ui/Button';
 import { Text } from '../ui/Text';
 import { PRACTICE_BANNER, practiceNote } from './chatCopy';
 
@@ -16,10 +17,12 @@ type NoticeProps = {
   /** The fixed English words, then a line in the person's language if there is one. */
   lines: string[];
   testID: string;
+  /** A small action at the end of the notice, when there is one. */
+  action?: { label: string; onPress: () => void };
 };
 
 /** A permanent notice at the top of a chat. */
-function Notice({ icon: Icon, lines, testID }: NoticeProps) {
+function Notice({ icon: Icon, lines, testID, action }: NoticeProps) {
   const { c } = useTheme();
 
   return (
@@ -32,6 +35,7 @@ function Notice({ icon: Icon, lines, testID }: NoticeProps) {
           </Text>
         ))}
       </View>
+      {action ? <Button label={action.label} variant="ghost" onPress={action.onPress} /> : null}
     </View>
   );
 }
@@ -42,10 +46,20 @@ export function PracticeBanner({ lang }: { lang: Lang }) {
   return <Notice icon={FlaskConical} lines={note === null ? [PRACTICE_BANNER] : [PRACTICE_BANNER, note]} testID="practice-banner" />;
 }
 
-/** The permanent notice on a smart (AI) chat. The English wording is fixed; Hindi and Hinglish add a line beneath. */
-export function AiBanner({ lang }: { lang: Lang }) {
+/**
+ * The permanent notice on a smart (AI) chat. The English wording is fixed; Hindi and Hinglish add a
+ * line beneath. `onReport` reports the latest reply.
+ */
+export function AiBanner({ lang, onReport }: { lang: Lang; onReport: () => void }) {
   const note = aiNote(lang);
-  return <Notice icon={Sparkles} lines={note === null ? [AI_BANNER] : [AI_BANNER, note]} testID="ai-banner" />;
+  return (
+    <Notice
+      icon={Sparkles}
+      lines={note === null ? [AI_BANNER] : [AI_BANNER, note]}
+      testID="ai-banner"
+      action={{ label: AI_REPORT, onPress: onReport }}
+    />
+  );
 }
 
 const styles = StyleSheet.create({

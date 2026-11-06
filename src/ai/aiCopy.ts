@@ -12,6 +12,8 @@ export const AI_RESTING = 'Smart chat is resting until tomorrow. You can carry o
 export const AI_CARRY_ON = 'Carry on with practice chat';
 
 export const AI_BANNER = 'Smart chat by AI — not a doctor';
+/** Opens the email app to report the latest AI reply (Google Play asks for a way to flag AI text). */
+export const AI_REPORT = 'Report a reply';
 
 /** The banner again in the person's language, shown beneath the English one. English needs none. */
 export function aiNote(lang: Lang): string | null {
