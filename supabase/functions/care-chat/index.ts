@@ -1,18 +1,20 @@
-// care-chat: the Sukoon AI care chat. Checks the caller, asks Google Gemini for the next turn and
-// returns it after the shared safety filters. Deno runtime; the logic, including the retry flow
-// (nextTurn), lives in ../_shared/careChat.ts and is tested there.
+// care-chat: the Sukoon AI care chat. Checks the caller, asks Groq (then Google Gemini when Groq
+// cannot answer) for the next turn and returns it after the shared safety filters. Deno runtime;
+// the logic, including the retry flow (nextTurn), lives in ../_shared/careChat.ts and is tested there.
 //
 // Privacy: never log the request, the model text or any key. Only short status reasons are logged.
 import { DAILY_LIMIT_ERROR, answeredCount, geminiBody, nextTurn, validateRequest } from '../_shared/careChat.ts';
 import type { AskResult } from '../_shared/careChat.ts';
 import { askModels, geminiModels, isBusyStatus } from '../_shared/gemini.ts';
 import type { ModelReply } from '../_shared/gemini.ts';
+import { DEFAULT_GROQ_CHAT_MODEL, askGroq, groqModel, modelTargets } from '../_shared/groq.ts';
+import type { ModelTarget } from '../_shared/groq.ts';
 import { countedReply } from '../_shared/usage.ts';
 
 const MAX_BODY_BYTES = 200000;
 const AUTH_TIMEOUT_MS = 5000;
 // At most two asks (an early red's second look is shorter), inside the phone's wait. A busy model
-// answers at once, so moving on to a fallback model adds little to that.
+// answers at once, so moving on to a fallback model adds little to that. Used for Groq too.
 const GEMINI_TIMEOUT_MS = 15000;
 
 function json(status: number, body: unknown): Response {
@@ -165,8 +167,18 @@ Deno.serve(async (request: Request): Promise<Response> => {
     const userId = await signedInUser(authorization);
     if (userId === null) return json(401, { error: 'not signed in' });
 
-    const apiKey = Deno.env.get('GEMINI_API_KEY');
-    if (!apiKey) return json(503, { error: 'not configured' });
+    // Either key is enough; with both, Groq is asked first.
+    const geminiKey = Deno.env.get('GEMINI_API_KEY') ?? '';
+    const groqKey = Deno.env.get('GROQ_API_KEY') ?? '';
+    const targets = modelTargets(
+      groqKey ? groqModel(Deno.env.get('GROQ_MODEL'), DEFAULT_GROQ_CHAT_MODEL) : null,
+      geminiKey ? geminiModels(Deno.env.get('GEMINI_MODEL'), Deno.env.get('GEMINI_FALLBACK_MODELS')) : [],
+    );
+    if (targets.length === 0) return json(503, { error: 'not configured' });
+    const askTarget = (target: ModelTarget, b: object, timeoutMs: number = GEMINI_TIMEOUT_MS): Promise<ModelReply> =>
+      target.provider === 'groq'
+        ? askGroq(groqKey, target.model, b, timeoutMs)
+        : askGemini(geminiKey, target.model, b, timeoutMs);
 
     let payload: unknown;
     try {
@@ -179,9 +191,8 @@ Deno.serve(async (request: Request): Promise<Response> => {
 
     // Counted only for a request that would reach the model, so a malformed one costs nothing, and
     // given back when no answer came.
-    const models = geminiModels(Deno.env.get('GEMINI_MODEL'), Deno.env.get('GEMINI_FALLBACK_MODELS'));
     const ask = (b: object, options?: { timeoutMs?: number }): Promise<AskResult> =>
-      askModels((model, mb, timeoutMs) => askGemini(apiKey, model, mb, timeoutMs), models, b, options?.timeoutMs);
+      askModels(askTarget, targets, b, options?.timeoutMs);
     const body = geminiBody(req) as { contents: unknown[] };
     const outcome = await countedReply(
       () => withinDailyLimit(authorization as string),
