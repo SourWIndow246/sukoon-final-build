@@ -3,6 +3,7 @@
 // the sign-in screen is the route guard's job and is proved in tests/auth/settingsSignOut.test.tsx.
 
 
+import { Linking } from 'react-native';
 import { fireEvent, screen, waitFor } from '@testing-library/react-native';
 
 import { DISCLAIMER } from '../../src/auth/consent';
@@ -18,8 +19,9 @@ jest.mock('../../src/db/DbProvider', () => jest.requireActual('./currentDb').dbP
 jest.mock('expo-file-system', () => jest.requireActual('../export/fakeFileSystem').fileSystemMock);
 
 const mockSignOut = jest.fn();
+const mockDeleteAccount = jest.fn();
 jest.mock('../../src/auth/SessionProvider', () => ({
-  useSession: () => ({ userId: 'user-1', loading: false, signOut: mockSignOut }),
+  useSession: () => ({ userId: 'user-1', loading: false, signOut: mockSignOut, deleteAccount: mockDeleteAccount }),
 }));
 
 let db: OpenDb;
@@ -36,6 +38,7 @@ beforeEach(async () => {
   db = await freshDb();
   resetFiles();
   mockSignOut.mockReset().mockResolvedValue(undefined);
+  mockDeleteAccount.mockReset().mockResolvedValue(undefined);
 });
 
 afterEach(async () => {
@@ -60,6 +63,7 @@ describe('Settings: what is on the page', () => {
       'Backup',
       'Demo',
       'About Sukoon',
+      'Your account',
     ]);
     expect(screen.getByRole('tab', { name: 'Settings' })).toBeSelected();
   });
@@ -185,6 +189,65 @@ describe('Settings: no plan', () => {
 
     expect(screen.queryByRole('header', { name: 'Plan' })).not.toBeOnTheScreen();
     expect(screen.queryByText(/Plus/)).not.toBeOnTheScreen();
+  });
+});
+
+describe('Settings: Your account', () => {
+  const BODY =
+    'This deletes your Sukoon account and everything Sukoon keeps on this phone: your family, check-ins, prescriptions and photos. It cannot be undone. Make a backup first if you want to keep anything.';
+
+  async function openDeleteSheet() {
+    await openSettings();
+    await fireEvent.press(await screen.findByRole('button', { name: 'Delete my account' }));
+    expect(await screen.findByText(BODY)).toBeOnTheScreen();
+  }
+
+  it('opens the privacy policy in the browser', async () => {
+    const open = jest.spyOn(Linking, 'openURL').mockResolvedValue(undefined);
+    await openSettings();
+
+    await fireEvent.press(await screen.findByRole('button', { name: 'Privacy policy' }));
+
+    expect(open).toHaveBeenCalledWith('https://sourwindow246.github.io/sukoon-privacy/');
+  });
+
+  it('says what deleting removes, and waits for DELETE to be typed', async () => {
+    await openDeleteSheet();
+
+    expect(screen.getByRole('button', { name: 'Delete everything' })).toBeDisabled();
+    await fireEvent.changeText(screen.getByLabelText('Type DELETE to confirm'), 'delete');
+
+    expect(screen.getByRole('button', { name: 'Delete everything' })).toBeEnabled();
+    expect(mockDeleteAccount).not.toHaveBeenCalled();
+  });
+
+  it('deletes the account once confirmed', async () => {
+    await openDeleteSheet();
+    await fireEvent.changeText(screen.getByLabelText('Type DELETE to confirm'), 'DELETE');
+
+    await fireEvent.press(screen.getByRole('button', { name: 'Delete everything' }));
+
+    await waitFor(() => expect(mockDeleteAccount).toHaveBeenCalledTimes(1));
+  });
+
+  it('shows why it could not delete, and keeps the sheet open to try again', async () => {
+    mockDeleteAccount.mockRejectedValue(new Error("Couldn't reach the server. Check your internet and try again."));
+    await openDeleteSheet();
+    await fireEvent.changeText(screen.getByLabelText('Type DELETE to confirm'), 'DELETE');
+
+    await fireEvent.press(screen.getByRole('button', { name: 'Delete everything' }));
+
+    expect(await screen.findByText("Couldn't reach the server. Check your internet and try again.")).toBeOnTheScreen();
+    expect(screen.getByRole('button', { name: 'Delete everything' })).toBeEnabled();
+  });
+
+  it('changes nothing when the person keeps their account', async () => {
+    await openDeleteSheet();
+
+    await fireEvent.press(screen.getByRole('button', { name: 'Keep my account' }));
+
+    await waitFor(() => expect(screen.queryByText(BODY)).not.toBeOnTheScreen());
+    expect(mockDeleteAccount).not.toHaveBeenCalled();
   });
 });
 

@@ -24,3 +24,15 @@ export const SIGN_OUT_FAILED = "Couldn't log out. Please try again.";
 
 export const SAVE_FAILED = 'Could not save your choice. Please try again.';
 export const LOAD_FAILED = 'Your settings could not be loaded.';
+
+export const ACCOUNT = 'Your account';
+export const PRIVACY_POLICY = 'Privacy policy';
+export const DELETE_ACCOUNT = 'Delete my account';
+export const DELETE_ACCOUNT_TITLE = 'Delete your account?';
+export const DELETE_ACCOUNT_BODY =
+  'This deletes your Sukoon account and everything Sukoon keeps on this phone: your family, check-ins, prescriptions and photos. It cannot be undone. Make a backup first if you want to keep anything.';
+/** The word to type, and the field's name for a screen reader. */
+export const DELETE_WORD = 'DELETE';
+export const DELETE_WORD_LABEL = 'Type DELETE to confirm';
+export const DELETE_CONFIRM = 'Delete everything';
+export const KEEP_ACCOUNT = 'Keep my account';

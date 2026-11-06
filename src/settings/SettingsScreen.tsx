@@ -10,6 +10,7 @@ import { Screen } from '../ui/Screen';
 import { Text } from '../ui/Text';
 import { useFocusLoad } from '../ui/useFocusLoad';
 import { AboutSection } from './AboutSection';
+import { AccountSection } from './AccountSection';
 import { AiChatSection } from './AiChatSection';
 import { AppearanceSection } from './AppearanceSection';
 import { BackupSection } from './BackupSection';
@@ -30,7 +31,7 @@ async function loadSettings(db: Db): Promise<SavedSettings> {
 /**
  * Settings: Log out first, then how the app looks, how big the text is, and whether chats check the
  * local weather, whether chats may use the smart (AI) chat, then which language new chats start in,
- * backups, the sample family, and what Sukoon is. The language is read again each time the tab comes
+ * backups, the sample family, what Sukoon is, and the account (privacy policy, delete). The language is read again each time the tab comes
  * back into view. The look and text size are the theme's own, so they need no reading.
  */
 export function SettingsScreen() {
@@ -59,6 +60,7 @@ export function SettingsScreen() {
         <BackupSection />
         <DemoSection />
         <AboutSection />
+        <AccountSection />
       </View>
     </Screen>
   );
