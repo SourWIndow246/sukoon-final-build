@@ -1,0 +1,120 @@
+# Publishing Sukoon on Google Play
+
+What is ready in the app, what only you can do, and draft answers for every Play Console form. Rules
+checked on 6 November 2026; Google changes them often, so read each form's own help text as you go.
+
+## Ready in the app
+
+| Play requirement | Where |
+|---|---|
+| Permanent package name | `in.sukoon.app` (app.json). Preview installs (`in.sukoon.finalbuild`) become a separate app: move data with a backup and restore. |
+| Version | 1.4.0, versionCode 14. Raise `versionCode` by at least 1 for every upload. |
+| Target Android 16 (API 36), needed from 31 Aug 2026 | Expo SDK 58 / React Native already target 36. |
+| Signed AAB, not APK | `scripts\build-apk.ps1 -Bundle -Prebuild` (needs your upload key, below). |
+| Delete account inside the app | Settings → Your account → Delete my account (server function `delete-account`). |
+| Account deletion web page | https://sourwindow246.github.io/sukoon-privacy/delete-account.html |
+| Privacy policy | https://sourwindow246.github.io/sukoon-privacy/ (also linked in Settings → Your account) |
+| Report AI-written replies | "Report a reply" on the smart chat's notice; opens email to lifesigns.comms@gmail.com. |
+| No pretend payments | The Plus demo switch and paywall are gone; everything is free. |
+| No development permissions | `SYSTEM_ALERT_WINDOW` is blocked. |
+| Health disclaimer | "Not a doctor" on every chat, result and the first-run disclaimer. |
+
+## Only you can do these
+
+1. **Play Console account**: https://play.google.com/console/signup. One-time US$25 fee and identity
+   verification (usually 1–3 days). Choose a *personal* account unless you have a registered business.
+2. **Your upload key**, once, on your computer:
+   ```
+   powershell -ExecutionPolicy Bypass -File scripts\make-upload-key.ps1
+   ```
+   It asks for a password only you know and saves `%USERPROFILE%\.sukoon\upload-key.jks` and
+   `upload-signing.properties`. Back both up privately. Never commit them or paste them anywhere.
+   When Play Console asks, keep **Play App Signing** on (Google holds the app signing key; yours only
+   proves uploads are yours, and can be reset if lost).
+3. **Build the bundle**:
+   ```
+   powershell -ExecutionPolicy Bypass -File scripts\build-apk.ps1 -Bundle -Prebuild
+   ```
+   Upload `releases\Sukoon-1.4.0.aab`. Afterwards run `git checkout -- package.json` (prebuild edits it).
+4. **Closed test**: new personal accounts need at least **12 testers opted in for 14 days in a row**
+   before production. Create a closed testing track, add testers' Gmail addresses (or a Google Group),
+   share the opt-in link, and ask them to keep the app installed and open it now and then.
+5. **Fill in the forms** below, then apply for production. Review usually takes a few days.
+6. **Before real users arrive** (see "Server" below): switch off Gemini's free tier, and set up an email
+   sender for sign-in codes.
+
+## Server, before going public
+
+- **Gemini free tier**: Google's free terms do not allow personal or health data, and say Google may use
+  what is sent to improve its products. For a public release set the Supabase secret
+  `GEMINI_FALLBACK_MODELS=none` and remove `GEMINI_API_KEY` (or move to a paid Gemini key), so Groq
+  answers alone. Then update the privacy policy (section 3 and 4) and the in-app consent wording to
+  drop Gemini; ask me and I will.
+- **Groq free tier**: about 1,000 chat requests a day for the whole app (30 smart replies per person
+  per day), so roughly 30 heavy users a day. Watch the Groq console; it is the first thing to pay for.
+- **Sign-in emails**: Supabase's built-in email sender is for testing and allows only a few emails an
+  hour. Before testers start, add your own SMTP sender in Supabase → Authentication → Emails (several
+  providers have a free tier).
+- **Supabase free plan** pauses a project after a week with no activity; the closed test keeps it busy.
+
+## Draft answers for Play Console
+
+### App details
+- **App name** (30 max): `Sukoon – Family Health Helper`
+- **Short description** (80 max): `Know how worried to be when family is unwell. Hindi, Hinglish or English.`
+- **Category**: Medical (or Health & Fitness). **Tags**: health, family.
+- **Contact email**: lifesigns.comms@gmail.com. **Privacy policy**: the URL above.
+- **Full description** (draft):
+
+  > When someone at home feels unwell, Sukoon helps you work out how worried to be and what to do next.
+  >
+  > • A calm chat asks one simple question at a time, emergency signs first, and ends with a clear
+  >   traffic light: care at home, see a doctor soon, or get urgent help now (call 112 / 108).
+  > • In Hindi, Hinglish or English, with voice typing and read-aloud.
+  > • Keep your family's health story in one place: conditions, allergies, medicines, past check-ins
+  >   and prescriptions, with a PDF to show your doctor.
+  > • Private by design: your family's details stay on your phone, encrypted. The optional smart chat
+  >   removes names before anything is sent.
+  > • Free. No ads.
+  >
+  > Sukoon is not a doctor and does not diagnose. In an emergency, call 112 or go to the nearest
+  > hospital.
+
+### Data safety
+- Does the app collect or share user data? **Yes.** Is all data encrypted in transit? **Yes.**
+  Can users request deletion? **Yes** (in the app, and the deletion page URL).
+- Collected (sent off the phone), none of it shared for advertising or sold:
+
+| Data type | Required? | Why | Notes |
+|---|---|---|---|
+| Personal info → Email address | Required | Account management | For sign-in. |
+| Health and fitness → Health info | Optional | App functionality | Smart chat and prescription reading, only after consent; sent to Groq / Gemini as service providers. |
+| Messages → Other in-app messages (or App activity → Other user-generated content) | Optional | App functionality | The chat conversation, for the smart chat. |
+| Photos and videos → Photos | Optional | App functionality | Prescription photos, only when the person asks Sukoon to read one. |
+| Location → Approximate location | Optional | App functionality | Only when local weather is on; sent to Open-Meteo, not stored. |
+| App activity → Other actions | Required | App functionality | Daily count of smart replies, for the free daily limit. |
+
+- Not collected by the app: voice (Android's own speech service turns it into text), contacts,
+  files, device IDs, analytics, crash data.
+
+### Health apps declaration
+- Sukoon offers **symptom guidance / triage suggestions** and **personal health records**. It does not
+  diagnose, treat, or connect to medical devices, and says so on every chat and result.
+- It does not use Health Connect.
+- Answer the regulatory questions honestly: Sukoon is not registered as a medical device. If Play asks
+  for proof of clearance for any feature, the safe path is to describe it as general wellness and
+  triage guidance with a disclaimer, which is what the app shows.
+
+### Other forms
+- **Target audience**: 18 and over. Not designed for children.
+- **Content rating** (IARC questionnaire): no violence, sexual content, gambling or user-to-user
+  sharing; mentions health topics. Expect a rating of "Everyone" / "3+" with no special descriptors.
+- **Ads**: No ads. **News app**: No. **Government app**: No. **Financial features**: None.
+- **App access**: sign-in uses an emailed code. Give reviewers a way in: a test email address you
+  control, with instructions to ask you for the code, or a reviewer account if Play asks for one.
+- **AI-generated content**: say the app uses AI to suggest triage questions and results, with in-app
+  reporting ("Report a reply") and safety filters that block medicine doses.
+
+### Store graphics you still need
+- App icon 512×512 PNG (from `assets/icon.png`), feature graphic 1024×500, and 2–8 phone screenshots
+  (Family, a chat, a result, History, Settings). Hindi or Hinglish screenshots help in India.
