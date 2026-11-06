@@ -9,10 +9,8 @@ import { getAnimatedStyle } from 'react-native-reanimated';
 
 import Family from '../../app/(tabs)/family';
 import MemberEdit from '../../app/member/edit';
-import Paywall from '../../app/paywall';
 import type { OpenDb } from '../../src/db/Db';
 import { getMember, listMembers, saveMember } from '../../src/db/members';
-import { setSetting } from '../../src/db/settings';
 import type { Member } from '../../src/domain/types';
 import { member } from '../db/fixtures';
 import { keyboard, onAndroid } from '../ui/keyboardEvents';
@@ -33,7 +31,6 @@ function MemberPage() {
 
 const routes = {
   '(tabs)/family': Family,
-  paywall: Paywall,
   'member/edit': MemberEdit,
   'member/[id]': MemberPage,
 };
@@ -786,46 +783,13 @@ describe('Edit a member', () => {
   });
 });
 
-describe('The free plan', () => {
-  async function addFive() {
-    for (let i = 1; i <= 5; i++) {
-      await saveMember(db, member({ id: `m${i}`, name: `Person ${i}`, age: 30 + i }));
-    }
-  }
-
-  it('sends a new member to the paywall when the five free places are taken', async () => {
-    await addFive();
-    await renderScreens(routes, '/member/edit');
-
-    expect(await screen.findByRole('button', { name: 'Try Plus (demo — no charge)' })).toBeOnTheScreen();
-    expect(screen).toHavePathname('/paywall');
-    expect(screen.queryByText(STEP_ONE)).not.toBeOnTheScreen();
-  });
-
-  it('opens the form for the fifth member', async () => {
-    for (let i = 1; i <= 4; i++) await saveMember(db, member({ id: `m${i}`, name: `Person ${i}`, age: 30 + i }));
+describe('No limit on the family', () => {
+  it('opens the form for a new member, however many there are already', async () => {
+    for (let i = 1; i <= 8; i++) await saveMember(db, member({ id: `m${i}`, name: `Person ${i}`, age: 30 + i }));
 
     await renderScreens(routes, '/member/edit');
 
     expect(await screen.findByText(STEP_ONE)).toBeOnTheScreen();
-  });
-
-  it('opens the form for a sixth member once Plus is on', async () => {
-    await addFive();
-    await setSetting(db, 'plus', '1');
-
-    await renderScreens(routes, '/member/edit');
-
-    expect(await screen.findByText(STEP_ONE)).toBeOnTheScreen();
-  });
-
-  it('still lets someone already in a full family be edited', async () => {
-    await addFive();
-
-    await renderScreens(routes, '/member/edit?id=m3');
-
-    expect(await screen.findByText(STEP_ONE)).toBeOnTheScreen();
-    expect(screen.getByLabelText('Name')).toHaveDisplayValue('Person 3');
   });
 });
 

@@ -4,7 +4,6 @@ import { fireEvent, screen } from '@testing-library/react-native';
 
 import type { OpenDb } from '../../src/db/Db';
 import { listMembers, saveMember } from '../../src/db/members';
-import { SAMPLE_NEEDS_ROOM } from '../../src/demo/sampleFamily';
 import { LOAD_SAMPLE, REMOVE_SAMPLE, SAMPLE_LOADED, SAMPLE_REMOVED } from '../../src/settings/DemoSection';
 import { member } from '../db/fixtures';
 import { closeDb, freshDb } from '../screens/currentDb';
@@ -42,15 +41,5 @@ describe('Settings: Demo', () => {
     await fireEvent.press(await screen.findByRole('button', { name: REMOVE_SAMPLE }));
     expect(await screen.findByText(SAMPLE_REMOVED)).toBeOnTheScreen();
     expect(await listMembers(db)).toEqual([]);
-  });
-
-  it('says it needs room when the free plan is nearly full', async () => {
-    await saveMember(db, member({ id: 'real' }));
-    await openSettings();
-
-    await fireEvent.press(await screen.findByRole('button', { name: LOAD_SAMPLE }));
-
-    expect(await screen.findByText(SAMPLE_NEEDS_ROOM)).toBeOnTheScreen();
-    expect(await listMembers(db)).toHaveLength(1);
   });
 });

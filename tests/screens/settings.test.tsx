@@ -2,9 +2,8 @@
 // in-memory database. Sign-out is the session's, so it is a mock here; that the app then lands on
 // the sign-in screen is the route guard's job and is proved in tests/auth/settingsSignOut.test.tsx.
 
-import { Text as NativeText } from 'react-native';
+
 import { fireEvent, screen, waitFor } from '@testing-library/react-native';
-import { testRouter } from 'expo-router/testing-library';
 
 import { DISCLAIMER } from '../../src/auth/consent';
 import { readStartLanguage } from '../../src/chat/careSession';
@@ -25,11 +24,7 @@ jest.mock('../../src/auth/SessionProvider', () => ({
 
 let db: OpenDb;
 
-function PaywallStandIn() {
-  return <NativeText>Paywall stand-in</NativeText>;
-}
-
-const routes = { ...tabRoutes, paywall: PaywallStandIn };
+const routes = tabRoutes;
 
 async function openSettings() {
   const view = await renderScreens(routes, '/settings');
@@ -51,7 +46,7 @@ afterEach(async () => {
 describe('Settings: what is on the page', () => {
   it('has a heading for each part, in order', async () => {
     await openSettings();
-    await screen.findByRole('header', { name: 'Plan' }); // language and plan appear once they are read
+    await screen.findByRole('header', { name: 'Chat language' }); // the language appears once it is read
 
     const headings = screen.getAllByRole('header').map((heading) => heading.props.children);
     expect(headings).toEqual([
@@ -62,7 +57,6 @@ describe('Settings: what is on the page', () => {
       'Use local weather',
       'Smart chat (AI)',
       'Chat language',
-      'Plan',
       'Backup',
       'Demo',
       'About Sukoon',
@@ -184,98 +178,13 @@ describe('Settings: Chat language', () => {
   });
 });
 
-describe('Settings: Plan', () => {
-  const planSwitch = () => screen.getByRole('switch', { name: 'Sukoon Plus, demo — no money is charged' });
-
-  it('says Free, with the switch off, and says plainly that nothing is charged', async () => {
+describe('Settings: no plan', () => {
+  it('has no plan or Plus switch: everything is free', async () => {
     await openSettings();
+    await screen.findByRole('header', { name: 'Chat language' });
 
-    expect(await screen.findByText('Free')).toBeOnTheScreen();
-    expect(planSwitch()).not.toBeChecked();
-    expect(screen.getByText('Demo — no money is charged.')).toBeOnTheScreen();
-    expect(screen.queryByText('Plus (demo)')).not.toBeOnTheScreen();
-  });
-
-  it('says Plus (demo), with the switch on, when Plus is on', async () => {
-    await setSetting(db, 'plus', '1');
-    await openSettings();
-
-    expect(await screen.findByText('Plus (demo)')).toBeOnTheScreen();
-    expect(planSwitch()).toBeChecked();
-    expect(screen.queryByText('Free')).not.toBeOnTheScreen();
-  });
-
-  it('turns Plus on by way of the paywall, and changes nothing itself', async () => {
-    await openSettings();
-    await screen.findByText('Free');
-
-    await fireEvent.press(planSwitch());
-
-    await waitFor(() => expect(screen).toHavePathname('/paywall'));
-    expect(await getSetting(db, 'plus')).toBeNull();
-  });
-
-  it('shows Plus when the person comes back from the paywall having turned it on', async () => {
-    await openSettings();
-    await screen.findByText('Free');
-    await fireEvent.press(planSwitch());
-    await waitFor(() => expect(screen).toHavePathname('/paywall'));
-
-    await setSetting(db, 'plus', '1');
-    await testRouter.back();
-
-    expect(await screen.findByText('Plus (demo)')).toBeOnTheScreen();
-    expect(planSwitch()).toBeChecked();
-  });
-
-  it('asks before turning Plus off, and a "no" changes nothing', async () => {
-    await setSetting(db, 'plus', '1');
-    await openSettings();
-    await screen.findByText('Plus (demo)');
-
-    await fireEvent.press(planSwitch());
-
-    expect(await screen.findByText('Turn off Plus? You will go back to the free plan. Nothing is deleted.')).toBeOnTheScreen();
-    expect(await getSetting(db, 'plus')).toBe('1');
-
-    await fireEvent.press(screen.getByRole('button', { name: 'No, keep Plus' }));
-
-    await waitFor(() =>
-      expect(screen.queryByText('Turn off Plus? You will go back to the free plan. Nothing is deleted.')).not.toBeOnTheScreen(),
-    );
-    expect(await getSetting(db, 'plus')).toBe('1');
-    expect(screen.getByText('Plus (demo)')).toBeOnTheScreen();
-    expect(screen).toHavePathname('/settings');
-  });
-
-  it('turns Plus off, saving 0, once it is confirmed', async () => {
-    await setSetting(db, 'plus', '1');
-    await openSettings();
-    await screen.findByText('Plus (demo)');
-
-    await fireEvent.press(planSwitch());
-    await fireEvent.press(await screen.findByRole('button', { name: 'Yes, turn off Plus' }));
-
-    expect(await screen.findByText('Free')).toBeOnTheScreen();
-    expect(await getSetting(db, 'plus')).toBe('0');
-    expect(planSwitch()).not.toBeChecked();
-    expect(await screen.findByText('Plus is off (demo)')).toBeOnTheScreen();
-  });
-
-  it('stays on Plus, and says so in the sheet, when it could not be turned off', async () => {
-    await setSetting(db, 'plus', '1');
-    await openSettings();
-    await screen.findByText('Plus (demo)');
-    await fireEvent.press(planSwitch());
-    const yes = await screen.findByRole('button', { name: 'Yes, turn off Plus' });
-    jest.spyOn(db, 'run').mockRejectedValue(new Error('disk full'));
-
-    await fireEvent.press(yes);
-
-    expect(await screen.findByText('Could not turn off Plus. Please try again.')).toBeOnTheScreen();
-    expect(await getSetting(db, 'plus')).toBe('1');
-    // Still asking, and Plus is still on, so the person can try again or say no.
-    expect(screen.getByRole('button', { name: 'No, keep Plus' })).toBeOnTheScreen();
+    expect(screen.queryByRole('header', { name: 'Plan' })).not.toBeOnTheScreen();
+    expect(screen.queryByText(/Plus/)).not.toBeOnTheScreen();
   });
 });
 

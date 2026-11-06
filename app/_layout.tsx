@@ -82,9 +82,7 @@ function ThemedRoot() {
           screenOptions={{ headerShown: false, contentStyle: { backgroundColor: c.bg } }}
           screenLayout={guardScreen}
         >
-          {/* Plus opens over whatever screen asked for it. */}
-          <Stack.Screen name="paywall" options={{ presentation: 'modal' }} />
-          {/* Adding or editing a family member also opens over the screen that asked for it. */}
+          {/* Adding or editing a family member opens over the screen that asked for it. */}
           <Stack.Screen name="member/edit" options={{ presentation: 'modal' }} />
           {/* So does adding a prescription from the Care chat tab. */}
           <Stack.Screen name="prescription/new" options={{ presentation: 'modal' }} />

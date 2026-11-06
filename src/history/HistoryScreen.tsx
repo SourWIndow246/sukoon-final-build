@@ -27,7 +27,6 @@ import {
 import { HistoryRow } from './HistoryRow';
 import { loadHistory } from './loadHistory';
 import { MemberFilter } from './MemberFilter';
-import { UnlockRow } from './UnlockRow';
 
 /** A link to this tab. A new object means a new link, even one that names the same person as before. */
 export type HistoryLink = {
@@ -152,7 +151,6 @@ export function HistoryScreen({ link }: HistoryScreenProps) {
             </View>
           )}
 
-          {data.locked ? <UnlockRow /> : null}
         </View>
       )}
       <DeleteCheckinSheet

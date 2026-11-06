@@ -4,7 +4,7 @@ import type { Db } from './Db';
 
 /**
  * `appearance`: dark / light / system. `language`: English / Hindi / Hinglish.
- * `plus`: the demo plan switch. `reportFiles`: a JSON list of the doctor-report PDFs Sukoon has
+ * `plus`: the old demo plan switch, no longer read (everything is free). `reportFiles`: a JSON list of the doctor-report PDFs Sukoon has
  * made and not yet deleted, so they can be found and removed (src/export/reportFiles.ts).
  * `easyReading`, `weather` and `aiChat`: switches, saved as `'on'` or `'off'`. `aiChat` is the
  * smart (AI) chat; it stays unset until the person has answered the question about it.

@@ -60,7 +60,6 @@ describe('Settings: Smart chat (AI)', () => {
       'Use local weather',
       'Smart chat (AI)',
       'Chat language',
-      'Plan',
       'Backup',
       'Demo',
       'About Sukoon',

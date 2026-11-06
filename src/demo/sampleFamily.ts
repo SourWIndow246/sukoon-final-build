@@ -6,15 +6,10 @@ import { addMessage, finishCheckin, setDoctorFeedback, startCheckin } from '../d
 import type { Db } from '../db/Db';
 import { listMembers, removeMember, saveMember } from '../db/members';
 import { addPrescription } from '../db/prescriptions';
-import { getSetting } from '../db/settings';
 import { closingMessage, practiceResult } from '../domain/careCopy';
-import { isPlusSetting, placesLeft } from '../domain/plan';
 import type { Light, Member } from '../domain/types';
 
 export const SAMPLE_PREFIX = 'sample-';
-export const SAMPLE_SIZE = 5;
-export const SAMPLE_NEEDS_ROOM =
-  'The sample family needs 5 free places. Turn on Plus in Settings, or remove someone first.';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
@@ -62,14 +57,12 @@ export async function hasSampleFamily(db: Db): Promise<boolean> {
 
 /**
  * Add the sample family: five people across three generations, four finished practice check-ins
- * over the last two weeks and a prescription for Dadaji. `already` if it is loaded, `no-room` when
- * the free plan has fewer than five places left. Nothing is sent anywhere.
+ * over the last two weeks and a prescription for Dadaji. `already` if it is loaded. Nothing is sent
+ * anywhere.
  */
-export async function loadSampleFamily(db: Db, now: Date = new Date()): Promise<'loaded' | 'already' | 'no-room'> {
+export async function loadSampleFamily(db: Db, now: Date = new Date()): Promise<'loaded' | 'already'> {
   const members = await listMembers(db);
   if (members.some((m) => m.id.startsWith(SAMPLE_PREFIX))) return 'already';
-  const left = placesLeft(members.length, isPlusSetting(await getSetting(db, 'plus')));
-  if (left !== null && left < SAMPLE_SIZE) return 'no-room';
 
   for (const m of family(now)) await saveMember(db, m);
 

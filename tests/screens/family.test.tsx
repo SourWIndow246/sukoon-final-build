@@ -8,9 +8,7 @@ import { useRouter } from 'expo-router';
 import { fireEvent, screen, waitFor, within } from '@testing-library/react-native';
 
 import Family from '../../app/(tabs)/family';
-import Paywall from '../../app/paywall';
 import { listMembers, saveMember } from '../../src/db/members';
-import { setSetting } from '../../src/db/settings';
 import { startCheckin } from '../../src/db/checkins';
 import { addPrescription } from '../../src/db/prescriptions';
 import type { OpenDb } from '../../src/db/Db';
@@ -51,7 +49,6 @@ function MemberStandIn() {
 
 const routes = {
   family: Family,
-  paywall: Paywall,
   'member/edit': EditorStandIn,
   'member/[id]': MemberStandIn,
   'family-tree': TreeStandIn,
@@ -125,21 +122,13 @@ describe('Family screen: the grid', () => {
     expect(screen.getByText('7 years')).toBeOnTheScreen();
   });
 
-  it('tells how many free places are left on the add tile', async () => {
-    await addMembers(4);
-    await renderFamily();
-
-    expect(await screen.findByText('Add a family member')).toBeOnTheScreen();
-    expect(screen.getByText('1 of 5 free places left')).toBeOnTheScreen();
-  });
-
-  it('says there is no limit once Plus is on', async () => {
-    await setSetting(db, 'plus', '1');
+  it('says on the add tile that there is no limit, with no places counted', async () => {
     await addMembers(5);
     await renderFamily();
 
-    expect(await screen.findByText('No limit with Plus')).toBeOnTheScreen();
-    expect(screen.queryByText(/free places left/)).not.toBeOnTheScreen();
+    expect(await screen.findByText('Add a family member')).toBeOnTheScreen();
+    expect(screen.getByText('No limit')).toBeOnTheScreen();
+    expect(screen.queryByText(/free places left|Plus/)).not.toBeOnTheScreen();
   });
 
   it('opens that member from a tap on their tile', async () => {
@@ -151,28 +140,8 @@ describe('Family screen: the grid', () => {
     await waitFor(() => expect(screen).toHavePathname('/member/papa'));
   });
 
-  it('opens the editor for a new member while there is a free place', async () => {
-    await addMembers(4);
-    await renderFamily();
-
-    await fireEvent.press(await screen.findByRole('button', { name: /Add a family member/ }));
-
-    await waitFor(() => expect(screen).toHavePathname('/member/edit'));
-  });
-
-  it('opens the paywall, with its Plus copy, when the sixth member is added on the free plan', async () => {
-    await addMembers(5);
-    await renderFamily();
-
-    await fireEvent.press(await screen.findByRole('button', { name: /Add a family member/ }));
-
-    await waitFor(() => expect(screen).toHavePathname('/paywall'));
-    expect(screen.getByRole('button', { name: 'Try Plus (demo — no charge)' })).toBeOnTheScreen();
-  });
-
-  it('lets a Plus family add a sixth member', async () => {
-    await setSetting(db, 'plus', 'true');
-    await addMembers(5);
+  it('opens the editor for a new member, however many there are already', async () => {
+    await addMembers(8);
     await renderFamily();
 
     await fireEvent.press(await screen.findByRole('button', { name: /Add a family member/ }));
@@ -209,18 +178,6 @@ describe('Family screen: coming back from another screen', () => {
     await waitFor(() => expect(screen).toHavePathname('/family'));
     expect(await screen.findByRole('button', { name: /^Dadi/ })).toBeOnTheScreen();
     expect(screen.getByText('Person 1')).toBeOnTheScreen();
-  });
-
-  it('picks up Plus switched on in the paywall: the add tile stops counting places', async () => {
-    await addMembers(5);
-    await renderFamily();
-    await fireEvent.press(await screen.findByRole('button', { name: /Add a family member/ }));
-    await waitFor(() => expect(screen).toHavePathname('/paywall'));
-
-    await fireEvent.press(screen.getByRole('button', { name: 'Try Plus (demo — no charge)' }));
-
-    await waitFor(() => expect(screen).toHavePathname('/family'));
-    expect(await screen.findByText('No limit with Plus')).toBeOnTheScreen();
   });
 });
 
@@ -354,16 +311,6 @@ describe('Family screen: edit and remove', () => {
 
     expect(await screen.findByText('Papa removed')).toBeOnTheScreen();
     expect((await listMembers(db)).map((m) => m.id)).toEqual(['mummy']);
-  });
-
-  it('frees a place on the add tile after a removal', async () => {
-    await renderFamily();
-    expect(await screen.findByText('3 of 5 free places left')).toBeOnTheScreen();
-    const panel = await openActionsFor(/^Papa/);
-    await fireEvent.press(within(panel).getByRole('button', { name: 'Remove' }));
-    await fireEvent.press(await screen.findByRole('button', { name: 'Yes, remove' }));
-
-    expect(await screen.findByText('4 of 5 free places left')).toBeOnTheScreen();
   });
 
   it('keeps the confirmation open and says so when the removal fails', async () => {

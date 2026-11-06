@@ -1,5 +1,5 @@
 // History ("Your health story."): the real tab under the real tab layout, with real expo-router
-// navigation and a real in-memory database. The result, chat and paywall are stand-ins, so the
+// navigation and a real in-memory database. The result and chat are stand-ins, so the
 // tests check where a tap sent the user. Print and share are native, so they are mocks.
 
 import { Text as NativeText } from 'react-native';
@@ -12,7 +12,6 @@ import * as Sharing from 'expo-sharing';
 import { finishCheckin, addMessage, setDoctorFeedback, startCheckin } from '../../src/db/checkins';
 import type { OpenDb } from '../../src/db/Db';
 import { saveMember } from '../../src/db/members';
-import { setSetting } from '../../src/db/settings';
 import { formatDate } from '../../src/domain/dateText';
 import type { Light } from '../../src/domain/types';
 import { tokens } from '../../src/theme/tokens';
@@ -73,15 +72,11 @@ function ChatStandIn() {
   const { memberId } = useLocalSearchParams<{ memberId: string }>();
   return <NativeText>{`Chat for ${memberId}`}</NativeText>;
 }
-function PaywallStandIn() {
-  return <NativeText>Paywall stand-in</NativeText>;
-}
 
 const routes = {
   ...tabRoutes,
   'result/[checkinId]': ResultStandIn,
   'chat/[memberId]': ChatStandIn,
-  paywall: PaywallStandIn,
 };
 
 async function openHistory(url = '/history') {
@@ -351,66 +346,16 @@ describe('History: choosing a colour', () => {
   });
 });
 
-describe('History: the free plan', () => {
-  it('shows the ten newest and then one "Unlock full history" row, which opens the paywall', async () => {
+describe('History: no limit', () => {
+  it('shows every check-in, newest first, with nothing held back', async () => {
     await manyFor('papa', 12);
-    await openHistory();
-    await screen.findAllByTestId('history-row');
-
-    expect(rowLabels()).toHaveLength(10);
-    expect(rowLabels()[0]).toContain('yesterday'); // the newest
-    expect(rowLabels()[9]).toContain('10 days ago'); // the tenth newest; 11 and 12 days ago are held back
-    expect(screen.getAllByRole('button', { name: 'Unlock full history' })).toHaveLength(1);
-
-    await fireEvent.press(screen.getByRole('button', { name: 'Unlock full history' }));
-
-    await waitFor(() => expect(screen).toHavePathname('/paywall'));
-  });
-
-  it('shows no unlock row when there are exactly ten', async () => {
-    await manyFor('papa', 10);
-    await openHistory();
-    await screen.findAllByTestId('history-row');
-
-    expect(rowLabels()).toHaveLength(10);
-    expect(screen.queryByRole('button', { name: 'Unlock full history' })).not.toBeOnTheScreen();
-  });
-
-  it('counts the ten for the current filter, not for everyone', async () => {
-    await manyFor('papa', 12);
-    await checkin('dadi', 15, 'red');
-    await checkin('dadi', 16, 'red');
-    await openHistory();
-    await screen.findAllByTestId('history-row');
-
-    await fireEvent.press(screen.getByRole('button', { name: 'Dadi' }));
-
-    // Dadi has only two, so nothing is held back for her, although the family has fourteen.
-    await waitFor(() => expect(rowLabels()).toHaveLength(2));
-    expect(screen.queryByRole('button', { name: 'Unlock full history' })).not.toBeOnTheScreen();
-
-    await fireEvent.press(screen.getByRole('button', { name: 'Papa' }));
-    await waitFor(() => expect(rowLabels()).toHaveLength(10));
-    expect(screen.getByRole('button', { name: 'Unlock full history' })).toBeOnTheScreen();
-  });
-
-  it('shows everything on Plus, with no unlock row, and deletes nothing either way', async () => {
-    await manyFor('papa', 12);
-    await setSetting(db, 'plus', '1');
     await openHistory();
     await screen.findAllByTestId('history-row');
 
     expect(rowLabels()).toHaveLength(12);
+    expect(rowLabels()[0]).toContain('yesterday'); // the newest
+    expect(rowLabels()[11]).toContain('12 days ago'); // the oldest
     expect(screen.queryByRole('button', { name: 'Unlock full history' })).not.toBeOnTheScreen();
-    expect((await db.first<{ n: number }>('SELECT COUNT(*) AS n FROM checkins'))?.n).toBe(12);
-  });
-
-  it('holds the older ones back, not away: they are still saved on the free plan', async () => {
-    await manyFor('papa', 12);
-    await openHistory();
-    await screen.findAllByTestId('history-row');
-
-    expect((await db.first<{ n: number }>('SELECT COUNT(*) AS n FROM checkins'))?.n).toBe(12);
   });
 });
 
@@ -465,20 +410,6 @@ describe('History: reading again on return', () => {
 
     await waitFor(() => expect(rowLabels()).toHaveLength(1));
     expect(rowLabels()[0]).toMatch(/^Papa, Urgent/);
-  });
-
-  it('notices Plus switched on elsewhere and lifts the ten-row limit', async () => {
-    await manyFor('papa', 12);
-    await openHistory();
-    await screen.findAllByTestId('history-row');
-    expect(rowLabels()).toHaveLength(10);
-
-    await setSetting(db, 'plus', '1');
-    await fireEvent.press(screen.getByRole('tab', { name: 'Family' }));
-    await screen.findByRole('header', { name: 'Who is not feeling well today?' });
-    await fireEvent.press(screen.getByRole('tab', { name: 'History' }));
-
-    await waitFor(() => expect(rowLabels()).toHaveLength(12));
   });
 
   it('says so, and offers another try, when the history cannot be read', async () => {
@@ -536,11 +467,11 @@ describe('History: Export for your doctor', () => {
     expect(screen.queryByText("Couldn't make the PDF. Please try again.")).not.toBeOnTheScreen();
   });
 
-  it('covers every check-in on the free plan, not just the ten History shows', async () => {
+  it('covers every check-in, as History shows them all', async () => {
     await manyFor('papa', 12, 3); // the two made above, with these, are 13 for Papa
     await openHistory('/history?memberId=papa');
     await screen.findAllByTestId('history-row');
-    expect(rowLabels()).toHaveLength(10);
+    expect(rowLabels()).toHaveLength(13);
 
     await fireEvent.press(screen.getByRole('button', { name: 'Export for your doctor' }));
 

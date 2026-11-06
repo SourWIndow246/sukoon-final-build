@@ -7,8 +7,7 @@ import type { OpenDb } from '../../src/db/Db';
 import { getMember, listMembers, saveMember } from '../../src/db/members';
 import { migrate } from '../../src/db/migrations';
 import { listPrescriptions } from '../../src/db/prescriptions';
-import { setSetting } from '../../src/db/settings';
-import { SAMPLE_NEEDS_ROOM, hasSampleFamily, loadSampleFamily, removeSampleFamily } from '../../src/demo/sampleFamily';
+import { hasSampleFamily, loadSampleFamily, removeSampleFamily } from '../../src/demo/sampleFamily';
 import { member } from '../db/fixtures';
 import { createTestDb } from '../db/testDb';
 
@@ -65,15 +64,13 @@ describe('loadSampleFamily', () => {
     expect(await listMembers(db)).toHaveLength(5);
   });
 
-  it('needs 5 free places on the free plan, and says so', async () => {
-    await saveMember(db, member({ id: 'real-1' }));
-    await expect(loadSampleFamily(db, NOW)).resolves.toBe('no-room');
-    expect(SAMPLE_NEEDS_ROOM).toBe('The sample family needs 5 free places. Turn on Plus in Settings, or remove someone first.');
-    expect(await listMembers(db)).toHaveLength(1);
+  it('fits beside real members, however many there are', async () => {
+    for (let i = 1; i <= 5; i++) await saveMember(db, member({ id: `real-${i}` }));
+    await expect(loadSampleFamily(db, NOW)).resolves.toBe('loaded');
+    expect(await listMembers(db)).toHaveLength(10);
   });
 
-  it('fits beside real members with Plus on', async () => {
-    await setSetting(db, 'plus', '1');
+  it('fits beside one real member', async () => {
     await saveMember(db, member({ id: 'real-1' }));
     await expect(loadSampleFamily(db, NOW)).resolves.toBe('loaded');
     expect(await listMembers(db)).toHaveLength(6);
@@ -82,7 +79,6 @@ describe('loadSampleFamily', () => {
 
 describe('removeSampleFamily', () => {
   it('takes away only the sample people and their check-ins and prescription', async () => {
-    await setSetting(db, 'plus', '1');
     await saveMember(db, member({ id: 'real-1', name: 'Real' }));
     await loadSampleFamily(db, NOW);
     expect(await hasSampleFamily(db)).toBe(true);
@@ -96,7 +92,6 @@ describe('removeSampleFamily', () => {
   });
 
   it('keeps a real member linked to a sample parent, without the link', async () => {
-    await setSetting(db, 'plus', '1');
     await loadSampleFamily(db, NOW);
     await saveMember(db, member({ id: 'real-kid', parentIds: ['sample-papa'] }));
 

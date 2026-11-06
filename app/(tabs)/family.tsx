@@ -7,8 +7,6 @@ import { Network, Pencil, Trash2, UserPlus } from 'lucide-react-native';
 import type { Db } from '../../src/db/Db';
 import { useDb } from '../../src/db/DbProvider';
 import { listMembers, removeMember } from '../../src/db/members';
-import { getSetting } from '../../src/db/settings';
-import { FREE_MEMBER_LIMIT, canAddMember, isPlusSetting, placesLeft } from '../../src/domain/plan';
 import type { Member } from '../../src/domain/types';
 import { OPEN_TREE } from '../../src/family/treeCopy';
 import { tokens } from '../../src/theme/tokens';
@@ -22,12 +20,10 @@ import { Text } from '../../src/ui/Text';
 import { deletePhotos } from '../../src/prescriptions/photos';
 import { useToast } from '../../src/ui/Toast';
 
-type FamilyData = { members: Member[]; plus: boolean };
+type FamilyData = { members: Member[] };
 
 async function loadFamily(db: Db): Promise<FamilyData> {
-  const members = await listMembers(db);
-  const plus = isPlusSetting(await getSetting(db, 'plus'));
-  return { members, plus };
+  return { members: await listMembers(db) };
 }
 
 const SMALL_FACE = tokens.touch * 1.5;
@@ -80,8 +76,8 @@ export default function Family() {
     [db],
   );
 
-  // Read again every time this screen comes back into view, so someone added in the editor, or
-  // Plus switched on in the paywall, shows on return.
+  // Read again every time this screen comes back into view, so someone added in the editor shows
+  // on return.
   useFocusEffect(
     useCallback(() => {
       let live = true;
@@ -93,8 +89,7 @@ export default function Family() {
   );
 
   function addMember() {
-    const members = data?.members ?? [];
-    router.push(canAddMember(members.length, data?.plus ?? false) ? '/member/edit' : '/paywall');
+    router.push('/member/edit');
   }
 
   function openActions(member: Member) {
@@ -135,8 +130,6 @@ export default function Family() {
   }
 
   const members = data?.members ?? [];
-  const left = placesLeft(members.length, data?.plus ?? false);
-  const addCaption = left === null ? 'No limit with Plus' : `${left} of ${FREE_MEMBER_LIMIT} free places left`;
 
   return (
     <Screen scroll edges={['top', 'left', 'right']}>
@@ -169,7 +162,7 @@ export default function Family() {
             </View>
           ))}
           <View style={styles.cell}>
-            <AddTile label="Add a family member" caption={addCaption} index={members.length} onPress={addMember} />
+            <AddTile label="Add a family member" caption="No limit" index={members.length} onPress={addMember} />
           </View>
           {/* An odd tile out would stretch across the row; an empty cell keeps it tile-sized. */}
           {(members.length + 1) % 2 === 1 ? <View style={styles.cell} /> : null}
