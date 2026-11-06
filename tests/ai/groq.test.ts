@@ -95,9 +95,9 @@ const CHAT_REQUEST = {
 describe('groqBody', () => {
   it('sends the same instruction, context and conversation as chat messages, with the reply shape enforced', () => {
     const gemini = geminiBody(CHAT_REQUEST as any) as any;
-    const body = groqBody(gemini, 'g/one') as any;
+    const body = groqBody(gemini, 'openai/gpt-oss-120b') as any;
 
-    expect(body.model).toBe('g/one');
+    expect(body.model).toBe('openai/gpt-oss-120b');
     expect(body.temperature).toBe(1);
     expect(body.messages[0]).toEqual({ role: 'system', content: gemini.systemInstruction.parts[0].text });
     expect(body.messages.slice(1).map((m: any) => m.role)).toEqual(['user', 'assistant', 'user']);
@@ -121,6 +121,14 @@ describe('groqBody', () => {
         { type: 'image_url', image_url: { url: 'data:image/jpeg;base64,QUJD' } },
       ],
     });
+  });
+
+  it('asks other models for plain JSON, since Groq enforces the exact shape only on GPT-OSS', () => {
+    const body = groqBody(rxGeminiBody({ mimeType: 'image/jpeg', data: 'QUJD' }), 'qwen/qwen3.8-27b') as any;
+    expect(body.response_format).toEqual({ type: 'json_object' });
+    // Plain JSON mode needs the word JSON in the instruction, and the instruction names every field.
+    expect(body.messages[0].content).toMatch(/JSON/);
+    expect(body.messages[0].content).toMatch(/doctor:[\s\S]*visitDate:[\s\S]*medicines:/);
   });
 
   it('keeps the reasoning short on the GPT-OSS models, so a reply comes quickly', () => {
@@ -205,6 +213,32 @@ describe('askGroq', () => {
     const logged = errors.mock.calls.map((c) => String(c[0])).join('\n');
     expect(logged).toBe('groq g/one 400 json_validate_failed');
     expect(logged).not.toContain('Papa');
+  });
+
+  it('keeps an answer Groq turned down for its shape when it is still JSON, for the usual checks to judge', async () => {
+    const logs = jest.spyOn(console, 'log').mockImplementation(() => undefined);
+    respond(400, {
+      error: {
+        code: 'json_validate_failed',
+        message: 'Generated JSON does not match the expected schema.',
+        failed_generation: '{"message":"Since when?","options":["Today"],"done":false,"result":null,"extra":1}',
+      },
+    });
+
+    const reply = await askGroq('k', 'g/one', gemini, 5000);
+
+    expect(reply).toEqual({ text: '{"message":"Since when?","options":["Today"],"done":false,"extra":1}' });
+    expect(logs.mock.calls).toEqual([['groq g/one ok (shape not checked by Groq)']]);
+    expect(errors).not.toHaveBeenCalled();
+    logs.mockRestore();
+  });
+
+  it('moves on when the turned-down answer is not JSON at all', async () => {
+    respond(400, { error: { code: 'json_validate_failed', failed_generation: 'Papa has a headache' } });
+
+    expect(await askGroq('k', 'g/one', gemini, 5000)).toEqual({ retryable: false, busy: true });
+    const logged = errors.mock.calls.map((c) => String(c[0])).join('\n');
+    expect(logged).toBe('groq g/one 400 json_validate_failed');
   });
 
   it('moves on when the answer is empty or the request fails', async () => {

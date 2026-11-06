@@ -75,15 +75,17 @@ export function groqBody(gemini: any, model: string): object {
     model,
     messages: [{ role: 'system', content: system }, ...(gemini?.contents ?? []).map(message)],
   };
+  const gptOss = model.startsWith('openai/gpt-oss');
   if (typeof config.temperature === 'number') body.temperature = config.temperature;
+  // Groq holds the reply to the exact shape only on GPT-OSS; other models get plain JSON mode (the
+  // instruction names every field) and the usual checks judge the shape.
   if (config.responseSchema) {
-    body.response_format = {
-      type: 'json_schema',
-      json_schema: { name: 'reply', strict: true, schema: toJsonSchema(config.responseSchema) },
-    };
+    body.response_format = gptOss
+      ? { type: 'json_schema', json_schema: { name: 'reply', strict: true, schema: toJsonSchema(config.responseSchema) } }
+      : { type: 'json_object' };
   }
   // The GPT-OSS models think before they answer; a short think keeps the reply quick.
-  if (model.startsWith('openai/gpt-oss')) body.reasoning_effort = 'low';
+  if (gptOss) body.reasoning_effort = 'low';
   return body;
 }
 
@@ -117,14 +119,29 @@ export function groqHttpFailure(status: number): { retryable: boolean; busy: tru
 
 const GROQ_URL = 'https://api.groq.com/openai/v1/chat/completions';
 
-// Groq's short error code ("json_validate_failed" and the like), never its message, which can quote
-// what the model wrote.
-async function errorCode(res: Response): Promise<string> {
+// Groq's short error code ("json_validate_failed" and the like) and, when Groq turned an answer
+// down for its shape, that answer. The message is never kept: it can quote what the model wrote.
+async function errorOf(res: Response): Promise<{ code: string; rejected: string | null }> {
   try {
-    const code = (await res.json())?.error?.code;
-    return typeof code === 'string' && /^[a-z_]{1,40}$/.test(code) ? ` ${code}` : '';
+    const error = (await res.json())?.error;
+    const code = typeof error?.code === 'string' && /^[a-z_]{1,40}$/.test(error.code) ? error.code : '';
+    const rejected = typeof error?.failed_generation === 'string' ? error.failed_generation : null;
+    return { code, rejected };
   } catch {
-    return '';
+    return { code: '', rejected: null };
+  }
+}
+
+// A turned-down answer that is still a JSON object, as text without its null fields; else null.
+function usableRejected(rejected: string | null): string | null {
+  if (rejected === null) return null;
+  try {
+    const value = JSON.parse(rejected);
+    return value !== null && typeof value === 'object' && !Array.isArray(value)
+      ? JSON.stringify(withoutNulls(value))
+      : null;
+  } catch {
+    return null;
   }
 }
 
@@ -147,7 +164,15 @@ export async function askGroq(
       signal: AbortSignal.timeout(timeoutMs),
     });
     if (!res.ok) {
-      console.error(`groq ${model} ${res.status}${await errorCode(res)}`);
+      const { code, rejected } = await errorOf(res);
+      // Groq's shape check can turn down an answer the usual checks would accept (an extra field,
+      // say). It is JSON from the model all the same, so it goes through those checks like any other.
+      const kept = code === 'json_validate_failed' ? usableRejected(rejected) : null;
+      if (kept !== null) {
+        console.log(`groq ${model} ok (shape not checked by Groq)`);
+        return { text: kept };
+      }
+      console.error(`groq ${model} ${res.status}${code ? ` ${code}` : ''}`);
       return groqHttpFailure(res.status);
     }
     const text = groqText(await res.json());
