@@ -180,3 +180,9 @@ releases/*.apk
 
 # Build output of the local native module (modules/sukoon-kdf)
 /modules/*/android/build/
+
+# Signing keys and their passwords never go in the repo
+*.jks
+*.keystore
+!android/app/debug.keystore
+upload-signing.properties

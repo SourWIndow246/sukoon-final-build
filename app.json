@@ -3,13 +3,14 @@
     "name": "Sukoon",
     "slug": "sukoon-final-build",
     "scheme": "sukoon",
-    "version": "1.0.0",
+    "version": "1.4.0",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "automatic",
     "platforms": ["android"],
     "android": {
-      "package": "in.sukoon.finalbuild",
+      "package": "in.sukoon.app",
+      "versionCode": 14,
       "allowBackup": false,
       "adaptiveIcon": {
         "backgroundColor": "#0F6E56",
@@ -19,7 +20,8 @@
       "blockedPermissions": [
         "android.permission.ACCESS_FINE_LOCATION",
         "android.permission.READ_EXTERNAL_STORAGE",
-        "android.permission.WRITE_EXTERNAL_STORAGE"
+        "android.permission.WRITE_EXTERNAL_STORAGE",
+        "android.permission.SYSTEM_ALERT_WINDOW"
       ]
     },
     "plugins": [
@@ -63,7 +65,8 @@
           "androidSpeechServicePackages": ["com.google.android.googlequicksearchbox", "com.google.android.as"]
         }
       ],
-      "expo-asset"
+      "expo-asset",
+      "./plugins/withUploadSigning"
     ]
   }
 }
