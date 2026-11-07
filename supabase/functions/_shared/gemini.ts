@@ -36,11 +36,12 @@ export function isBusyStatus(status: number): boolean {
 
 /**
  * Ask the models in order until one answers. Moves on only when a model was busy. The failure given
- * back is retryable when any model said it could be asked again.
+ * back is retryable when any model said it could be asked again. A model is a name, or anything
+ * else `call` understands (the functions pass a provider and a name).
  */
-export async function askModels(
-  call: (model: string, body: object, timeoutMs?: number) => Promise<ModelReply>,
-  models: readonly string[],
+export async function askModels<M = string>(
+  call: (model: M, body: object, timeoutMs?: number) => Promise<ModelReply>,
+  models: readonly M[],
   body: object,
   timeoutMs?: number,
 ): Promise<{ text: string } | { retryable: boolean }> {

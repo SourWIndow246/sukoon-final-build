@@ -1,12 +1,14 @@
 // read-prescription: reads the doctor, the date and the medicine names from a prescription photo
-// with Google Gemini. Deno runtime; the request checks, the prompt and the clean-up of the answer
-// live in ../_shared/readPrescription.ts and are tested there.
+// with Groq, or Google Gemini when Groq cannot. Deno runtime; the request checks, the prompt and the
+// clean-up of the answer live in ../_shared/readPrescription.ts and are tested there.
 //
-// Privacy: the photo is passed to Gemini and nowhere else. Never log the photo, the model text or
-// any key. Each read counts against the same daily limit as the smart chat, and is given back
-// when no reading came.
+// Privacy: the photo is passed to Groq and Gemini and nowhere else. Never log the photo, the model
+// text or any key. Each read counts against the same daily limit as the smart chat, and is given
+// back when no reading came.
 import { askModels, geminiModels, isBusyStatus } from '../_shared/gemini.ts';
 import type { ModelReply } from '../_shared/gemini.ts';
+import { DEFAULT_GROQ_VISION_MODEL, askGroq, groqModel, modelTargets } from '../_shared/groq.ts';
+import type { ModelTarget } from '../_shared/groq.ts';
 import { MAX_RX_BYTES, parseRxReading, rxGeminiBody, validateRxRequest } from '../_shared/readPrescription.ts';
 import { countedReply } from '../_shared/usage.ts';
 
@@ -168,8 +170,18 @@ Deno.serve(async (request: Request): Promise<Response> => {
     const userId = await signedInUser(authorization);
     if (userId === null) return json(401, { error: 'not signed in' });
 
-    const apiKey = Deno.env.get('GEMINI_API_KEY');
-    if (!apiKey) return json(503, { error: 'not configured' });
+    // Either key is enough; with both, Groq is asked first.
+    const geminiKey = Deno.env.get('GEMINI_API_KEY') ?? '';
+    const groqKey = Deno.env.get('GROQ_API_KEY') ?? '';
+    const targets = modelTargets(
+      groqKey ? groqModel(Deno.env.get('GROQ_VISION_MODEL'), DEFAULT_GROQ_VISION_MODEL) : null,
+      geminiKey ? geminiModels(Deno.env.get('GEMINI_MODEL'), Deno.env.get('GEMINI_FALLBACK_MODELS')) : [],
+    );
+    if (targets.length === 0) return json(503, { error: 'not configured' });
+    const askTarget = (target: ModelTarget, b: object): Promise<ModelReply> =>
+      target.provider === 'groq'
+        ? askGroq(groqKey, target.model, b, GEMINI_TIMEOUT_MS)
+        : askGemini(geminiKey, target.model, b);
 
     let payload: unknown;
     try {
@@ -181,13 +193,12 @@ Deno.serve(async (request: Request): Promise<Response> => {
     if (typeof req === 'string') return json(400, { error: req });
 
     // Counted before the model is asked, and given back when no reading came.
-    const models = geminiModels(Deno.env.get('GEMINI_MODEL'), Deno.env.get('GEMINI_FALLBACK_MODELS'));
     const outcome = await countedReply(
       () => withinDailyLimit(authorization as string),
       async () => {
-        const answer = await askModels((model, b) => askGemini(apiKey, model, b), models, rxGeminiBody(req));
+        const answer = await askModels(askTarget, targets, rxGeminiBody(req));
         const reading = 'text' in answer ? parseRxReading(answer.text, todayInIndia()) : null;
-        if ('text' in answer && reading === null) console.error('gemini answer unusable');
+        if ('text' in answer && reading === null) console.error('model answer unusable');
         return reading;
       },
       () => refundReply(userId),

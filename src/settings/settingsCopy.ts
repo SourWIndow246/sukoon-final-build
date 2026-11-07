@@ -11,7 +11,7 @@ export const WEATHER_HINT =
 export const LOCATION_REFUSED = "Location is off for Sukoon. You can allow it in your phone's settings.";
 export const SMART_CHAT = 'Smart chat (AI)';
 export const SMART_CHAT_HINT =
-  "Uses Google's Gemini to understand free replies. Sends the conversation and health details, not the name. Needs internet.";
+  "Uses Groq or Google's Gemini to understand free replies. Sends the conversation and health details, not the name. Needs internet.";
 export const CHAT_LANGUAGE = 'Chat language';
 export const CHAT_LANGUAGE_HINT = 'Sukoon will start new chats in this language.';
 export const PLAN = 'Plan';

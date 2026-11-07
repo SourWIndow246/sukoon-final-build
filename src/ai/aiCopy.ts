@@ -26,7 +26,7 @@ export const AI_CONSENT_TITLE = "Use Sukoon's smart chat?";
  * member and say it covers everyone. The name is taken out on the phone before anything leaves it.
  */
 export const aiConsentBody = () =>
-  "To understand free replies, Sukoon sends the conversation and your family member's health details (age, conditions, medicines, allergies) to Google's Gemini AI. We take their name out of what we send. This applies to everyone in your family; you can change it in Settings.";
+  "To understand free replies, Sukoon sends the conversation and your family member's health details (age, conditions, medicines, allergies) to an AI service: Groq, or Google's Gemini when Groq is busy. We take their name out of what we send. This applies to everyone in your family; you can change it in Settings.";
 
 export const AI_CONSENT_ALLOW = 'Allow';
 export const AI_CONSENT_DECLINE = 'Use the practice chat';

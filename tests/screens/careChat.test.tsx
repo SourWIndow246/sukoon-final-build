@@ -893,7 +893,7 @@ describe('Care chat: emergency buttons in the chat', () => {
 describe('Care chat: choosing the smart chat', () => {
   const CONSENT_TITLE = "Use Sukoon's smart chat?";
   const CONSENT_BODY =
-    "To understand free replies, Sukoon sends the conversation and your family member's health details (age, conditions, medicines, allergies) to Google's Gemini AI. We take their name out of what we send. This applies to everyone in your family; you can change it in Settings.";
+    "To understand free replies, Sukoon sends the conversation and your family member's health details (age, conditions, medicines, allergies) to an AI service: Groq, or Google's Gemini when Groq is busy. We take their name out of what we send. This applies to everyone in your family; you can change it in Settings.";
   const AI_BANNER = 'Smart chat by AI — not a doctor';
   const PRACTICE = 'Practice conversation — not a medical assessment';
   const AI_TAG = 'AI suggestion — not a medical assessment';
