@@ -71,6 +71,11 @@ class FakeFile {
     return files.has(this.uri);
   }
 
+  /** The last part of the URI, as expo-file-system gives it. */
+  get name(): string {
+    return this.uri.slice(this.uri.lastIndexOf('/') + 1);
+  }
+
   async copy(destination: FakeFile): Promise<void> {
     if (!files.has(this.uri) || uncopyable.has(this.uri)) throw new Error(`copy: cannot read ${this.uri}`);
     files.add(destination.uri);
@@ -114,14 +119,38 @@ class FakeDirectory {
     directories.add(this.uri);
   }
 
+  /** There when it was created, or when a file is inside it. */
+  get exists(): boolean {
+    const prefix = `${this.uri}/`;
+    return directories.has(this.uri) || [...files].some((uri) => uri.startsWith(prefix));
+  }
+
+  /** Delete it and everything inside. A locked file inside stops it, as on a phone. */
+  delete(): void {
+    const prefix = `${this.uri}/`;
+    const inside = [...files].filter((uri) => uri.startsWith(prefix));
+    const locked = inside.find((uri) => stuck.has(uri));
+    if (locked) throw new Error(`delete: ${locked} is locked`);
+    for (const uri of inside) {
+      files.delete(uri);
+      contents.delete(uri);
+      deleted.push(uri);
+    }
+    for (const uri of [...directories]) if (uri === this.uri || uri.startsWith(prefix)) directories.delete(uri);
+  }
+
   /** What is directly inside: the files and the directories one level down, as expo-file-system lists them. */
   list(): Array<FakeFile | FakeDirectory> {
     if (unlistable.has(this.uri)) throw new Error(`list: cannot read ${this.uri}`);
     const prefix = `${this.uri}/`;
     const direct = (uri: string) => uri.startsWith(prefix) && !uri.slice(prefix.length).includes('/');
+    // A directory shows when it was created, or when a file somewhere inside it exists.
+    const implied = [...files]
+      .filter((uri) => uri.startsWith(prefix) && uri.slice(prefix.length).includes('/'))
+      .map((uri) => prefix + uri.slice(prefix.length).split('/')[0]);
     return [
       ...[...files].filter(direct).map((uri) => new FakeFile(uri)),
-      ...[...directories].filter(direct).map((uri) => new FakeDirectory(uri)),
+      ...[...new Set([...directories].filter(direct).concat(implied))].map((uri) => new FakeDirectory(uri)),
     ];
   }
 }

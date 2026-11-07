@@ -1045,6 +1045,30 @@ describe('Care chat: choosing the smart chat', () => {
       expect(screen.queryByTestId('practice-banner')).not.toBeOnTheScreen();
     });
 
+    it('offers to report a reply in the smart chat, by email with the latest reply', async () => {
+      signIn();
+      await setSetting(db, 'aiChat', 'on');
+      const open = jest.spyOn(Linking, 'openURL').mockResolvedValue(undefined);
+
+      await openChat('papa');
+      await screen.findByText(OPENING);
+      await fireEvent.press(screen.getByRole('button', { name: 'Report a reply' }));
+
+      await waitFor(() => expect(open).toHaveBeenCalledTimes(1));
+      const url = String(open.mock.calls[0][0]);
+      expect(url.startsWith('mailto:')).toBe(true);
+      expect(decodeURIComponent(url)).toContain(OPENING);
+    });
+
+    it('has no report button on the practice chat, whose words are written in the app', async () => {
+      await setSetting(db, 'aiChat', 'off');
+
+      await openChat('papa');
+
+      await screen.findByTestId('practice-banner');
+      expect(screen.queryByRole('button', { name: 'Report a reply' })).not.toBeOnTheScreen();
+    });
+
     it('adds a Hinglish line to the AI notice, the way the practice notice does', async () => {
       signIn();
       await setSetting(db, 'aiChat', 'on');

@@ -44,8 +44,7 @@ async function rename(uri: string, name: string, leftBehind: string[]): Promise<
 export const EXPORT_FAILED = "Couldn't make the PDF. Please try again.";
 
 /**
- * Build the PDF for this person, with every check-in they have (the free plan's limit on what
- * History shows does not apply here), and open the share sheet for it. Resolves true once the
+ * Build the PDF for this person, with every check-in they have, and open the share sheet for it. Resolves true once the
  * sheet is open, and false if the person is not on this phone or anything went wrong, so the
  * screen can say so. It never throws.
  *

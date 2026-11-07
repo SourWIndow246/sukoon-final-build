@@ -9,9 +9,6 @@ export const NONE_YET_HINT = 'After a care chat, it shows up here.';
 
 export const LOAD_FAILED = 'Your health story could not be loaded.';
 
-export const UNLOCK_FULL_HISTORY = 'Unlock full history';
-export const UNLOCK_HINT = 'Opens Sukoon Plus';
-
 export const PRACTICE_WORD = 'Practice';
 /** The tag on a check-in the smart (AI) chat held. */
 export const AI_WORD = 'AI';

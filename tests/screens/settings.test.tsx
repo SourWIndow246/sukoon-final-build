@@ -2,9 +2,9 @@
 // in-memory database. Sign-out is the session's, so it is a mock here; that the app then lands on
 // the sign-in screen is the route guard's job and is proved in tests/auth/settingsSignOut.test.tsx.
 
-import { Text as NativeText } from 'react-native';
+
+import { Linking } from 'react-native';
 import { fireEvent, screen, waitFor } from '@testing-library/react-native';
-import { testRouter } from 'expo-router/testing-library';
 
 import { DISCLAIMER } from '../../src/auth/consent';
 import { readStartLanguage } from '../../src/chat/careSession';
@@ -19,17 +19,14 @@ jest.mock('../../src/db/DbProvider', () => jest.requireActual('./currentDb').dbP
 jest.mock('expo-file-system', () => jest.requireActual('../export/fakeFileSystem').fileSystemMock);
 
 const mockSignOut = jest.fn();
+const mockDeleteAccount = jest.fn();
 jest.mock('../../src/auth/SessionProvider', () => ({
-  useSession: () => ({ userId: 'user-1', loading: false, signOut: mockSignOut }),
+  useSession: () => ({ userId: 'user-1', loading: false, signOut: mockSignOut, deleteAccount: mockDeleteAccount }),
 }));
 
 let db: OpenDb;
 
-function PaywallStandIn() {
-  return <NativeText>Paywall stand-in</NativeText>;
-}
-
-const routes = { ...tabRoutes, paywall: PaywallStandIn };
+const routes = tabRoutes;
 
 async function openSettings() {
   const view = await renderScreens(routes, '/settings');
@@ -41,6 +38,7 @@ beforeEach(async () => {
   db = await freshDb();
   resetFiles();
   mockSignOut.mockReset().mockResolvedValue(undefined);
+  mockDeleteAccount.mockReset().mockResolvedValue(undefined);
 });
 
 afterEach(async () => {
@@ -51,7 +49,7 @@ afterEach(async () => {
 describe('Settings: what is on the page', () => {
   it('has a heading for each part, in order', async () => {
     await openSettings();
-    await screen.findByRole('header', { name: 'Plan' }); // language and plan appear once they are read
+    await screen.findByRole('header', { name: 'Chat language' }); // the language appears once it is read
 
     const headings = screen.getAllByRole('header').map((heading) => heading.props.children);
     expect(headings).toEqual([
@@ -62,10 +60,10 @@ describe('Settings: what is on the page', () => {
       'Use local weather',
       'Smart chat (AI)',
       'Chat language',
-      'Plan',
       'Backup',
       'Demo',
       'About Sukoon',
+      'Your account',
     ]);
     expect(screen.getByRole('tab', { name: 'Settings' })).toBeSelected();
   });
@@ -184,98 +182,72 @@ describe('Settings: Chat language', () => {
   });
 });
 
-describe('Settings: Plan', () => {
-  const planSwitch = () => screen.getByRole('switch', { name: 'Sukoon Plus, demo — no money is charged' });
+describe('Settings: no plan', () => {
+  it('has no plan or Plus switch: everything is free', async () => {
+    await openSettings();
+    await screen.findByRole('header', { name: 'Chat language' });
 
-  it('says Free, with the switch off, and says plainly that nothing is charged', async () => {
+    expect(screen.queryByRole('header', { name: 'Plan' })).not.toBeOnTheScreen();
+    expect(screen.queryByText(/Plus/)).not.toBeOnTheScreen();
+  });
+});
+
+describe('Settings: Your account', () => {
+  const BODY =
+    'This deletes your Sukoon account and everything Sukoon keeps on this phone: your family, check-ins, prescriptions and photos. It cannot be undone. Make a backup first if you want to keep anything.';
+
+  async function openDeleteSheet() {
+    await openSettings();
+    await fireEvent.press(await screen.findByRole('button', { name: 'Delete my account' }));
+    expect(await screen.findByText(BODY)).toBeOnTheScreen();
+  }
+
+  it('opens the privacy policy in the browser', async () => {
+    const open = jest.spyOn(Linking, 'openURL').mockResolvedValue(undefined);
     await openSettings();
 
-    expect(await screen.findByText('Free')).toBeOnTheScreen();
-    expect(planSwitch()).not.toBeChecked();
-    expect(screen.getByText('Demo — no money is charged.')).toBeOnTheScreen();
-    expect(screen.queryByText('Plus (demo)')).not.toBeOnTheScreen();
+    await fireEvent.press(await screen.findByRole('button', { name: 'Privacy policy' }));
+
+    expect(open).toHaveBeenCalledWith('https://sourwindow246.github.io/sukoon-privacy/');
   });
 
-  it('says Plus (demo), with the switch on, when Plus is on', async () => {
-    await setSetting(db, 'plus', '1');
-    await openSettings();
+  it('says what deleting removes, and waits for DELETE to be typed', async () => {
+    await openDeleteSheet();
 
-    expect(await screen.findByText('Plus (demo)')).toBeOnTheScreen();
-    expect(planSwitch()).toBeChecked();
-    expect(screen.queryByText('Free')).not.toBeOnTheScreen();
+    expect(screen.getByRole('button', { name: 'Delete everything' })).toBeDisabled();
+    await fireEvent.changeText(screen.getByLabelText('Type DELETE to confirm'), 'delete');
+
+    expect(screen.getByRole('button', { name: 'Delete everything' })).toBeEnabled();
+    expect(mockDeleteAccount).not.toHaveBeenCalled();
   });
 
-  it('turns Plus on by way of the paywall, and changes nothing itself', async () => {
-    await openSettings();
-    await screen.findByText('Free');
+  it('deletes the account once confirmed', async () => {
+    await openDeleteSheet();
+    await fireEvent.changeText(screen.getByLabelText('Type DELETE to confirm'), 'DELETE');
 
-    await fireEvent.press(planSwitch());
+    await fireEvent.press(screen.getByRole('button', { name: 'Delete everything' }));
 
-    await waitFor(() => expect(screen).toHavePathname('/paywall'));
-    expect(await getSetting(db, 'plus')).toBeNull();
+    await waitFor(() => expect(mockDeleteAccount).toHaveBeenCalledTimes(1));
   });
 
-  it('shows Plus when the person comes back from the paywall having turned it on', async () => {
-    await openSettings();
-    await screen.findByText('Free');
-    await fireEvent.press(planSwitch());
-    await waitFor(() => expect(screen).toHavePathname('/paywall'));
+  it('shows why it could not delete, and keeps the sheet open to try again', async () => {
+    mockDeleteAccount.mockRejectedValue(new Error("Couldn't reach the server. Check your internet and try again."));
+    await openDeleteSheet();
+    await fireEvent.changeText(screen.getByLabelText('Type DELETE to confirm'), 'DELETE');
 
-    await setSetting(db, 'plus', '1');
-    await testRouter.back();
+    await fireEvent.press(screen.getByRole('button', { name: 'Delete everything' }));
 
-    expect(await screen.findByText('Plus (demo)')).toBeOnTheScreen();
-    expect(planSwitch()).toBeChecked();
+    expect(await screen.findByText("Couldn't reach the server. Check your internet and try again.")).toBeOnTheScreen();
+    expect(screen.getByRole('button', { name: 'Delete everything' })).toBeEnabled();
   });
 
-  it('asks before turning Plus off, and a "no" changes nothing', async () => {
-    await setSetting(db, 'plus', '1');
-    await openSettings();
-    await screen.findByText('Plus (demo)');
+  it('changes nothing when the person keeps their account', async () => {
+    await openDeleteSheet();
 
-    await fireEvent.press(planSwitch());
+    await fireEvent.press(screen.getByRole('button', { name: 'Keep my account' }));
 
-    expect(await screen.findByText('Turn off Plus? You will go back to the free plan. Nothing is deleted.')).toBeOnTheScreen();
-    expect(await getSetting(db, 'plus')).toBe('1');
-
-    await fireEvent.press(screen.getByRole('button', { name: 'No, keep Plus' }));
-
-    await waitFor(() =>
-      expect(screen.queryByText('Turn off Plus? You will go back to the free plan. Nothing is deleted.')).not.toBeOnTheScreen(),
-    );
-    expect(await getSetting(db, 'plus')).toBe('1');
-    expect(screen.getByText('Plus (demo)')).toBeOnTheScreen();
-    expect(screen).toHavePathname('/settings');
-  });
-
-  it('turns Plus off, saving 0, once it is confirmed', async () => {
-    await setSetting(db, 'plus', '1');
-    await openSettings();
-    await screen.findByText('Plus (demo)');
-
-    await fireEvent.press(planSwitch());
-    await fireEvent.press(await screen.findByRole('button', { name: 'Yes, turn off Plus' }));
-
-    expect(await screen.findByText('Free')).toBeOnTheScreen();
-    expect(await getSetting(db, 'plus')).toBe('0');
-    expect(planSwitch()).not.toBeChecked();
-    expect(await screen.findByText('Plus is off (demo)')).toBeOnTheScreen();
-  });
-
-  it('stays on Plus, and says so in the sheet, when it could not be turned off', async () => {
-    await setSetting(db, 'plus', '1');
-    await openSettings();
-    await screen.findByText('Plus (demo)');
-    await fireEvent.press(planSwitch());
-    const yes = await screen.findByRole('button', { name: 'Yes, turn off Plus' });
-    jest.spyOn(db, 'run').mockRejectedValue(new Error('disk full'));
-
-    await fireEvent.press(yes);
-
-    expect(await screen.findByText('Could not turn off Plus. Please try again.')).toBeOnTheScreen();
-    expect(await getSetting(db, 'plus')).toBe('1');
-    // Still asking, and Plus is still on, so the person can try again or say no.
-    expect(screen.getByRole('button', { name: 'No, keep Plus' })).toBeOnTheScreen();
+    await waitFor(() => expect(screen.queryByText(BODY)).not.toBeOnTheScreen());
+    expect(mockDeleteAccount).not.toHaveBeenCalled();
   });
 });
 

@@ -3,8 +3,6 @@
 import { listCheckins, type Checkin } from '../db/checkins';
 import type { Db } from '../db/Db';
 import { listMembers } from '../db/members';
-import { getSetting } from '../db/settings';
-import { historyLimit, isPlusSetting } from '../domain/plan';
 import type { Light, Member } from '../domain/types';
 
 /** One row of History: a check-in and the person it was for. */
@@ -22,31 +20,21 @@ export type HistoryData = {
   members: Member[];
   /** The person the list is for, or null for everyone. */
   selectedId: string | null;
-  /** The rows to show, newest first. On the free plan, no more than the newest ten. */
+  /** The rows to show, newest first: all of them. */
   items: HistoryItem[];
-  /** Older check-ins are being held back because of the free plan. */
-  locked: boolean;
 };
 
-/** Read the family, the check-ins for this filter, and the plan, and apply the free plan's limit. */
+/** Read the family and the check-ins for this filter. */
 export async function loadHistory(db: Db, filter: HistoryFilter): Promise<HistoryData> {
   const members = await listMembers(db);
   const selected = members.find((member) => member.id === filter.memberId);
   const checkins = await listCheckins(db, { memberId: selected?.id, light: filter.light });
-  const plus = isPlusSetting(await getSetting(db, 'plus'));
 
   const byId = new Map(members.map((member) => [member.id, member]));
-  const everything = checkins.flatMap((checkin) => {
+  const items = checkins.flatMap((checkin) => {
     const member = byId.get(checkin.memberId);
     return member ? [{ checkin, member }] : [];
   });
 
-  const limit = historyLimit(plus);
-  const locked = limit !== null && everything.length > limit;
-  return {
-    members,
-    selectedId: selected?.id ?? null,
-    items: limit === null ? everything : everything.slice(0, limit),
-    locked,
-  };
+  return { members, selectedId: selected?.id ?? null, items };
 }

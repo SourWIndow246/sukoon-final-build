@@ -1,11 +1,9 @@
 import { useEffect, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
-import { Redirect, useLocalSearchParams, useRouter } from 'expo-router';
+import { useLocalSearchParams, useRouter } from 'expo-router';
 
 import { useDb } from '../../src/db/DbProvider';
 import { getMember, listMembers } from '../../src/db/members';
-import { getSetting } from '../../src/db/settings';
-import { canAddMember, isPlusSetting } from '../../src/domain/plan';
 import type { Member } from '../../src/domain/types';
 import { MemberEditor } from '../../src/member/MemberEditor';
 import { tokens } from '../../src/theme/tokens';
@@ -17,13 +15,12 @@ type Opening =
   | { status: 'loading' }
   | { status: 'failed' }
   | { status: 'missing' }
-  | { status: 'full' }
   | { status: 'ready'; existing: Member | null; members: Member[] };
 
 const LOADING: Opening = { status: 'loading' };
 
 // Opens as a modal over the Family screen. With an `id` it edits that person; without one it adds
-// somebody new, unless the free places are used up, in which case it goes to the paywall instead.
+// somebody new. There is no limit on how many.
 export default function EditMember() {
   const db = useDb();
   const router = useRouter();
@@ -46,11 +43,9 @@ export default function EditMember() {
       try {
         const members = await listMembers(db);
         const existing = id === undefined ? null : await getMember(db, id);
-        const plus = isPlusSetting(await getSetting(db, 'plus'));
         if (!live) return;
 
         if (id !== undefined && existing === null) setOpening({ status: 'missing' });
-        else if (id === undefined && !canAddMember(members.length, plus)) setOpening({ status: 'full' });
         else setOpening({ status: 'ready', existing, members });
       } catch {
         if (live) setOpening({ status: 'failed' });
@@ -67,9 +62,6 @@ export default function EditMember() {
     // Nothing to show yet: not the form, and not a message that might turn out wrong.
     case 'loading':
       return null;
-    // A new member on a full free plan: the paywall opens in this one's place.
-    case 'full':
-      return <Redirect href="/paywall" />;
     case 'missing':
       return (
         <Screen>

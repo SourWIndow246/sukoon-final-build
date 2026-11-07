@@ -966,7 +966,7 @@ describe('design-system rules', () => {
   // black on white so it prints well in any theme, so it is excused from the raw-colour rule below
   // (and only that rule), and the test after that one holds it to print neutrals.
   const PRINTED_PAGE = 'src/export/pdf.ts';
-  // The tab screens, the paywall, the member editor, the member dashboard, the care chat, the
+  // The tab screens, the member editor, the member dashboard, the care chat, the
   // result, History and Settings are built from the kit too, so the same rules apply to them.
   const screenFiles = [
     'app/(tabs)/_layout.tsx',
@@ -975,7 +975,6 @@ describe('design-system rules', () => {
     'app/(tabs)/chat.tsx',
     'app/(tabs)/history.tsx',
     'app/(tabs)/settings.tsx',
-    'app/paywall.tsx',
     'app/member/edit.tsx',
     'app/member/[id].tsx',
     'app/prescription/new.tsx',
@@ -1060,7 +1059,6 @@ describe('design-system rules', () => {
         'src/history/HistoryRow.tsx',
         'src/history/HistoryScreen.tsx',
         'src/history/MemberFilter.tsx',
-        'src/history/UnlockRow.tsx',
         'src/history/filters.ts',
         'src/history/historyCopy.ts',
         'src/history/loadHistory.ts',
@@ -1091,7 +1089,6 @@ describe('design-system rules', () => {
         'src/settings/ConfirmSheet.tsx',
         'src/settings/EasyReadingSection.tsx',
         'src/settings/LanguageSection.tsx',
-        'src/settings/PlanSection.tsx',
         'src/settings/Section.tsx',
         'src/settings/SettingsScreen.tsx',
         'src/settings/SignOutSection.tsx',

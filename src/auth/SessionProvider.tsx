@@ -1,11 +1,12 @@
-// Who is signed in, and the three things a screen can do about it: ask for an emailed
-// code, check the code, sign out. Every error thrown from here is already plain words a
+// Who is signed in, and the four things a screen can do about it: ask for an emailed
+// code, check the code, sign out, and delete the account. Every error thrown from here is already plain words a
 // screen can show as it is.
 
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { AppState } from 'react-native';
 import type { SupabaseClient } from '@supabase/supabase-js';
 
+import { forgetAccountOnPhone } from '../account/forgetOnPhone';
 import { isCode, isEmail, normaliseCode, normaliseEmail } from './emailRules';
 import { secureStorage } from './secureStorage';
 import { AUTH_STORAGE_KEY, NOT_SET_UP_MESSAGE, getSupabase, readCachedUserId } from './supabase';
@@ -21,6 +22,11 @@ export type SessionState = {
   verify(email: string, code: string): Promise<void>;
   /** Sign out of this phone, even when there is no signal. */
   signOut(): Promise<void>;
+  /**
+   * Delete the account on the server, then everything of it on this phone, then sign out. Throws
+   * plain words, and changes nothing, when the server could not delete it.
+   */
+  deleteAccount(): Promise<void>;
 };
 
 const NO_SIGNAL = "Couldn't reach the server. Check your internet and try again.";
@@ -30,6 +36,8 @@ const BAD_CODE = 'Enter the full code from your email.';
 const WRONG_CODE = "That code didn't work. Check it, or ask for a new one.";
 const SEND_FAILED = "Couldn't send the code. Please try again.";
 const VERIFY_FAILED = "Couldn't sign you in. Please try again.";
+const DELETE_FAILED = "Couldn't delete your account. Please try again.";
+const SIGN_IN_AGAIN = 'Please log out and sign in again, then delete your account.';
 
 /** Supabase's error in words a person can act on; raw server wording never reaches the screen. */
 function plainMessage(error: unknown, step: 'send' | 'verify'): string {
@@ -132,9 +140,27 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     setUserId(null);
   }, []);
 
+  const deleteAccount = useCallback(async () => {
+    const client = requireClient();
+    const id = userId;
+    if (id === null) throw new Error(SIGN_IN_AGAIN);
+    // delete-account checks the caller's own token and removes that account, and only that one.
+    const { error } = await client.functions.invoke('delete-account', { method: 'POST' });
+    if (error) {
+      const { name, context } = error as { name?: string; context?: { status?: number } };
+      if (name === 'FunctionsFetchError') throw new Error(NO_SIGNAL);
+      throw new Error(context?.status === 401 ? SIGN_IN_AGAIN : DELETE_FAILED);
+    }
+    // The account is gone on the server: now this phone's copy of everything, then the session.
+    await forgetAccountOnPhone(id);
+    await client.auth.signOut({ scope: 'local' }).catch(() => undefined);
+    await secureStorage.removeItem(AUTH_STORAGE_KEY);
+    setUserId(null);
+  }, [userId]);
+
   const value = useMemo<SessionState>(
-    () => ({ userId, loading, sendCode, verify, signOut }),
-    [userId, loading, sendCode, verify, signOut],
+    () => ({ userId, loading, sendCode, verify, signOut, deleteAccount }),
+    [userId, loading, sendCode, verify, signOut, deleteAccount],
   );
   return <SessionContext.Provider value={value}>{children}</SessionContext.Provider>;
 }

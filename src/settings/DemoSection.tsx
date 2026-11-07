@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { Users } from 'lucide-react-native';
 
 import { useDb } from '../db/DbProvider';
-import { SAMPLE_NEEDS_ROOM, hasSampleFamily, loadSampleFamily, removeSampleFamily } from '../demo/sampleFamily';
+import { hasSampleFamily, loadSampleFamily, removeSampleFamily } from '../demo/sampleFamily';
 import { Button } from '../ui/Button';
 import { Text } from '../ui/Text';
 import { useToast } from '../ui/Toast';
@@ -32,8 +32,8 @@ export function DemoSection() {
         await removeSampleFamily(db);
         toast.show(SAMPLE_REMOVED);
       } else {
-        const outcome = await loadSampleFamily(db);
-        toast.show(outcome === 'no-room' ? SAMPLE_NEEDS_ROOM : SAMPLE_LOADED);
+        await loadSampleFamily(db);
+        toast.show(SAMPLE_LOADED);
       }
     } catch {
       toast.show(SAMPLE_FAILED);

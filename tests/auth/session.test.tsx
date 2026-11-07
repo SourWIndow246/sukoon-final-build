@@ -9,6 +9,7 @@ import { createClient } from '@supabase/supabase-js';
 import { SessionProvider, useSession } from '../../src/auth/SessionProvider';
 import { secureStorage } from '../../src/auth/secureStorage';
 import { AUTH_STORAGE_KEY } from '../../src/auth/supabase';
+import { forgetAccountOnPhone } from '../../src/account/forgetOnPhone';
 
 type AuthListener = (event: string, session: { user: { id: string } } | null) => void;
 
@@ -21,7 +22,10 @@ const mockAuth = {
   stopAutoRefresh: jest.fn(),
 };
 
-jest.mock('@supabase/supabase-js', () => ({ createClient: jest.fn(() => ({ auth: mockAuth })) }));
+const mockFunctions = { invoke: jest.fn() };
+
+jest.mock('@supabase/supabase-js', () => ({ createClient: jest.fn(() => ({ auth: mockAuth, functions: mockFunctions })) }));
+jest.mock('../../src/account/forgetOnPhone', () => ({ forgetAccountOnPhone: jest.fn(async () => undefined) }));
 jest.mock('react-native-url-polyfill/auto', () => ({}));
 jest.mock('../../src/auth/secureStorage', () => ({
   secureStorage: { getItem: jest.fn(), setItem: jest.fn(), removeItem: jest.fn() },
@@ -59,7 +63,8 @@ async function mountSession() {
 
 beforeEach(() => {
   jest.resetAllMocks();
-  (createClient as jest.Mock).mockReturnValue({ auth: mockAuth });
+  (createClient as jest.Mock).mockReturnValue({ auth: mockAuth, functions: mockFunctions });
+  (forgetAccountOnPhone as jest.Mock).mockResolvedValue(undefined);
   jest.spyOn(AppState, 'addEventListener').mockReturnValue({ remove: jest.fn() });
   process.env.EXPO_PUBLIC_SUPABASE_URL = 'https://example.supabase.co';
   process.env.EXPO_PUBLIC_SUPABASE_ANON_KEY = 'anon-key';
@@ -305,6 +310,72 @@ describe('signOut', () => {
 
     expect(mockRemoveItem).toHaveBeenCalledWith(AUTH_STORAGE_KEY);
     expect(view.result.current.userId).toBeNull();
+  });
+});
+
+describe('deleteAccount', () => {
+  const forget = forgetAccountOnPhone as jest.Mock;
+
+  /** An error shaped like supabase-js's functions errors. */
+  function functionsError(name: string, status?: number) {
+    return Object.assign(new Error('raw'), { name, context: status === undefined ? undefined : { status } });
+  }
+
+  it('deletes the account on the server, then everything of it on the phone, then signs out', async () => {
+    savedSession('user-1');
+    mockFunctions.invoke.mockResolvedValue({ data: { deleted: true }, error: null });
+    const view = await mountSession();
+
+    await act(() => view.result.current.deleteAccount());
+
+    expect(mockFunctions.invoke).toHaveBeenCalledWith('delete-account', { method: 'POST' });
+    expect(forget).toHaveBeenCalledWith('user-1');
+    expect(mockRemoveItem).toHaveBeenCalledWith(AUTH_STORAGE_KEY);
+    expect(view.result.current.userId).toBeNull();
+    // The server's account is gone, so the phone's own sign-out is all that is left to do.
+    expect(mockAuth.signOut).toHaveBeenCalledWith({ scope: 'local' });
+  });
+
+  it('keeps everything, and says so plainly, when the server could not be reached', async () => {
+    savedSession('user-1');
+    mockFunctions.invoke.mockResolvedValue({ data: null, error: functionsError('FunctionsFetchError') });
+    const view = await mountSession();
+
+    await expect(act(() => view.result.current.deleteAccount())).rejects.toThrow(NO_SIGNAL);
+
+    expect(forget).not.toHaveBeenCalled();
+    expect(view.result.current.userId).toBe('user-1');
+  });
+
+  it('keeps everything when the server says no', async () => {
+    savedSession('user-1');
+    mockFunctions.invoke.mockResolvedValue({ data: null, error: functionsError('FunctionsHttpError', 502) });
+    const view = await mountSession();
+
+    await expect(act(() => view.result.current.deleteAccount())).rejects.toThrow(
+      "Couldn't delete your account. Please try again.",
+    );
+
+    expect(forget).not.toHaveBeenCalled();
+    expect(view.result.current.userId).toBe('user-1');
+  });
+
+  it('asks the person to sign in again when the server no longer knows the session', async () => {
+    savedSession('user-1');
+    mockFunctions.invoke.mockResolvedValue({ data: null, error: functionsError('FunctionsHttpError', 401) });
+    const view = await mountSession();
+
+    await expect(act(() => view.result.current.deleteAccount())).rejects.toThrow(
+      'Please log out and sign in again, then delete your account.',
+    );
+    expect(forget).not.toHaveBeenCalled();
+  });
+
+  it('does nothing when nobody is signed in', async () => {
+    const view = await mountSession();
+
+    await expect(act(() => view.result.current.deleteAccount())).rejects.toThrow();
+    expect(mockFunctions.invoke).not.toHaveBeenCalled();
   });
 });
 

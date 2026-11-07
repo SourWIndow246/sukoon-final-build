@@ -1,6 +1,7 @@
 <#
 .SYNOPSIS
-  Builds the Sukoon preview APK (release mode, debug-signed) for arm64-v8a and x86_64.
+  Builds the Sukoon preview APK (release mode, debug-signed) for arm64-v8a and x86_64, or with
+  -Bundle the Play Store AAB (all phone architectures, signed with your upload key).
 
 .DESCRIPTION
   1. Checks .env has the two public Supabase values (they are baked into the JS bundle at build time).
@@ -15,10 +16,19 @@
   through android\local.properties. Install one with: sdkmanager "cmake;3.31.6"
 
   Release mode embeds the JS bundle, so no Metro server is needed to run the APK.
-  Debug signing is fine for this preview. This is not a store build.
+  Debug signing is fine for the preview APK, which is not a store build.
+
+  With -Bundle it builds releases\Sukoon-<version>.aab for Google Play instead. That needs your upload
+  key (make it once with scripts\make-upload-key.ps1): the script reads its file and passwords from
+  %USERPROFILE%\.sukoon\upload-signing.properties and hands them to Gradle for this build only. It
+  refuses to make a store bundle without them, so a debug-signed bundle can never be uploaded.
 
 .PARAMETER Prebuild
-  Regenerate the /android folder (expo prebuild --clean) even if it already exists.
+  Regenerate the /android folder (expo prebuild --clean) even if it already exists. Needed after
+  changing app.json (package name, version, permissions, plugins).
+
+.PARAMETER Bundle
+  Build the signed Play Store AAB instead of the preview APK.
 
 .PARAMETER Tools
   Folder that holds java\jdk-*, android-sdk and gradle-cache. Defaults to $env:SUKOON_TOOLS,
@@ -29,12 +39,14 @@
 #>
 param(
   [switch]$Prebuild,
+  [switch]$Bundle,
   [string]$Tools = $(if ($env:SUKOON_TOOLS) { $env:SUKOON_TOOLS } else { 'C:\D\sukoon\.tools' })
 )
 
 $ErrorActionPreference = 'Stop'
 $root = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..'))
 $apkName = 'Sukoon-stage1-preview.apk'
+$version = (Get-Content -LiteralPath (Join-Path $root 'app.json') -Raw | ConvertFrom-Json).expo.version
 $architectures = 'arm64-v8a,x86_64' # arm64 for phones, x86_64 for the emulator
 $started = Get-Date
 
@@ -82,6 +94,25 @@ foreach ($name in 'EXPO_PUBLIC_SUPABASE_URL', 'EXPO_PUBLIC_SUPABASE_ANON_KEY') {
   if ($name -eq 'EXPO_PUBLIC_SUPABASE_URL') { $supabaseUrl = $line.Substring($name.Length + 1).Trim().Trim('"').Trim("'") }
 }
 
+# A store bundle must be signed with the upload key. Its file and passwords live outside the repo.
+if ($Bundle) {
+  $signingFile = Join-Path $env:USERPROFILE '.sukoon\upload-signing.properties'
+  if (-not (Test-Path -LiteralPath $signingFile)) {
+    throw "No upload key set up ($signingFile is missing). Run scripts\make-upload-key.ps1 once first."
+  }
+  $signing = @{}
+  foreach ($line in Get-Content -LiteralPath $signingFile) {
+    if ($line -match '^\s*(SUKOON_UPLOAD_[A-Z_]+)\s*=\s*(.*)$') { $signing[$Matches[1]] = $Matches[2].Trim() }
+  }
+  foreach ($name in 'SUKOON_UPLOAD_STORE_FILE', 'SUKOON_UPLOAD_STORE_PASSWORD', 'SUKOON_UPLOAD_KEY_ALIAS', 'SUKOON_UPLOAD_KEY_PASSWORD') {
+    if (-not $signing[$name]) { throw "$signingFile has no value for $name" }
+  }
+  if (-not (Test-Path -LiteralPath $signing['SUKOON_UPLOAD_STORE_FILE'])) { throw "The upload key file named in $signingFile does not exist." }
+  # Gradle reads ORG_GRADLE_PROJECT_<name> as the project property <name>. Set for this build only,
+  # so the passwords never appear on a command line.
+  foreach ($name in $signing.Keys) { Set-Item -Path "Env:ORG_GRADLE_PROJECT_$name" -Value ($signing[$name] -replace '\\', '/') }
+}
+
 Push-Location $root
 try {
   if ($Prebuild -or -not (Test-Path -LiteralPath (Join-Path $root 'android'))) {
@@ -97,19 +128,31 @@ try {
 
   Push-Location (Join-Path $root 'android')
   try {
-    & .\gradlew.bat assembleRelease "-PreactNativeArchitectures=$architectures" '-Dorg.gradle.jvmargs=-Xmx4096m -XX:MaxMetaspaceSize=1024m' --no-daemon --console=plain
+    if ($Bundle) {
+      # Every phone architecture: Google Play hands each phone only the part it needs.
+      & .\gradlew.bat bundleRelease '-Dorg.gradle.jvmargs=-Xmx4096m -XX:MaxMetaspaceSize=1024m' --no-daemon --console=plain
+    } else {
+      & .\gradlew.bat assembleRelease "-PreactNativeArchitectures=$architectures" '-Dorg.gradle.jvmargs=-Xmx4096m -XX:MaxMetaspaceSize=1024m' --no-daemon --console=plain
+    }
     if ($LASTEXITCODE -ne 0) { throw 'Android build failed' }
   } finally { Pop-Location }
 
-  $apk = Join-Path $root 'android\app\build\outputs\apk\release\app-release.apk'
+  if ($Bundle) {
+    $apk = Join-Path $root 'android\app\build\outputs\bundle\release\app-release.aab'
+    $bundleEntry = 'base/assets/index.android.bundle'
+    $apkName = "Sukoon-$version.aab"
+  } else {
+    $apk = Join-Path $root 'android\app\build\outputs\apk\release\app-release.apk'
+    $bundleEntry = 'assets/index.android.bundle'
+  }
   if (-not (Test-Path -LiteralPath $apk)) { throw "Gradle finished but $apk does not exist" }
 
   # The EXPO_PUBLIC_* values are inlined into the JS bundle at build time. Check the host is in there.
   Add-Type -AssemblyName System.IO.Compression.FileSystem
   $zip = [IO.Compression.ZipFile]::OpenRead($apk)
   try {
-    $entry = $zip.GetEntry('assets/index.android.bundle')
-    if (-not $entry) { throw 'The APK has no assets/index.android.bundle' }
+    $entry = $zip.GetEntry($bundleEntry)
+    if (-not $entry) { throw "The build has no $bundleEntry" }
     $ms = New-Object IO.MemoryStream
     $stream = $entry.Open()
     try { $stream.CopyTo($ms) } finally { $stream.Dispose() }
@@ -130,7 +173,7 @@ try {
 
   $item = Get-Item -LiteralPath $out
   Write-Host ''
-  Write-Host "APK:    $($item.FullName)"
+  Write-Host "File:   $($item.FullName)"
   Write-Host ("Size:   {0:N1} MB ({1} bytes)" -f ($item.Length / 1MB), $item.Length)
   Write-Host "SHA256: $hash"
   Write-Host ("Built in {0:N1} minutes" -f ((Get-Date) - $started).TotalMinutes)
