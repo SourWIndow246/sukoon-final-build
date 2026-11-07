@@ -1,7 +1,7 @@
 // The disclaimer screen: the exact words, one big button, and "I understand" records consent
 // and hands control back to the start-up gate.
 
-import { render, screen, userEvent } from '@testing-library/react-native';
+import { render, screen, userEvent, within } from '@testing-library/react-native';
 
 import Consent from '../../app/consent';
 import { ThemeProvider } from '../../src/theme/ThemeProvider';
@@ -35,9 +35,12 @@ beforeEach(() => {
 });
 
 describe('consent screen', () => {
-  it('shows the exact disclaimer', async () => {
+  it('shows the exact disclaimer in a popup the person must answer', async () => {
     await renderConsent();
 
+    const popup = screen.getByTestId('consent-popup');
+    expect(popup.props.accessibilityViewIsModal).toBe(true);
+    expect(within(popup).getByRole('button', { name: 'I understand' })).toBeOnTheScreen();
     expect(
       screen.getByText(
         'Sukoon is not a medical device and does not give diagnoses. Always consult a qualified doctor. In an emergency call 112.',

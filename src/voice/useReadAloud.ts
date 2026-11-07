@@ -1,5 +1,5 @@
-// Which of Sukoon's messages is being read aloud. The speaker button on a message starts and stops
-// it; with "Read questions aloud" on, each new message from Sukoon is also read once by itself. A
+// Which of Sukoon's messages is being read aloud. With the speaker at the top of the chat on, each
+// new message from Sukoon is read once by itself, and turning it on reads the latest one. A
 // chat that is being carried on is not read again, and when a screen reader is on nothing is read
 // by itself, so the two never talk over each other.
 
@@ -23,6 +23,8 @@ export type ReadAloud = {
   speakingKey: number | null;
   /** Read this message, or stop it if it is the one being read. */
   toggle: (message: ChatMessage) => void;
+  /** Read Sukoon's latest message now (the speaker was just turned on). Not while a screen reader is on. */
+  readLatest: () => Promise<void>;
   stop: () => void;
 };
 
@@ -71,6 +73,15 @@ export function useReadAloud({ messages, checkinId, auto, onNoVoice }: ReadAloud
     [read, stop],
   );
 
+  const latest = useRef(messages);
+  latest.current = messages;
+  const readLatest = useCallback(async () => {
+    const message = [...latest.current].reverse().find((m) => m.role === 'assistant');
+    if (message === undefined) return;
+    const screenReader = await AccessibilityInfo.isScreenReaderEnabled().catch(() => false);
+    if (mounted.current && !screenReader) await read(message);
+  }, [read]);
+
   useEffect(() => {
     if (messages.length === 0) return;
     const last = messages[messages.length - 1].key;
@@ -105,5 +116,5 @@ export function useReadAloud({ messages, checkinId, auto, onNoVoice }: ReadAloud
     };
   }, []);
 
-  return { speakingKey, toggle, stop };
+  return { speakingKey, toggle, readLatest, stop };
 }

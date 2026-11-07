@@ -1,19 +1,13 @@
 import { useEffect, useRef } from 'react';
-import { Keyboard, Pressable, ScrollView, StyleSheet, View, type ScrollViewInstance } from 'react-native';
-import { Square, Volume2 } from 'lucide-react-native';
+import { Keyboard, ScrollView, StyleSheet, View, type ScrollViewInstance } from 'react-native';
 import { useReducedMotion } from 'react-native-reanimated';
 
 import { AI_RESULT_TAG } from '../ai/aiCopy';
-import { DISCLAIMER } from '../auth/consent';
 import { lightHeadline } from '../domain/lightWords';
-import { useTheme } from '../theme/ThemeProvider';
 import { tokens } from '../theme/tokens';
 import { Bubble } from '../ui/Bubble';
 import { ProgressLine } from '../ui/ProgressLine';
-import { Text } from '../ui/Text';
 import { TrafficLight } from '../ui/TrafficLight';
-import type { ReadAloud } from '../voice/useReadAloud';
-import { READ_ALOUD, STOP_READING } from '../voice/voiceCopy';
 import { AnswerButtons } from './AnswerButtons';
 import { ChatNotice } from './ChatNotice';
 import { Composer } from './Composer';
@@ -25,32 +19,11 @@ type ChatThreadProps = {
   chat: CareChat;
   onOpenResult: (checkinId: string) => void;
   onStartNew: () => void;
-  /** The speaker buttons on Sukoon's messages; none when it is not given. */
-  readAloud?: ReadAloud;
   /** A short line for the person from the composer (the microphone refused, say). */
   onNotice?: (text: string) => void;
   /** Voice typing began. */
   onVoiceStart?: () => void;
 };
-
-const SPEAKER_SIZE = tokens.space[4];
-
-/** The speaker beside one of Sukoon's messages: it reads the message aloud, or stops it. */
-function Speaker({ speaking, onPress }: { speaking: boolean; onPress: () => void }) {
-  const { c } = useTheme();
-  const Icon = speaking ? Square : Volume2;
-  return (
-    <Pressable
-      accessibilityRole="button"
-      accessibilityLabel={speaking ? STOP_READING : READ_ALOUD}
-      hitSlop={tokens.space[1]}
-      onPress={onPress}
-      style={styles.speaker}
-    >
-      <Icon color={c.accent} size={SPEAKER_SIZE} />
-    </Pressable>
-  );
-}
 
 // A little of what came before stays in sight above the question.
 const ABOVE_QUESTION = tokens.space[1];
@@ -77,9 +50,10 @@ function lastAssistantKey(messages: ChatMessage[]): number {
 
 /**
  * The chat itself: the light box and progress line pinned at the top, the conversation that scrolls
- * beneath them, and, until the check-in ends, the composer. The disclaimer is always at the bottom.
+ * beneath them, and, until the check-in ends, the composer. The disclaimer is shown once, when Sukoon
+ * is first opened (app/consent.tsx), not here.
  */
-export function ChatThread({ chat, onOpenResult, onStartNew, readAloud, onNotice, onVoiceStart }: ChatThreadProps) {
+export function ChatThread({ chat, onOpenResult, onStartNew, onNotice, onVoiceStart }: ChatThreadProps) {
   const reduced = useReducedMotion();
   const scrollRef = useRef<ScrollViewInstance>(null);
   // Messages that were already there when the chat opened (a resumed check-in) are not animated in.
@@ -129,26 +103,9 @@ export function ChatThread({ chat, onOpenResult, onStartNew, readAloud, onNotice
         testID="chat-thread"
       >
         {messages.map((message) => {
-          const bubble = (
-            <Bubble
-              key={message.key}
-              role={message.role}
-              text={message.text}
-              instant={message.key <= restoredUpTo.current}
-              style={readAloud !== undefined && message.role === 'assistant' ? styles.besideSpeaker : undefined}
-            />
+          const shown = (
+            <Bubble key={message.key} role={message.role} text={message.text} instant={message.key <= restoredUpTo.current} />
           );
-          // Beside the bubble, not inside it: the bubble is read out as one item, and a button
-          // inside it could not be reached on its own.
-          const shown =
-            readAloud === undefined || message.role !== 'assistant' ? (
-              bubble
-            ) : (
-              <View key={message.key} style={styles.withSpeaker}>
-                {bubble}
-                <Speaker speaking={readAloud.speakingKey === message.key} onPress={() => readAloud.toggle(message)} />
-              </View>
-            );
           if (message.role !== 'assistant') return shown;
           // Every message from Sukoon sits in the same wrapper, so one does not move in the tree
           // (and rise in again) when a newer one arrives. Only the latest is measured, so the
@@ -206,9 +163,6 @@ export function ChatThread({ chat, onOpenResult, onStartNew, readAloud, onNotice
           onVoiceStart={onVoiceStart}
         />
       ) : null}
-      <Text variant="caption" style={styles.disclaimer}>
-        {DISCLAIMER}
-      </Text>
     </>
   );
 }
@@ -217,9 +171,4 @@ const styles = StyleSheet.create({
   pinned: { gap: tokens.space[1] },
   thread: { flex: 1 },
   threadContent: { gap: tokens.space[2], paddingVertical: tokens.space[3] },
-  disclaimer: { textAlign: 'center', paddingVertical: tokens.space[1] },
-  // Room for the speaker beside the bubble on a narrow phone.
-  besideSpeaker: { maxWidth: '80%', flexShrink: 1 },
-  withSpeaker: { flexDirection: 'row', alignItems: 'flex-end', gap: tokens.space[1] },
-  speaker: { width: tokens.touch, height: tokens.touch, alignItems: 'center', justifyContent: 'center' },
 });

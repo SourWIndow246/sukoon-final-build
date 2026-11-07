@@ -4,6 +4,7 @@
 
 import { AccessibilityInfo, Linking, ScrollView, StyleSheet, Text as NativeText } from 'react-native';
 import { useLocalSearchParams } from 'expo-router';
+import * as Speech from 'expo-speech';
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react-native';
 
 import CareChatRoute from '../../app/chat/[memberId]';
@@ -171,15 +172,36 @@ describe('Care chat: opening', () => {
     expect(screen.getAllByTestId(/^lamp-/)).toHaveLength(3);
   });
 
-  it('always shows the practice banner, and the disclaimer under the composer', async () => {
+  it('always shows the practice banner, and no disclaimer under the composer', async () => {
     await openPapa();
 
     expect(screen.getByText('Practice conversation — not a medical assessment')).toBeOnTheScreen();
-    expect(
-      screen.getByText(
-        'Sukoon is not a medical device and does not give diagnoses. Always consult a qualified doctor. In an emergency call 112.',
-      ),
-    ).toBeOnTheScreen();
+    expect(screen.queryByText(/Sukoon is not a medical device/)).not.toBeOnTheScreen();
+  });
+
+  it('has a speaker switch at the top, off at first, that reads aloud once turned on and is remembered', async () => {
+    await openPapa();
+    const toggle = screen.getByRole('switch', { name: 'Read messages aloud' });
+    expect(toggle).not.toBeChecked();
+    expect(Speech.speak).not.toHaveBeenCalled();
+
+    await fireEvent.press(toggle);
+
+    await waitFor(() => expect(screen.getByRole('switch', { name: 'Read messages aloud' })).toBeChecked());
+    await waitFor(() => expect(Speech.speak).toHaveBeenCalledWith(OPENING, expect.anything()));
+    expect(await getSetting(db, 'readAloud')).toBe('on');
+
+    await fireEvent.press(screen.getByRole('switch', { name: 'Read messages aloud' }));
+
+    await waitFor(() => expect(screen.getByRole('switch', { name: 'Read messages aloud' })).not.toBeChecked());
+    expect(Speech.stop).toHaveBeenCalled();
+    expect(await getSetting(db, 'readAloud')).toBe('off');
+  });
+
+  it('opens with the speaker on when it was left on', async () => {
+    await setSetting(db, 'readAloud', 'on');
+    await openPapa();
+    await waitFor(() => expect(screen.getByRole('switch', { name: 'Read messages aloud' })).toBeChecked());
   });
 
   it('says who the chat is about, with a Back button that has a word on it', async () => {
@@ -522,9 +544,8 @@ describe('Care chat: finishing', () => {
     expect(within(card).getByText('Some care at home')).toBeOnTheScreen();
     expect(within(card).getByRole('button', { name: 'See the full result' })).toBeOnTheScreen();
     expect(screen.getByRole('button', { name: 'Start a new check-in' })).toBeOnTheScreen();
-    // The notice and the disclaimer stay.
+    // The notice stays.
     expect(screen.getByText('Practice conversation — not a medical assessment')).toBeOnTheScreen();
-    expect(screen.getByText(/Sukoon is not a medical device/)).toBeOnTheScreen();
   });
 
   it('stores the finished check-in once, with its complaint and a practice result', async () => {

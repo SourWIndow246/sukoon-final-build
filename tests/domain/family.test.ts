@@ -158,10 +158,40 @@ describe('familyLayers', () => {
     const family = [
       member({ id: 'g' }),
       member({ id: 'p', parentIds: ['g'] }),
+      member({ id: 'c', parentIds: ['p'] }),
+    ];
+    expect(ids(familyLayers(family))).toEqual([['g'], ['p'], ['c']]);
+  });
+
+  it('puts a partner with no parents in the app in the row above their youngest child, beside the other parent', () => {
+    const family = [
+      member({ id: 'g' }),
+      member({ id: 'p', parentIds: ['g'] }),
       member({ id: 'spouse' }),
       member({ id: 'c', parentIds: ['p', 'spouse'] }),
     ];
-    expect(ids(familyLayers(family))).toEqual([['g', 'spouse'], ['p'], ['c']]);
+    expect(ids(familyLayers(family))).toEqual([['g'], ['p', 'spouse'], ['c']]);
+  });
+
+  it("brings a parent down to the row just above their children when the other parent's side goes back further", () => {
+    const family = [
+      member({ id: 'great' }),
+      member({ id: 'dadaji', parentIds: ['great'] }),
+      member({ id: 'papa', parentIds: ['dadaji'] }),
+      member({ id: 'chacha', parentIds: ['dadaji'] }),
+      member({ id: 'nana' }),
+      member({ id: 'mummy', parentIds: ['nana'] }),
+      member({ id: 'aarav', parentIds: ['papa', 'mummy'] }),
+    ];
+    const rowOf = new Map(familyLayers(family).flatMap((layer, row) => layer.map((m) => [m.id, row] as const)));
+    for (const child of family) {
+      for (const parentId of child.parentIds) expect(rowOf.get(parentId)).toBe((rowOf.get(child.id) as number) - 1);
+    }
+  });
+
+  it('never loops forever on parent links that go round in a circle', () => {
+    const family = [member({ id: 'a', parentIds: ['b'] }), member({ id: 'b', parentIds: ['a'] }), member({ id: 'c', parentIds: ['a'] })];
+    expect(familyLayers(family).flat()).toHaveLength(3);
   });
 
   it('ignores parent links to members that no longer exist', () => {

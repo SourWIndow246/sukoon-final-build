@@ -8,7 +8,7 @@ import type { AskResult } from '../_shared/careChat.ts';
 
 const MAX_BODY_BYTES = 200000;
 const AUTH_TIMEOUT_MS = 5000;
-const GEMINI_TIMEOUT_MS = 15000; // at most two calls, so the worst case stays well inside the platform limit
+const GEMINI_TIMEOUT_MS = 15000; // at most two calls (an early red's second look is shorter), inside the phone's wait
 const DEFAULT_MODEL = 'gemini-3.5-flash-lite';
 
 function json(status: number, body: unknown): Response {
@@ -84,14 +84,14 @@ function extractText(data: any): string | null {
 }
 
 // One Gemini call. Only a short reason is logged on failure.
-async function askGemini(apiKey: string, body: object): Promise<AskResult> {
+async function askGemini(apiKey: string, body: object, timeoutMs: number = GEMINI_TIMEOUT_MS): Promise<AskResult> {
   const model = (Deno.env.get('GEMINI_MODEL') ?? '').trim() || DEFAULT_MODEL;
   try {
     const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, {
       method: 'POST',
       headers: { 'content-type': 'application/json', 'x-goog-api-key': apiKey },
       body: JSON.stringify(body),
-      signal: AbortSignal.timeout(GEMINI_TIMEOUT_MS),
+      signal: AbortSignal.timeout(timeoutMs),
     });
     if (!res.ok) {
       await res.body?.cancel();
@@ -137,7 +137,7 @@ Deno.serve(async (request: Request): Promise<Response> => {
     if (!allowed) return json(429, { error: DAILY_LIMIT_ERROR });
 
     const body = geminiBody(req) as { contents: unknown[] };
-    const turn = await nextTurn((b) => askGemini(apiKey, b), body, answeredCount(req.transcript), req.lang);
+    const turn = await nextTurn((b, options) => askGemini(apiKey, b, options?.timeoutMs), body, answeredCount(req.transcript), req.lang);
     if (turn === null) return json(502, { error: 'model unavailable' });
     return json(200, { turn });
   } catch {

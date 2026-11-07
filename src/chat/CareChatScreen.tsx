@@ -51,7 +51,7 @@ function CareChat({ memberId, close }: { memberId: string; close: () => void }) 
   const db = useDb();
   const toast = useToast();
   const chat = useCareChat(memberId, makeEngine);
-  // "Read questions aloud" is read once when the chat opens; a change in Settings applies to the next chat.
+  // The speaker at the top: off until turned on, and remembered for the next chat.
   const [autoRead, setAutoRead] = useState(false);
   useEffect(() => {
     let alive = true;
@@ -68,6 +68,18 @@ function CareChat({ memberId, close }: { memberId: string; close: () => void }) 
     auto: autoRead,
     onNoVoice: (locale) => toast.show(noVoiceLine(locale)),
   });
+
+  async function toggleSpeaker() {
+    const on = !autoRead;
+    setAutoRead(on);
+    if (on) void readAloud.readLatest();
+    else readAloud.stop();
+    try {
+      await setSetting(db, 'readAloud', on ? 'on' : 'off');
+    } catch {
+      toast.show(SAVE_FAILED);
+    }
+  }
 
   if (chat.status === 'loading') return <Screen>{null}</Screen>;
   if (chat.status === 'missing') return <Problem title="We couldn't find this person." onBack={close} />;
@@ -87,7 +99,7 @@ function CareChat({ memberId, close }: { memberId: string; close: () => void }) 
     <KeyboardAware testID="chat-keyboard-avoider">
       <Screen>
         <View style={styles.top}>
-          <ChatHeader member={chat.member} onBack={close} />
+          <ChatHeader member={chat.member} onBack={close} speaker={{ on: autoRead, onToggle: () => void toggleSpeaker() }} />
           {chat.kind === 'ai' ? <AiBanner lang={chat.lang} /> : <PracticeBanner lang={chat.lang} />}
         </View>
         {chat.status === 'resume' && chat.resumable !== null ? (
@@ -103,7 +115,6 @@ function CareChat({ memberId, close }: { memberId: string; close: () => void }) 
             chat={chat}
             onOpenResult={(checkinId) => router.push(`/result/${encodeURIComponent(checkinId)}`)}
             onStartNew={() => void chat.startNew()}
-            readAloud={readAloud}
             onNotice={(text) => toast.show(text)}
             onVoiceStart={() => {
               // One voice at a time: Sukoon stops reading when the person starts speaking.

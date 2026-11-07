@@ -8,7 +8,7 @@ in it is made up. Timings are rough; the whole thing runs about two minutes.
 - [ ] Phone charged, **volume up**, Do Not Disturb on, internet on (the smart chat and voice typing need it).
 - [ ] Signed in to Sukoon.
 - [ ] Settings → **Demo** → **Load sample family**. (Needs 5 free places, or Plus on.)
-- [ ] Settings → **Smart chat (AI)** on, **Read questions aloud** on, **Read prescriptions with AI** on.
+- [ ] Settings → **Smart chat (AI)** on, **Read prescriptions with AI** on.
 - [ ] Open one chat beforehand and allow the microphone once, so the permission prompt does not interrupt the demo.
 - [ ] Open the **Family** tab once so it is the first thing on screen.
 - [ ] Have a printed or on-screen prescription nearby for the photo step (any sample one; never a real patient's).
@@ -21,20 +21,22 @@ in it is made up. Timings are rough; the whole thing runs about two minutes.
 > pretending to be a doctor."
 
 **0:15 — The family (Family tab, then Family tree, 15 s)**
-Tap **See the family tree**.
+Tap **See the family tree**: the family as a flowchart, Dadaji and Dadi at the top, lines down to Papa and Mummy, and down to Aarav.
 > "This is a sample family: Dadaji, Dadi, Papa, Mummy and Aarav. Sukoon knows who is related to
 > whom, so it knows that diabetes and high blood pressure run on Papa's side."
 Tap **Papa**: point at the family-history notes.
 
 **0:30 — A check-in by voice (Care chat, 40 s)**
-Open Papa's care chat. Sukoon reads its first question aloud.
+Open Papa's care chat. Turn on the **speaker** at the top (Read messages aloud; it is remembered, so check it shows as on): Sukoon reads its first question aloud.
 Tap the **mic** (Speak your answer) and say: *"Papa ko kal se chakkar aa rahe hain aur seene mein halka dard hai."*
 > "I'm speaking Hinglish. It types it for me, and nothing is sent until I tap Send."
-Tap **Send**. Answer one or two questions with the buttons.
-> "It asks about emergency signs first, every time."
+Tap **Send**. Answer its questions with the buttons; when it asks whether the chest pain goes away,
+tap that it does not.
+> "It asks about emergency signs first, every time, and it asks before it decides: it only says
+> danger straight away for a clear emergency."
 
 **1:10 — A red result (15 s)**
-Chest pain with dizziness ends **red**.
+Chest pain that does not go away, with dizziness, ends **red**.
 > "Red means go now. One tap calls 112. Sukoon never names a disease or a medicine dose."
 
 **1:25 — After the doctor (15 s)**

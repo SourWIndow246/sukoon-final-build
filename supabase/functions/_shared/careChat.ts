@@ -210,7 +210,8 @@ export function systemInstruction(lang: ChatLang): string {
     '',
     'SAFETY ORDER',
     '- Always ask about emergency warning signs first, before anything else: great trouble breathing, chest pain that will not go away, fainting or being hard to wake, sudden weakness on one side of the body or a drooping face or slurred speech, bleeding that will not stop, fits or seizures, blue lips, swelling of the face or throat, fever in a baby under 3 months, sudden confusion, and poisoning (swallowing medicines, chemicals or anything harmful).',
-    '- If any emergency warning sign is present, or you are seriously worried at any point, end at once with a red result. Tell them to call 112 (or 108 for an ambulance) or go to the nearest hospital now. Red may come at any time, even after one answer.',
+    '- Give a red result at once only when an emergency warning sign is clearly present in what the person has said. Then tell them to call 112 (or 108 for an ambulance) or go to the nearest hospital now.',
+    '- A symptom that could be serious is a reason to ask more questions, not to finish. Before 4 answers, give red only for a clear emergency warning sign. After at least 4 answers, if you are seriously worried, give a red result.',
     '- Otherwise ask at least 4 questions before you give a green or yellow result. The app counts the person replies after their first message, so do not finish early. When you are unsure between two lights, choose the more careful one.',
     '',
     'THINGS YOU MUST NEVER DO',
@@ -573,12 +574,29 @@ export type AskResult = { text: string } | { retryable: boolean };
 
 export const EARLY_FINISH_NUDGE = 'Please do not give a result yet. Ask the next most useful question.';
 
+/** The second look at a red given before MIN_ANSWERS answers. It never argues a clear emergency away. */
+export const EARLY_RED_NUDGE =
+  'Only give a red result now if an emergency warning sign is clearly present in their answers. If it is, give the red result again. Otherwise ask the next most useful question.';
+
+/**
+ * The second look is quick: with sign-in, the usage check and the first call, a full-length second
+ * call could outlast the phone's wait, and the first red is the safe answer if it runs out.
+ */
+export const SECOND_LOOK_TIMEOUT_MS = 7000;
+
+// True when the model finished red before MIN_ANSWERS answers. Such a red gets one second look;
+// whatever happens to that look, a red is never lost.
+export function isEarlyRed(turn: ModelTurn, answered: number): boolean {
+  return turn.done && turn.result?.light === 'red' && answered < MIN_ANSWERS;
+}
+
 // The whole decision flow for one turn. `ask(body)` makes one model call and is passed in, so this
 // runs in Deno (with fetch) and in Jest (with a fake). A failed, unusable or too-early answer gets
 // one more try; when a too-early finish cannot be improved, the held-back "ask one more question"
-// turn is still returned so the person is never left at a dead end. Null means give up (502).
+// turn is still returned so the person is never left at a dead end. A red before MIN_ANSWERS gets
+// a second look and stays red unless that look asks a question instead. Null means give up (502).
 export async function nextTurn(
-  ask: (body: { contents: unknown[] }) => Promise<AskResult>,
+  ask: (body: { contents: unknown[] }, options?: { timeoutMs?: number }) => Promise<AskResult>,
   body: { contents: unknown[] },
   answered: number,
   lang: ChatLang,
@@ -588,6 +606,19 @@ export async function nextTurn(
 
   const firstText = 'text' in first ? first.text : null;
   const raw = firstText === null ? null : parseRawModelTurn(firstText);
+
+  // An early red is asked about once more. Red again, or a failed or unusable look, keeps the red.
+  if (firstText !== null && raw !== null && isEarlyRed(raw, answered)) {
+    const contents = [
+      ...body.contents,
+      { role: 'model', parts: [{ text: firstText }] },
+      { role: 'user', parts: [{ text: EARLY_RED_NUDGE }] },
+    ];
+    const look = await ask({ ...body, contents }, { timeoutMs: SECOND_LOOK_TIMEOUT_MS });
+    const second = 'text' in look ? parseModelTurn(look.text, answered, lang) : null;
+    return second ?? raw;
+  }
+
   if (firstText !== null && raw !== null && !needsMoreQuestions(raw, answered)) {
     return parseModelTurn(firstText, answered, lang);
   }
