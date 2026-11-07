@@ -57,11 +57,11 @@ describe('Settings: Use local weather', () => {
     ).toBeOnTheScreen();
   });
 
-  it('sits directly after Easy reading', async () => {
+  it('sits after Easy reading and Voice', async () => {
     await openSettings();
 
     const headings = screen.getAllByRole('header').map((heading) => heading.props.children);
-    expect(headings.slice(0, 4)).toEqual(['Settings', 'Appearance', 'Easy reading', 'Use local weather']);
+    expect(headings.slice(0, 5)).toEqual(['Settings', 'Appearance', 'Easy reading', 'Voice', 'Use local weather']);
   });
 
   it('shows the saved choice', async () => {

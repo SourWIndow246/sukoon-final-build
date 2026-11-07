@@ -1,0 +1,159 @@
+// Voice typing in the composer. What is heard goes into the text box; nothing is ever sent until
+// the person taps Send. The recogniser is the fake from tests/voice/fakeRecognition.ts.
+
+import { act, fireEvent, render, renderHook, screen, within } from '@testing-library/react-native';
+
+import { Composer } from '../../src/chat/Composer';
+import type { Lang } from '../../src/domain/types';
+import { ThemeProvider } from '../../src/theme/ThemeProvider';
+import { useDictation } from '../../src/voice/dictation';
+import { MIC_DENIED, START_VOICE, STOP_VOICE, VOICE_FAILED } from '../../src/voice/voiceCopy';
+import { heard, emit, listenerCount, recognition, resetRecognition } from '../voice/fakeRecognition';
+
+function renderComposer(over: { lang?: Lang; onSend?: jest.Mock; onNotice?: jest.Mock; onVoiceStart?: jest.Mock } = {}) {
+  const props = {
+    lang: over.lang ?? ('Hinglish' as Lang),
+    onSend: over.onSend ?? jest.fn(async () => true),
+    onNotice: over.onNotice ?? jest.fn(),
+    onVoiceStart: over.onVoiceStart ?? jest.fn(),
+  };
+  return {
+    ...props,
+    view: render(
+      <ThemeProvider>
+        <Composer lang={props.lang} busy={false} onSend={props.onSend} onNotice={props.onNotice} onVoiceStart={props.onVoiceStart} />
+      </ThemeProvider>,
+    ),
+  };
+}
+
+const input = () => screen.getByTestId('composer-input');
+const mic = () => screen.getByRole('button', { name: START_VOICE });
+
+beforeEach(() => {
+  resetRecognition();
+  recognition.available = true;
+});
+
+describe('Composer voice typing', () => {
+  it('has no mic when the phone cannot turn speech into text', async () => {
+    recognition.available = false;
+    const { view } = renderComposer();
+    await view;
+    expect(screen.queryByRole('button', { name: START_VOICE })).toBeNull();
+  });
+
+  it('gives the text box a row of its own, with the mic and Send beneath it, so big text still fits', async () => {
+    const { view } = renderComposer();
+    await view;
+    const buttons = screen.getByTestId('composer-buttons');
+    expect(within(buttons).getByRole('button', { name: START_VOICE })).toBeOnTheScreen();
+    expect(within(buttons).getByRole('button', { name: 'Send' })).toBeOnTheScreen();
+    expect(within(buttons).queryByTestId('composer-input')).toBeNull();
+  });
+
+  it.each([
+    ['Hindi', 'hi-IN'],
+    ['Hinglish', 'en-IN'],
+    ['English', 'en-IN'],
+  ] as const)('listens in %s as %s, with results as they come', async (lang, locale) => {
+    const { view } = renderComposer({ lang });
+    await view;
+    await fireEvent.press(mic());
+
+    expect(recognition.started).toEqual([expect.objectContaining({ lang: locale, interimResults: true, addsPunctuation: true })]);
+  });
+
+  it('fills the text box with what it hears, after anything already typed, and never sends by itself', async () => {
+    const { view, onSend, onVoiceStart } = renderComposer();
+    await view;
+    await fireEvent.changeText(input(), 'Papa ko');
+    await fireEvent.press(mic());
+    expect(onVoiceStart).toHaveBeenCalledTimes(1);
+    expect(screen.getByRole('button', { name: STOP_VOICE })).toBeOnTheScreen();
+
+    await act(async () => heard('bukhar hai'));
+    await act(async () => heard('bukhar hai kal se', true));
+    await act(async () => emit('end'));
+
+    expect(input().props.value).toBe('Papa ko bukhar hai kal se');
+    expect(onSend).not.toHaveBeenCalled();
+    expect(mic()).toBeOnTheScreen();
+  });
+
+  it('stops when the mic is pressed again', async () => {
+    const { view } = renderComposer();
+    await view;
+    await fireEvent.press(mic());
+    await fireEvent.press(screen.getByRole('button', { name: STOP_VOICE }));
+    expect(recognition.stopped).toBe(1);
+  });
+
+  it('stops listening when the person types, and keeps what they typed', async () => {
+    const { view } = renderComposer();
+    await view;
+    await fireEvent.press(mic());
+    await act(async () => heard('bukhar'));
+
+    await fireEvent.changeText(input(), 'bukhar nahi, khansi');
+    await act(async () => heard('bukhar hai'));
+
+    expect(recognition.aborted).toBe(1);
+    expect(input().props.value).toBe('bukhar nahi, khansi');
+  });
+
+  it('says how to allow the microphone when it is refused, and does not listen', async () => {
+    recognition.permission = false;
+    const { view, onNotice } = renderComposer();
+    await view;
+    await fireEvent.press(mic());
+
+    expect(onNotice).toHaveBeenCalledWith(MIC_DENIED);
+    expect(recognition.started).toEqual([]);
+  });
+
+  it('goes quiet again after an error, keeping the words heard so far', async () => {
+    const { view } = renderComposer();
+    await view;
+    await fireEvent.press(mic());
+    await act(async () => heard('bukhar'));
+    await act(async () => emit('error', { error: 'no-speech', message: '' }));
+    await act(async () => emit('end'));
+
+    expect(input().props.value).toBe('bukhar');
+    expect(mic()).toBeOnTheScreen();
+  });
+
+  it('starts listening once for a quick double tap', async () => {
+    const { result } = await renderHook(() => useDictation());
+    let outcomes: string[] = [];
+    await act(async () => {
+      outcomes = await Promise.all([result.current.start('Hinglish', jest.fn()), result.current.start('Hinglish', jest.fn())]);
+    });
+    expect(outcomes.sort()).toEqual(['busy', 'ok']);
+    expect(recognition.started).toHaveLength(1);
+    expect(listenerCount('result')).toBe(1);
+  });
+
+  it('says so when listening fails, but not when the person simply said nothing', async () => {
+    const { view, onNotice } = renderComposer();
+    await view;
+    await fireEvent.press(mic());
+    await act(async () => emit('error', { error: 'no-speech', message: '' }));
+    expect(onNotice).not.toHaveBeenCalled();
+
+    await act(async () => emit('end'));
+    await fireEvent.press(mic());
+    await act(async () => emit('error', { error: 'network', message: 'offline' }));
+    expect(onNotice).toHaveBeenCalledWith(VOICE_FAILED);
+  });
+
+  it('lets go of the recogniser when it leaves the screen', async () => {
+    const { view } = renderComposer();
+    const { unmount } = await view;
+    await fireEvent.press(mic());
+    await unmount();
+    expect(recognition.aborted).toBe(1);
+    expect(listenerCount('result')).toBe(0);
+  });
+});

@@ -4,13 +4,17 @@ import { useRouter } from 'expo-router';
 
 import { useDb } from '../db/DbProvider';
 import { getMember } from '../db/members';
-import { setSetting } from '../db/settings';
+import { getSetting, setSetting } from '../db/settings';
 import { SAVE_FAILED } from '../settings/settingsCopy';
 import { tokens } from '../theme/tokens';
 import { Button } from '../ui/Button';
 import { KeyboardAware } from '../ui/KeyboardAware';
 import { Screen } from '../ui/Screen';
 import { Text } from '../ui/Text';
+import { useToast } from '../ui/Toast';
+import { useReadAloud } from '../voice/useReadAloud';
+import { VOICE_TYPING_NOTE, noVoiceLine } from '../voice/voiceCopy';
+import { firstVoiceUse } from '../voice/voiceNotice';
 import { AiConsentSheet } from './AiConsentSheet';
 import { ChatHeader } from './ChatHeader';
 import { ChatThread } from './ChatThread';
@@ -44,7 +48,26 @@ function Problem({ title, onBack, onRetry, retrying = false }: ProblemProps) {
  */
 function CareChat({ memberId, close }: { memberId: string; close: () => void }) {
   const router = useRouter();
+  const db = useDb();
+  const toast = useToast();
   const chat = useCareChat(memberId, makeEngine);
+  // "Read questions aloud" is read once when the chat opens; a change in Settings applies to the next chat.
+  const [autoRead, setAutoRead] = useState(false);
+  useEffect(() => {
+    let alive = true;
+    void getSetting(db, 'readAloud')
+      .then((value) => alive && setAutoRead(value === 'on'))
+      .catch(() => undefined);
+    return () => {
+      alive = false;
+    };
+  }, [db]);
+  const readAloud = useReadAloud({
+    messages: chat.status === 'chatting' ? chat.messages : [],
+    checkinId: chat.checkinId,
+    auto: autoRead,
+    onNoVoice: (locale) => toast.show(noVoiceLine(locale)),
+  });
 
   if (chat.status === 'loading') return <Screen>{null}</Screen>;
   if (chat.status === 'missing') return <Problem title="We couldn't find this person." onBack={close} />;
@@ -80,6 +103,13 @@ function CareChat({ memberId, close }: { memberId: string; close: () => void }) 
             chat={chat}
             onOpenResult={(checkinId) => router.push(`/result/${encodeURIComponent(checkinId)}`)}
             onStartNew={() => void chat.startNew()}
+            readAloud={readAloud}
+            onNotice={(text) => toast.show(text)}
+            onVoiceStart={() => {
+              // One voice at a time: Sukoon stops reading when the person starts speaking.
+              readAloud.stop();
+              void firstVoiceUse(db).then((first) => first && toast.show(VOICE_TYPING_NOTE));
+            }}
           />
         )}
       </Screen>

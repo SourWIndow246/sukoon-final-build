@@ -58,6 +58,7 @@ describe('Settings: what is on the page', () => {
       'Settings',
       'Appearance',
       'Easy reading',
+      'Voice',
       'Use local weather',
       'Smart chat (AI)',
       'Chat language',

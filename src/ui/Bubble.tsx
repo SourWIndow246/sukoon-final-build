@@ -1,4 +1,4 @@
-import { StyleSheet } from 'react-native';
+import { StyleSheet, type StyleProp, type ViewStyle } from 'react-native';
 import Animated from 'react-native-reanimated';
 
 import type { MessageRole } from '../db/checkins';
@@ -13,11 +13,13 @@ type BubbleProps = {
   text: string;
   /** Skip the entrance, for messages that were already in the chat when it opened. */
   instant?: boolean;
+  /** Extra layout, such as a narrower bubble with a button beside it. */
+  style?: StyleProp<ViewStyle>;
   testID?: string;
 };
 
 /** One message in the chat. A new one eases up into place, or just appears with reduce motion. */
-export function Bubble({ role, text, instant = false, testID }: BubbleProps) {
+export function Bubble({ role, text, instant = false, style, testID }: BubbleProps) {
   const { c } = useTheme();
   const rise = useRiseIn(0);
   const mine = role === 'user';
@@ -33,6 +35,7 @@ export function Bubble({ role, text, instant = false, testID }: BubbleProps) {
           ? [styles.mine, { backgroundColor: c.primary, borderColor: c.primary }]
           : [styles.theirs, { backgroundColor: c.surface, borderColor: c.line }],
         instant ? null : rise,
+        style,
       ]}
     >
       <Text style={mine ? { color: c.onPrimary } : undefined}>{text}</Text>

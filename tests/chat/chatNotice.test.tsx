@@ -18,7 +18,7 @@ describe('ChatNotice', () => {
   it('offers to try again when the reply failed', async () => {
     const onRetry = jest.fn();
     await render(notice({ error: 'reply', onRetry }));
-    fireEvent.press(screen.getByRole('button', { name: 'Try again' }));
+    await fireEvent.press(screen.getByRole('button', { name: 'Try again' }));
     expect(onRetry).toHaveBeenCalledTimes(1);
   });
 
@@ -29,7 +29,7 @@ describe('ChatNotice', () => {
 
     expect(screen.getByText(AI_RESTING)).toBeOnTheScreen();
     expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull();
-    fireEvent.press(screen.getByRole('button', { name: AI_CARRY_ON }));
+    await fireEvent.press(screen.getByRole('button', { name: AI_CARRY_ON }));
     expect(onCarryOn).toHaveBeenCalledTimes(1);
     expect(onRetry).not.toHaveBeenCalled();
   });
