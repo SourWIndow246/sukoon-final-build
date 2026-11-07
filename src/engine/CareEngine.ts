@@ -33,6 +33,11 @@ export type CareContext = {
    * medicines on it are optional and only the AI engine reads them.
    */
   latestPrescription?: { visitDate: string; doctor: string; medicines?: string[] };
+  /**
+   * Conditions that run among this person's blood relatives, one line each with the relations it
+   * comes from and never a name ("diabetes (Dadaji, sibling)"). Only the AI engine reads it.
+   */
+  familyHistory?: string[];
 };
 
 /** One thing the assistant says, and where the interview has got to. */

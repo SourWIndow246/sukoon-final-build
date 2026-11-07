@@ -267,7 +267,11 @@ export class AiEngine implements CareEngine {
     const { member, weather, latestPrescription, lastCheckin } = session.ctx;
     const req: ChatRequest = {
       lang,
-      profile: { ...toProfile(member), relation: relationOf(member) },
+      profile: {
+        ...toProfile(member),
+        relation: relationOf(member),
+        familyFlags: [...member.familyFlags, ...(session.ctx.familyHistory ?? [])],
+      },
       // Only the newest messages fit in one request; a longer chat is not worth failing over.
       // Each message is clipped last, after the name swap, which can make a line longer.
       transcript: transcript

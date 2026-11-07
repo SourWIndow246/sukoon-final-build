@@ -1,0 +1,157 @@
+// Everything a backup holds for one account, and putting it back. A snapshot is plain data: the
+// rows of each table as stored, the prescription photos (as base64, by file name) and the settings
+// that describe the family. It is sealed by ./envelope before it leaves the app.
+//
+// Restoring replaces what is on the phone for this account. Everything is checked before anything
+// is written, the photos are written first, and the rows go in one transaction, so a bad file or a
+// full disk leaves the phone as it was.
+
+import { File } from 'expo-file-system';
+
+import type { Db } from '../db/Db';
+import { accountFolder, sweepPhotos } from '../prescriptions/photos';
+import { BackupError } from './envelope';
+
+/** The tables a backup carries, in an order that keeps every reference pointing at a row already put back. */
+const TABLES = ['members', 'member_parents', 'checkins', 'messages', 'prescriptions', 'settings'] as const;
+type Table = (typeof TABLES)[number];
+type Row = Record<string, unknown>;
+
+/** Settings that describe the family and its choices. Never the list of PDFs, or a resting day. */
+const KEPT_SETTINGS = ['appearance', 'language', 'plus', 'easyReading', 'weather', 'aiChat', 'readAloud', 'rxReading'];
+
+/** A photo's file name as Sukoon makes them (a fresh id), so a name from a file can never reach outside the folder. */
+const PHOTO_NAME = /^[A-Za-z0-9-]+\.jpg$/;
+
+export type Snapshot = {
+  app: 'sukoon';
+  /** The schema version the rows were read at. */
+  schema: number;
+  tables: Record<Table, Row[]>;
+  photos: Record<string, string>;
+};
+
+const fileName = (path: string) => path.slice(path.lastIndexOf('/') + 1);
+
+/** A restored photo's place in this account's folder, or null for none or a name Sukoon would never make. */
+function photoPathIn(folder: string, path: unknown): string | null {
+  if (typeof path !== 'string') return null;
+  const name = fileName(path);
+  return PHOTO_NAME.test(name) ? `${folder}/${name}` : null;
+}
+
+async function schemaVersion(db: Db): Promise<number> {
+  return (await db.first<{ user_version: number }>('PRAGMA user_version'))?.user_version ?? 0;
+}
+
+export async function takeSnapshot(db: Db, userId: string): Promise<Snapshot> {
+  const tables = {} as Record<Table, Row[]>;
+  for (const table of TABLES) tables[table] = await db.all<Row>(`SELECT * FROM ${table}`);
+  tables.settings = tables.settings.filter((row) => KEPT_SETTINGS.includes(String(row.key)));
+
+  const photos: Record<string, string> = {};
+  const folder = accountFolder(userId).uri;
+  for (const row of tables.prescriptions) {
+    const path = row.photo_path;
+    if (typeof path !== 'string') continue;
+    const name = fileName(path);
+    if (!PHOTO_NAME.test(name)) continue;
+    try {
+      const file = new File(path);
+      if (file.exists) photos[name] = await file.base64();
+    } catch {
+      // A photo that cannot be read is left out; its prescription still comes back, without it.
+    }
+    row.photo_path = `${folder}/${name}`;
+  }
+  return { app: 'sukoon', schema: await schemaVersion(db), tables, photos };
+}
+
+const isRow = (value: unknown): value is Row => typeof value === 'object' && value !== null && !Array.isArray(value);
+
+/** The columns each table really has, so a column name from a file is only ever one of these. */
+async function columnsOf(db: Db, table: Table): Promise<Set<string>> {
+  const info = await db.all<{ name: string }>(`PRAGMA table_info(${table})`);
+  return new Set(info.map((column) => column.name));
+}
+
+/** The snapshot checked against this database's schema, or a BackupError. */
+async function checked(db: Db, value: unknown): Promise<Snapshot> {
+  if (!isRow(value) || value.app !== 'sukoon' || !isRow(value.tables) || !isRow(value.photos)) {
+    throw new BackupError('damaged');
+  }
+  if (typeof value.schema !== 'number') throw new BackupError('damaged');
+  if (value.schema > (await schemaVersion(db))) throw new BackupError('newer');
+
+  const tables = value.tables as Record<string, unknown>;
+  for (const table of TABLES) {
+    const rows = tables[table];
+    if (!Array.isArray(rows) || !rows.every(isRow)) throw new BackupError('damaged');
+    const columns = await columnsOf(db, table);
+    for (const row of rows) {
+      if (!Object.keys(row).every((key) => columns.has(key))) throw new BackupError('damaged');
+      if (columns.has('id') && typeof row.id !== 'string') throw new BackupError('damaged');
+    }
+  }
+  for (const [name, data] of Object.entries(value.photos)) {
+    if (!PHOTO_NAME.test(name) || typeof data !== 'string') throw new BackupError('damaged');
+  }
+  return value as unknown as Snapshot;
+}
+
+/** Replace this account's data with the snapshot's. Throws a BackupError, or the write error, and then changes nothing. */
+export async function restoreSnapshot(db: Db, userId: string, value: unknown): Promise<void> {
+  const snapshot = await checked(db, value);
+
+  // The photos first, under this account's folder; if one will not go, the ones written are taken back.
+  // Names are fresh ids, so a photo already there under its name (a restore on the same phone) is the
+  // same photo: it is left as it is, and never deleted if the restore fails.
+  const folder = accountFolder(userId);
+  folder.create({ intermediates: true, idempotent: true });
+  const written: File[] = [];
+  try {
+    for (const [name, data] of Object.entries(snapshot.photos)) {
+      const file = new File(folder, name);
+      if (file.exists) continue;
+      await file.write(data, { encoding: 'base64' });
+      written.push(file);
+    }
+  } catch (error) {
+    for (const file of written) {
+      try {
+        file.delete();
+      } catch {
+        // The sweep at the next open clears anything left.
+      }
+    }
+    throw error;
+  }
+
+  await db.tx(async () => {
+    for (const table of [...TABLES].reverse()) {
+      // Only the family's own settings are replaced: the phone's bookkeeping (the PDFs it must clear
+      // away, a resting day) stays, and a backup cannot plant any of it.
+      if (table === 'settings') {
+        await db.run(`DELETE FROM settings WHERE key IN (${KEPT_SETTINGS.map(() => '?').join(', ')})`, KEPT_SETTINGS);
+      } else {
+        await db.run(`DELETE FROM ${table}`);
+      }
+    }
+    for (const table of TABLES) {
+      for (const row of snapshot.tables[table]) {
+        if (table === 'settings' && !KEPT_SETTINGS.includes(String(row.key))) continue;
+        const restored = table === 'prescriptions' ? { ...row, photo_path: photoPathIn(folder.uri, row.photo_path) } : row;
+        const keys = Object.keys(restored);
+        if (keys.length === 0) continue;
+        // Column names were checked against the table itself; the values are bound.
+        await db.run(
+          `INSERT INTO ${table} (${keys.join(', ')}) VALUES (${keys.map(() => '?').join(', ')})`,
+          keys.map((key) => restored[key]),
+        );
+      }
+    }
+  });
+
+  // Photos of the family that was replaced belong to no one now.
+  await sweepPhotos(db, userId);
+}

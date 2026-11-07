@@ -12,7 +12,8 @@ export const CONDITION_SUGGESTIONS = ['Diabetes', 'BP', 'Thyroid', 'Asthma', 'He
 export const ALLERGY_SUGGESTIONS = ['Penicillin', 'Sulfa', 'Peanuts', 'Dust', 'Lactose'];
 
 /** Conditions that can run in a family. Stored as written here; the screen capitalises them. */
-export const FAMILY_FLAGS = ['diabetes', 'hypertension', 'heart disease', 'thyroid', 'cancer', 'mental health'];
+// The list lives with the bloodline rules, which read conditions against it.
+export { FAMILY_FLAGS } from './family';
 
 export const BLOOD_GROUPS = ['A+', 'A−', 'B+', 'B−', 'AB+', 'AB−', 'O+', 'O−'];
 

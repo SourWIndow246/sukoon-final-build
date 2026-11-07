@@ -8,7 +8,7 @@ import { useLocalSearchParams } from 'expo-router';
 import { fireEvent, screen, waitFor } from '@testing-library/react-native';
 
 import ResultRoute from '../../app/result/[checkinId]';
-import { finishCheckin, startCheckin } from '../../src/db/checkins';
+import { finishCheckin, getCheckin, setDoctorFeedback, startCheckin } from '../../src/db/checkins';
 import type { OpenDb } from '../../src/db/Db';
 import { saveMember } from '../../src/db/members';
 import type { TriageSuggestion } from '../../src/domain/types';
@@ -216,5 +216,40 @@ describe('Result screen: when there is no result to show', () => {
     await fireEvent.press(await screen.findByRole('button', { name: 'Back' }));
 
     await waitFor(() => expect(screen).toHavePathname('/family'));
+  });
+});
+
+describe('Result screen: what the doctor said', () => {
+  it('asks, saves the answer with a note, and then shows it', async () => {
+    const id = await finished(suggestion('yellow'));
+    await openResult(id);
+
+    await fireEvent.press(await screen.findByRole('button', { name: 'What did the doctor say?' }));
+    await fireEvent.press(screen.getByRole('button', { name: 'More serious than Sukoon said' }));
+    await fireEvent.changeText(screen.getByLabelText('Anything the doctor said, in your words'), 'Sent for an X-ray');
+    await fireEvent.press(screen.getByRole('button', { name: 'Save' }));
+
+    expect(await screen.findByRole('button', { name: 'Doctor said: More serious than Sukoon said · Change' })).toBeOnTheScreen();
+    expect((await getCheckin(db, id))?.doctorFeedback).toMatchObject({ verdict: 'more', note: 'Sent for an X-ray' });
+  });
+
+  it('saves nothing on Cancel', async () => {
+    const id = await finished(suggestion('green'));
+    await openResult(id);
+
+    await fireEvent.press(await screen.findByRole('button', { name: 'What did the doctor say?' }));
+    await fireEvent.press(screen.getByRole('button', { name: 'Agreed with Sukoon' }));
+    await fireEvent.press(screen.getByRole('button', { name: 'Cancel' }));
+
+    expect((await getCheckin(db, id))?.doctorFeedback).toBeNull();
+  });
+
+  it('shows an answer given before, and still says Practice result on a practice check-in', async () => {
+    const id = await finished(suggestion('red', { practice: true }), true);
+    await setDoctorFeedback(db, id, { verdict: 'agreed', note: '' });
+    await openResult(id);
+
+    expect(await screen.findByRole('button', { name: 'Doctor said: Agreed with Sukoon · Change' })).toBeOnTheScreen();
+    expect(screen.getAllByText(/Practice result/).length).toBeGreaterThan(0);
   });
 });

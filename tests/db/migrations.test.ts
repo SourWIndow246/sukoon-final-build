@@ -33,7 +33,7 @@ describe('migrate', () => {
     await migrate(db);
 
     expect(await tableNames()).toEqual(['checkins', 'member_parents', 'members', 'messages', 'prescriptions', 'settings']);
-    expect(await userVersion()).toBe(3);
+    expect(await userVersion()).toBe(4);
   });
 
   it('is harmless to run twice, and keeps the data already saved', async () => {
@@ -42,13 +42,13 @@ describe('migrate', () => {
 
     await migrate(db);
 
-    expect(await userVersion()).toBe(3);
+    expect(await userVersion()).toBe(4);
     expect((await getMember(db, 'papa'))?.conditions).toEqual(['asthma']);
   });
 
   // The path every tester's phone takes: a database made by the first release (schema 1, written
   // here as that release made it), with a family member and a conversation in it.
-  it('brings a populated version 1 database up to 3 with every row intact', async () => {
+  it('brings a populated version 1 database up to 4 with every row intact', async () => {
     for (const statement of [
       `CREATE TABLE members (
         id TEXT PRIMARY KEY NOT NULL, name TEXT NOT NULL, age INTEGER NOT NULL, gender TEXT NOT NULL,
@@ -85,7 +85,7 @@ describe('migrate', () => {
 
     await migrate(db);
 
-    expect(await userVersion()).toBe(3);
+    expect(await userVersion()).toBe(4);
     expect((await getMember(db, 'papa'))).toMatchObject({ name: 'Papa', age: 62, conditions: ['asthma'] });
     const checkin = await getCheckin(db, 'c1');
     expect(checkin).toMatchObject({ memberId: 'papa', complaint: 'acidity', light: 'green', practice: true });

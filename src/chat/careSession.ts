@@ -15,9 +15,10 @@ import {
   type MessageRole,
 } from '../db/checkins';
 import type { Db } from '../db/Db';
-import { getMember } from '../db/members';
+import { getMember, listMembers } from '../db/members';
 import { latestPrescription } from '../db/prescriptions';
 import { getSetting } from '../db/settings';
+import { bloodRelativeHistory, familyHistoryForAi } from '../domain/family';
 import type { Lang, Member } from '../domain/types';
 import type { CareContext, CareEngine, EngineTurn } from '../engine/CareEngine';
 import type { Weather } from '../weather/weather';
@@ -110,6 +111,7 @@ export const kindOf = (checkin: Checkin): EngineKind => (checkin.practice ? 'pra
 async function contextFor(db: Db, member: Member, lang: Lang, weather: Weather | null): Promise<CareContext> {
   const last = await lastFinishedFor(db, member.id);
   const prescription = await latestPrescription(db, member.id);
+  const history = familyHistoryForAi(bloodRelativeHistory(member.id, await listMembers(db)));
   return {
     member,
     lastCheckin: last ?? undefined,
@@ -120,6 +122,7 @@ async function contextFor(db: Db, member: Member, lang: Lang, weather: Weather |
       prescription === null
         ? undefined
         : { visitDate: prescription.visitDate, doctor: prescription.doctor, medicines: prescription.medicines },
+    ...(history.length > 0 ? { familyHistory: history } : {}),
   };
 }
 

@@ -4,7 +4,7 @@ import type { Db } from '../../db/Db';
 import { listCheckins, type Checkin } from '../../db/checkins';
 import { getMember, listMembers } from '../../db/members';
 import { listPrescriptions, type Prescription } from '../../db/prescriptions';
-import { ancestorFlags, type AncestorFlag } from '../../domain/family';
+import { bloodRelativeHistory, type AncestorFlag } from '../../domain/family';
 import type { Member } from '../../domain/types';
 
 /** How many of a person's latest check-ins the dashboard lists. */
@@ -13,7 +13,7 @@ export const RECENT_CHECKIN_COUNT = 5;
 export type FoundDashboard = {
   status: 'found';
   member: Member;
-  /** Conditions that run in the family on this person's ancestor lines, and who they come from. */
+  /** Conditions that run in the family among this person's blood relatives, and who they come from. */
   familyHistory: AncestorFlag[];
   /** The latest few check-ins, newest first. */
   checkins: Checkin[];
@@ -36,7 +36,7 @@ export async function loadDashboard(db: Db, id: string): Promise<DashboardData> 
   return {
     status: 'found',
     member,
-    familyHistory: ancestorFlags(id, members),
+    familyHistory: bloodRelativeHistory(id, members),
     checkins: checkins.slice(0, RECENT_CHECKIN_COUNT),
     prescriptions,
   };

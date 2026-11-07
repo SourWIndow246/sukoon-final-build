@@ -13,7 +13,7 @@ import {
   type ResumeOffer,
 } from '../../src/chat/careSession';
 import type { ChatRequest, ModelTurn } from '../../supabase/functions/_shared/careChat';
-import { addMessage, getCheckin, messagesFor, startCheckin, unfinishedFor } from '../../src/db/checkins';
+import { addMessage, finishCheckin, getCheckin, messagesFor, setDoctorFeedback, startCheckin, unfinishedFor } from '../../src/db/checkins';
 import type { OpenDb } from '../../src/db/Db';
 import { migrate } from '../../src/db/migrations';
 import { saveMember } from '../../src/db/members';
@@ -25,7 +25,7 @@ import type { Member } from '../../src/domain/types';
 import type { CareEngine, EngineTurn } from '../../src/engine/CareEngine';
 import { PracticeEngine } from '../../src/engine/PracticeEngine';
 import type { Weather } from '../../src/weather/weather';
-import { member } from '../db/fixtures';
+import { member, suggestion } from '../db/fixtures';
 import { createTestDb } from '../db/testDb';
 
 // The engine under test is given its own `send`; the real client would load the Supabase library.
@@ -120,6 +120,31 @@ describe('the latest prescription', () => {
     // The question an elderly reader must answer is the last thing they read.
     expect(session.turn.message.endsWith('What is troubling Papa today?')).toBe(true);
     expect((await messagesFor(db, session.checkinId))[0].text).toBe(session.turn.message);
+  });
+
+  it("tells the engine the family history of the person's blood relatives, by relation", async () => {
+    await saveMember(db, member({ id: 'dadaji', name: 'Ram', relation: 'Dadaji', conditions: ['Sugar'] }));
+    const son = { ...papa, parentIds: ['dadaji'] };
+    await saveMember(db, son);
+    const engine = new PracticeEngine();
+    const start = jest.spyOn(engine, 'start');
+
+    await beginCheckin(db, son, engine, 'practice', 'English');
+
+    expect(start.mock.calls[0][0].familyHistory).toEqual(['diabetes (parent)']);
+    expect(JSON.stringify(start.mock.calls[0][0].familyHistory)).not.toContain('Ram');
+  });
+
+  it("never tells the engine what the doctor said, even about the last check-in", async () => {
+    const earlier = await startCheckin(db, 'papa', true);
+    await finishCheckin(db, earlier, suggestion('red'));
+    await setDoctorFeedback(db, earlier, { verdict: 'less', note: 'Doctor note: only gas' });
+    const engine = new PracticeEngine();
+    const start = jest.spyOn(engine, 'start');
+
+    await beginCheckin(db, papa, engine, 'practice', 'English');
+
+    expect(JSON.stringify(start.mock.calls[0][0])).not.toMatch(/only gas|less|verdict/);
   });
 
   it('passes nothing, and opens as before, when the person has no prescription', async () => {

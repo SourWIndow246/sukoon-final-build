@@ -73,6 +73,13 @@ const MIGRATIONS: string[][] = [
       created_at TEXT NOT NULL
     )`,
   ],
+  // Version 4: what the doctor said about a check-in's result, given by the person afterwards.
+  // doctor_verdict is agreed, more, less or none; all three are NULL until it is given.
+  [
+    'ALTER TABLE checkins ADD COLUMN doctor_verdict TEXT',
+    'ALTER TABLE checkins ADD COLUMN doctor_note TEXT',
+    'ALTER TABLE checkins ADD COLUMN doctor_at TEXT',
+  ],
 ];
 
 /**

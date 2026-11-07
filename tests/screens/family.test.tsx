@@ -42,6 +42,9 @@ function EditorStandIn() {
     </>
   );
 }
+function TreeStandIn() {
+  return <NativeText>Tree stand-in</NativeText>;
+}
 function MemberStandIn() {
   return <NativeText>Member page stand-in</NativeText>;
 }
@@ -51,6 +54,7 @@ const routes = {
   paywall: Paywall,
   'member/edit': EditorStandIn,
   'member/[id]': MemberStandIn,
+  'family-tree': TreeStandIn,
 };
 
 async function renderFamily() {
@@ -390,5 +394,21 @@ describe('Family screen: when the list cannot be read', () => {
 
     expect(await screen.findByText('Person 1')).toBeOnTheScreen();
     expect(screen.queryByText('We could not open your family list.')).not.toBeOnTheScreen();
+  });
+});
+
+describe('Family screen: the family tree', () => {
+  it('opens the family tree from a button under the faces', async () => {
+    await addMembers(2);
+    await renderFamily();
+
+    await fireEvent.press(await screen.findByRole('button', { name: 'See the family tree' }));
+    expect(await screen.findByText('Tree stand-in')).toBeOnTheScreen();
+  });
+
+  it('has no family tree button before anyone is added', async () => {
+    await renderFamily();
+    await screen.findByRole('button', { name: 'Add your first family member' });
+    expect(screen.queryByRole('button', { name: 'See the family tree' })).toBeNull();
   });
 });

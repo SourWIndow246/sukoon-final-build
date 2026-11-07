@@ -5,7 +5,7 @@
 import { fireEvent, render, screen } from '@testing-library/react-native';
 
 import type { CareChat, ChatMessage } from '../../src/chat/useCareChat';
-import { ChatThread } from '../../src/chat/ChatThread';
+import { ChatThread, scrollTarget } from '../../src/chat/ChatThread';
 import { ThemeProvider } from '../../src/theme/ThemeProvider';
 
 // Counts each time a set of answer buttons is put on the screen (mounted), not each time it is drawn.
@@ -207,5 +207,37 @@ describe('ChatThread speaker buttons', () => {
     );
 
     expect(screen.getByRole('button', { name: 'Stop reading' })).toBeOnTheScreen();
+  });
+});
+
+describe('ChatThread scrolling to the question', () => {
+  it('brings a question with buttons to the top, so its buttons cannot push it out of sight', () => {
+    expect(scrollTarget({ questionY: 420, buttons: true })).toEqual({ y: 412 });
+  });
+
+  it('goes to the end for anything else: a question answered in words, or a result', () => {
+    expect(scrollTarget({ questionY: 420, buttons: false })).toBe('end');
+    expect(scrollTarget({ questionY: null, buttons: false })).toBe('end');
+  });
+
+  it('waits, rather than going to the end first, until the question has been laid out', () => {
+    expect(scrollTarget({ questionY: null, buttons: true })).toBe('wait');
+  });
+
+  it('never scrolls above the top', () => {
+    expect(scrollTarget({ questionY: 3, buttons: true })).toEqual({ y: 0 });
+  });
+});
+
+describe('ChatThread keeps earlier questions where they are', () => {
+  it('leaves an earlier question in the same place when a newer one arrives, so it does not rise in again', async () => {
+    const first = [assistant(1, 'Kya hua?'), user(2, 'bukhar'), assistant(3, 'Kab se?')];
+    const view = await render(thread(chatWith({ messages: first })));
+    expect(screen.getByTestId('question-3')).toBeOnTheScreen();
+
+    await view.rerender(thread(chatWith({ messages: [...first, user(4, 'kal se'), assistant(5, 'Aur kuch?')] })));
+
+    expect(screen.getByTestId('question-3')).toBeOnTheScreen();
+    expect(screen.getByTestId('question-5')).toBeOnTheScreen();
   });
 });

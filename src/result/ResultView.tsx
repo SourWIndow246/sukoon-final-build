@@ -1,12 +1,16 @@
+import { useState } from 'react';
 import { StyleSheet, View } from 'react-native';
+import { Stethoscope } from 'lucide-react-native';
 import { useRouter } from 'expo-router';
 
 import { DISCLAIMER } from '../auth/consent';
+import type { DoctorFeedback, DoctorVerdict } from '../db/checkins';
 import { weatherLine } from '../domain/careCopy';
 import { lightHeadline } from '../domain/lightWords';
 import type { Member, TriageSuggestion } from '../domain/types';
 import { tokens } from '../theme/tokens';
 import type { Weather } from '../weather/weather';
+import { Button } from '../ui/Button';
 import { Meter } from '../ui/Meter';
 import { Rise } from '../ui/Rise';
 import { Screen } from '../ui/Screen';
@@ -15,6 +19,8 @@ import { TrafficLight } from '../ui/TrafficLight';
 import { RedActions } from './RedActions';
 import { ResultCards } from './ResultCards';
 import { ResultHeader } from './ResultHeader';
+import { DoctorFeedbackSheet } from './DoctorFeedbackSheet';
+import { ASK_DOCTOR, DOCTOR_SAVE_FAILED, doctorSaid } from './doctorCopy';
 
 // The order of events, in ms from the moment the result opens. The lamp glows in as soon as the
 // screen opens and takes `motion.slow` to do it; the needle then sweeps for `motion.meter`; the
@@ -29,6 +35,10 @@ type ResultViewProps = {
   practice: boolean;
   /** The weather the check-in was made in, when there was any. */
   weather?: Weather | null;
+  /** What the doctor said, once the person has said. */
+  doctorFeedback?: DoctorFeedback | null;
+  /** Save what the doctor said; it rejects when it could not be saved. */
+  onSaveFeedback?: (feedback: { verdict: DoctorVerdict; note: string }) => Promise<void>;
   onBack: () => void;
 };
 
@@ -38,11 +48,36 @@ type ResultViewProps = {
  * nearest emergency department sit right under the meter and arrive with the lamp, so nobody waits
  * on an animation to ring for help.
  */
-export function ResultView({ member, suggestion, practice, weather, onBack }: ResultViewProps) {
+export function ResultView({
+  member,
+  suggestion,
+  practice,
+  weather,
+  doctorFeedback = null,
+  onSaveFeedback,
+  onBack,
+}: ResultViewProps) {
   const router = useRouter();
   const { light } = suggestion;
 
   const exportForDoctor = () => router.push(`/(tabs)/history?memberId=${encodeURIComponent(member.id)}`);
+  const [asking, setAsking] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [saveError, setSaveError] = useState<string | null>(null);
+
+  async function saveFeedback(feedback: { verdict: DoctorVerdict; note: string }) {
+    if (!onSaveFeedback) return;
+    setSaving(true);
+    setSaveError(null);
+    try {
+      await onSaveFeedback(feedback);
+      setAsking(false);
+    } catch {
+      setSaveError(DOCTOR_SAVE_FAILED);
+    } finally {
+      setSaving(false);
+    }
+  }
 
   return (
     <Screen scroll>
@@ -64,10 +99,26 @@ export function ResultView({ member, suggestion, practice, weather, onBack }: Re
           </Rise>
         ) : null}
         <ResultCards suggestion={suggestion} afterMs={CARDS_START_MS} onExport={exportForDoctor} />
+        {onSaveFeedback ? (
+          <Button
+            icon={Stethoscope}
+            label={doctorFeedback ? doctorSaid(doctorFeedback.verdict) : ASK_DOCTOR}
+            variant="secondary"
+            onPress={() => setAsking(true)}
+          />
+        ) : null}
         <Text variant="caption" style={styles.disclaimer} testID="result-disclaimer">
           {DISCLAIMER}
         </Text>
       </View>
+      <DoctorFeedbackSheet
+        visible={asking}
+        current={doctorFeedback}
+        busy={saving}
+        error={saveError}
+        onSave={(feedback) => void saveFeedback(feedback)}
+        onClose={() => setAsking(false)}
+      />
     </Screen>
   );
 }

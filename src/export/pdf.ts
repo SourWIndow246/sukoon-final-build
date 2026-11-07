@@ -9,13 +9,14 @@
 import { AI_RESULT_TAG } from '../ai/aiCopy';
 import { DISCLAIMER } from '../auth/consent';
 import { PRACTICE_BANNER, PRACTICE_RESULT } from '../chat/chatCopy';
-import type { CheckinMessage } from '../db/checkins';
+import type { CheckinMessage, DoctorFeedback } from '../db/checkins';
 import type { Prescription } from '../db/prescriptions';
 import { weatherLine } from '../domain/careCopy';
 import { formatDate, formatDateTime, formatDay } from '../domain/dateText';
 import { lightLabel } from '../domain/lightWords';
 import type { Light, Member, TriageSuggestion } from '../domain/types';
 import { ageText } from '../member/dashboard/format';
+import { DOCTOR_PDF_HEADING, verdictLabel } from '../result/doctorCopy';
 import type { Weather } from '../weather/weather';
 
 /** One check-in as the report needs it. `s` is the result, missing while a check-in is unfinished. */
@@ -32,6 +33,8 @@ export type ReportCheckin = {
   practice?: boolean;
   /** The weather the check-in was made in, when there was any. */
   weather?: Weather;
+  /** What the doctor said about the result, when the person has said. */
+  doctorFeedback?: DoctorFeedback;
 };
 
 const ENTITIES: Record<string, string> = {
@@ -159,6 +162,11 @@ function checkinSection(checkin: ReportCheckin): string {
     practice ? `<p class="quiet">${PRACTICE_BANNER}</p>` : '',
     checkin.weather === undefined ? '' : `<p class="quiet">${escapeHtml(weatherLine(checkin.weather, 'English'))}</p>`,
     result(checkin.s),
+    checkin.doctorFeedback === undefined
+      ? ''
+      : `<p><strong>${DOCTOR_PDF_HEADING}:</strong> ${escapeHtml(verdictLabel(checkin.doctorFeedback.verdict))}${
+          checkin.doctorFeedback.note === '' ? '' : ` &mdash; ${escapeHtml(checkin.doctorFeedback.note)}`
+        }</p>`,
     conversation(checkin.messages),
     '</section>',
   ].join('');

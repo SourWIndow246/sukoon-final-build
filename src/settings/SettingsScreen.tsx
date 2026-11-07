@@ -14,6 +14,8 @@ import { useFocusLoad } from '../ui/useFocusLoad';
 import { AboutSection } from './AboutSection';
 import { AiChatSection } from './AiChatSection';
 import { AppearanceSection } from './AppearanceSection';
+import { BackupSection } from './BackupSection';
+import { DemoSection } from './DemoSection';
 import { EasyReadingSection } from './EasyReadingSection';
 import { LanguageSection } from './LanguageSection';
 import { PlanSection } from './PlanSection';
@@ -62,6 +64,8 @@ export function SettingsScreen() {
             <PlanSection plus={data.plus} onChanged={reload} />
           </>
         )}
+        <BackupSection />
+        <DemoSection />
         <AboutSection />
       </View>
     </Screen>
