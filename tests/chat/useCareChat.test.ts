@@ -1410,3 +1410,46 @@ describe("the smart chat's daily limit", () => {
     expect(result.current.result?.light).toBe('red');
   });
 });
+
+describe('useCareChat when the smart chat cannot reply', () => {
+  it('carries on with a fresh practice check-in, leaving the smart one unfinished', async () => {
+    await allowAi();
+    const smart = fakeEngine();
+    smart.reply.mockRejectedValueOnce(new Error('model unavailable'));
+    const { result, makeEngine } = await openChat(smart, new PracticeEngine());
+    await act(async () => {
+      await result.current.send('stomach ache');
+    });
+    expect(result.current).toMatchObject({ kind: 'ai', error: 'reply' });
+    const smartId = result.current.checkinId as string;
+
+    await act(async () => {
+      await result.current.carryOnPractice();
+    });
+
+    expect(makeEngine).toHaveBeenLastCalledWith('practice');
+    expect(result.current).toMatchObject({ status: 'chatting', kind: 'practice', error: null });
+    expect(result.current.checkinId).not.toBe(smartId);
+    expect((await getCheckin(db, smartId))?.endedAt ?? null).toBeNull();
+  });
+
+  it('does not swap a practice chat that failed for another one', async () => {
+    const practice = fakeEngine();
+    practice.reply.mockRejectedValueOnce(new Error('engine exploded'));
+    const { result, makeEngine } = await openChat(practice);
+    await act(async () => {
+      await result.current.send('stomach ache');
+    });
+    expect(result.current).toMatchObject({ kind: 'practice', error: 'reply' });
+    const id = result.current.checkinId;
+    const calls = makeEngine.mock.calls.length;
+
+    await act(async () => {
+      await result.current.carryOnPractice();
+    });
+
+    expect(result.current.checkinId).toBe(id);
+    expect(result.current.error).toBe('reply');
+    expect(makeEngine.mock.calls.length).toBe(calls);
+  });
+});

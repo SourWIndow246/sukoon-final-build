@@ -220,3 +220,21 @@ describe('ChatThread keeps earlier questions where they are', () => {
     expect(screen.getByTestId('question-5')).toBeOnTheScreen();
   });
 });
+
+describe('ChatThread when Sukoon could not reply', () => {
+  it('offers the practice chat beside Try again in a smart chat', async () => {
+    const chat = chatWith({ kind: 'ai', error: 'reply' });
+    await render(thread(chat));
+
+    expect(screen.getByRole('button', { name: 'Try again' })).toBeOnTheScreen();
+    await fireEvent.press(screen.getByRole('button', { name: 'Carry on with practice chat' }));
+    expect(chat.carryOnPractice).toHaveBeenCalledTimes(1);
+  });
+
+  it('offers only Try again in a practice chat', async () => {
+    await render(thread(chatWith({ kind: 'practice', error: 'reply' })));
+
+    expect(screen.getByRole('button', { name: 'Try again' })).toBeOnTheScreen();
+    expect(screen.queryByRole('button', { name: 'Carry on with practice chat' })).not.toBeOnTheScreen();
+  });
+});

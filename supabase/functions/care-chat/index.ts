@@ -5,11 +5,15 @@
 // Privacy: never log the request, the model text or any key. Only short status reasons are logged.
 import { DAILY_LIMIT_ERROR, answeredCount, geminiBody, nextTurn, validateRequest } from '../_shared/careChat.ts';
 import type { AskResult } from '../_shared/careChat.ts';
+import { askModels, geminiModels, isBusyStatus } from '../_shared/gemini.ts';
+import type { ModelReply } from '../_shared/gemini.ts';
+import { countedReply } from '../_shared/usage.ts';
 
 const MAX_BODY_BYTES = 200000;
 const AUTH_TIMEOUT_MS = 5000;
-const GEMINI_TIMEOUT_MS = 15000; // at most two calls (an early red's second look is shorter), inside the phone's wait
-const DEFAULT_MODEL = 'gemini-3.5-flash-lite';
+// At most two asks (an early red's second look is shorter), inside the phone's wait. A busy model
+// answers at once, so moving on to a fallback model adds little to that.
+const GEMINI_TIMEOUT_MS = 15000;
 
 function json(status: number, body: unknown): Response {
   return new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
@@ -25,24 +29,65 @@ function publishableKey(): string | undefined {
   return Deno.env.get('SUPABASE_ANON_KEY') || undefined;
 }
 
-// True when Supabase accepts the caller's own Authorization header as a signed-in user.
-async function isSignedIn(authorization: string | null): Promise<boolean> {
-  if (!authorization || !/^Bearer\s+\S+/i.test(authorization)) return false;
+// The caller's user id when Supabase accepts their own Authorization header as a signed-in user.
+async function signedInUser(authorization: string | null): Promise<string | null> {
+  if (!authorization || !/^Bearer\s+\S+/i.test(authorization)) return null;
   const url = Deno.env.get('SUPABASE_URL');
   const key = publishableKey();
   if (!url || !key) {
     console.error('auth config missing');
-    return false;
+    return null;
   }
   try {
     const res = await fetch(`${url}/auth/v1/user`, {
       headers: { Authorization: authorization, apikey: key },
       signal: AbortSignal.timeout(AUTH_TIMEOUT_MS),
     });
-    await res.body?.cancel();
-    return res.status === 200;
+    if (res.status !== 200) {
+      await res.body?.cancel();
+      return null;
+    }
+    const id = (await res.json())?.id;
+    return typeof id === 'string' && id ? id : null;
   } catch {
-    return false;
+    return null;
+  }
+}
+
+// The project's secret key, for the one call the caller must not make themselves.
+function secretKey(): string | undefined {
+  try {
+    const key = JSON.parse(Deno.env.get('SUPABASE_SECRET_KEYS') ?? '{}')?.default;
+    if (typeof key === 'string' && key) return key;
+  } catch {
+    // Not valid JSON: fall back to the service role key below.
+  }
+  return Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') || undefined;
+}
+
+// Gives back the reply counted for `userId` today, when no answer came. Only this function can:
+// refund_ai_reply() is granted to the service role alone. A failure leaves the try counted.
+async function refundReply(userId: string): Promise<void> {
+  const url = Deno.env.get('SUPABASE_URL');
+  const key = secretKey();
+  if (!url || !key) {
+    console.error('refund config missing');
+    return;
+  }
+  // A new secret key goes in apikey alone; an older service role key is a JWT and goes in both.
+  const headers: Record<string, string> = { apikey: key, 'content-type': 'application/json' };
+  if (!key.startsWith('sb_secret_')) headers.Authorization = `Bearer ${key}`;
+  try {
+    const res = await fetch(`${url}/rest/v1/rpc/refund_ai_reply`, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({ p_user: userId }),
+      signal: AbortSignal.timeout(AUTH_TIMEOUT_MS),
+    });
+    await res.body?.cancel();
+    if (!res.ok) console.error(`refund ${res.status}`);
+  } catch {
+    console.error('refund request failed');
   }
 }
 
@@ -83,9 +128,8 @@ function extractText(data: any): string | null {
   return text.length > 0 ? text : null;
 }
 
-// One Gemini call. Only a short reason is logged on failure.
-async function askGemini(apiKey: string, body: object, timeoutMs: number = GEMINI_TIMEOUT_MS): Promise<AskResult> {
-  const model = (Deno.env.get('GEMINI_MODEL') ?? '').trim() || DEFAULT_MODEL;
+// One call to one Gemini model. Only the model's name and a short reason are logged on failure.
+async function askGemini(apiKey: string, model: string, body: object, timeoutMs: number = GEMINI_TIMEOUT_MS): Promise<ModelReply> {
   try {
     const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, {
       method: 'POST',
@@ -95,17 +139,18 @@ async function askGemini(apiKey: string, body: object, timeoutMs: number = GEMIN
     });
     if (!res.ok) {
       await res.body?.cancel();
-      console.error(`gemini ${res.status}`);
-      return { retryable: res.status === 429 || res.status >= 500 };
+      console.error(`gemini ${model} ${res.status}`);
+      const busy = isBusyStatus(res.status);
+      return { retryable: busy, busy };
     }
     const text = extractText(await res.json());
     if (text === null) {
-      console.error('gemini empty or blocked');
+      console.error(`gemini ${model} empty or blocked`);
       return { retryable: true };
     }
     return { text };
   } catch {
-    console.error('gemini request failed');
+    console.error(`gemini ${model} request failed`);
     return { retryable: true };
   }
 }
@@ -117,7 +162,8 @@ Deno.serve(async (request: Request): Promise<Response> => {
       return json(413, { error: 'request too large' });
     }
     const authorization = request.headers.get('Authorization');
-    if (!(await isSignedIn(authorization))) return json(401, { error: 'not signed in' });
+    const userId = await signedInUser(authorization);
+    if (userId === null) return json(401, { error: 'not signed in' });
 
     const apiKey = Deno.env.get('GEMINI_API_KEY');
     if (!apiKey) return json(503, { error: 'not configured' });
@@ -131,15 +177,20 @@ Deno.serve(async (request: Request): Promise<Response> => {
     const req = validateRequest(payload);
     if (typeof req === 'string') return json(400, { error: req });
 
-    // Counted only for a request that would reach the model, so a malformed one costs nothing.
-    const allowed = await withinDailyLimit(authorization as string);
-    if (allowed === null) return json(502, { error: 'model unavailable' });
-    if (!allowed) return json(429, { error: DAILY_LIMIT_ERROR });
-
+    // Counted only for a request that would reach the model, so a malformed one costs nothing, and
+    // given back when no answer came.
+    const models = geminiModels(Deno.env.get('GEMINI_MODEL'), Deno.env.get('GEMINI_FALLBACK_MODELS'));
+    const ask = (b: object, options?: { timeoutMs?: number }): Promise<AskResult> =>
+      askModels((model, mb, timeoutMs) => askGemini(apiKey, model, mb, timeoutMs), models, b, options?.timeoutMs);
     const body = geminiBody(req) as { contents: unknown[] };
-    const turn = await nextTurn((b, options) => askGemini(apiKey, b, options?.timeoutMs), body, answeredCount(req.transcript), req.lang);
-    if (turn === null) return json(502, { error: 'model unavailable' });
-    return json(200, { turn });
+    const outcome = await countedReply(
+      () => withinDailyLimit(authorization as string),
+      () => nextTurn(ask, body, answeredCount(req.transcript), req.lang),
+      () => refundReply(userId),
+    );
+    if (outcome.kind === 'limit') return json(429, { error: DAILY_LIMIT_ERROR });
+    if (outcome.kind === 'unavailable') return json(502, { error: 'model unavailable' });
+    return json(200, { turn: outcome.value });
   } catch {
     console.error('unexpected error');
     return json(502, { error: 'model unavailable' });

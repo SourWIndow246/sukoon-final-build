@@ -9,7 +9,7 @@ import { ThemeProvider } from '../../src/theme/ThemeProvider';
 function notice(props: Partial<React.ComponentProps<typeof ChatNotice>>) {
   return (
     <ThemeProvider>
-      <ChatNotice error="reply" busy={false} onRetry={jest.fn()} onCarryOn={jest.fn()} {...props} />
+      <ChatNotice error="reply" busy={false} onRetry={jest.fn()} onCarryOn={jest.fn()} canCarryOn={false} {...props} />
     </ThemeProvider>
   );
 }

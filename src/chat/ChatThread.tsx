@@ -142,6 +142,7 @@ export function ChatThread({ chat, onOpenResult, onStartNew, onNotice, onVoiceSt
             busy={busy}
             onRetry={() => void chat.retry()}
             onCarryOn={() => void chat.carryOnPractice()}
+            canCarryOn={chat.kind === 'ai'}
           />}
         {result === undefined || chat.checkinId === null ? null : (
           <FinishedCard
