@@ -35,22 +35,38 @@ export function isBusyStatus(status: number): boolean {
 }
 
 /**
- * Ask the models in order until one answers. Moves on only when a model was busy. The failure given
- * back is retryable when any model said it could be asked again. A model is a name, or anything
- * else `call` understands (the functions pass a provider and a name).
+ * Ask the models in order until one answers, and say which one did (`by`, its place in the list).
+ * Moves on only when a model was busy. With `only`, asks the model at that place alone (none when
+ * no model has that place). The failure given back is retryable when any model said it could be
+ * asked again. A model is a name, or anything else `call` understands (the functions pass a
+ * provider and a name).
  */
 export async function askModels<M = string>(
   call: (model: M, body: object, timeoutMs?: number) => Promise<ModelReply>,
   models: readonly M[],
   body: object,
   timeoutMs?: number,
-): Promise<{ text: string } | { retryable: boolean }> {
+  only?: number,
+): Promise<{ text: string; by: number } | { retryable: boolean }> {
   let retryable = false;
-  for (const model of models) {
-    const reply = await call(model, body, timeoutMs);
-    if ('text' in reply) return { text: reply.text };
+  const first = only === undefined ? 0 : Math.max(only, 0);
+  const last = only === undefined ? models.length - 1 : Math.min(only, models.length - 1);
+  for (let by = first; by <= last; by++) {
+    const reply = await call(models[by], body, timeoutMs);
+    if ('text' in reply) return { text: reply.text, by };
     retryable = retryable || reply.retryable;
     if (!reply.busy) break;
   }
   return { retryable };
+}
+
+/**
+ * The ask the chat hands to nextTurn: the models in order, or with `only` the one at that place,
+ * each call within `timeoutMs`.
+ */
+export function modelAsk<M = string>(
+  call: (model: M, body: object, timeoutMs?: number) => Promise<ModelReply>,
+  models: readonly M[],
+): (body: object, options?: { timeoutMs?: number; only?: number }) => Promise<{ text: string; by: number } | { retryable: boolean }> {
+  return (body, options) => askModels(call, models, body, options?.timeoutMs, options?.only);
 }

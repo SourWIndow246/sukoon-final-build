@@ -7,7 +7,13 @@
 // back when no reading came.
 import { askModels, geminiModels, isBusyStatus } from '../_shared/gemini.ts';
 import type { ModelReply } from '../_shared/gemini.ts';
-import { DEFAULT_GROQ_VISION_MODEL, askGroq, groqModel, modelTargets } from '../_shared/groq.ts';
+import {
+  DEFAULT_GROQ_VISION_FALLBACK_MODELS,
+  DEFAULT_GROQ_VISION_MODEL,
+  askGroq,
+  groqModels,
+  modelTargets,
+} from '../_shared/groq.ts';
 import type { ModelTarget } from '../_shared/groq.ts';
 import { MAX_RX_BYTES, parseRxReading, rxGeminiBody, validateRxRequest } from '../_shared/readPrescription.ts';
 import { countedReply } from '../_shared/usage.ts';
@@ -174,7 +180,14 @@ Deno.serve(async (request: Request): Promise<Response> => {
     const geminiKey = Deno.env.get('GEMINI_API_KEY') ?? '';
     const groqKey = Deno.env.get('GROQ_API_KEY') ?? '';
     const targets = modelTargets(
-      groqKey ? groqModel(Deno.env.get('GROQ_VISION_MODEL'), DEFAULT_GROQ_VISION_MODEL) : null,
+      groqKey
+        ? groqModels(
+            Deno.env.get('GROQ_VISION_MODEL'),
+            Deno.env.get('GROQ_VISION_FALLBACK_MODELS'),
+            DEFAULT_GROQ_VISION_MODEL,
+            DEFAULT_GROQ_VISION_FALLBACK_MODELS,
+          )
+        : [],
       geminiKey ? geminiModels(Deno.env.get('GEMINI_MODEL'), Deno.env.get('GEMINI_FALLBACK_MODELS')) : [],
     );
     if (targets.length === 0) return json(503, { error: 'not configured' });

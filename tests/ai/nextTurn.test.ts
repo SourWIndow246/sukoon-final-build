@@ -6,6 +6,7 @@ import {
   nextTurn,
   type AskResult,
 } from '../../supabase/functions/_shared/careChat';
+import { modelAsk, type ModelReply } from '../../supabase/functions/_shared/gemini';
 
 const GOOD = JSON.stringify({ message: 'Is there any cough?', options: ['Yes', 'No'], done: false });
 const GOOD_TURN = { message: 'Is there any cough?', options: ['Yes', 'No'], done: false };
@@ -29,7 +30,7 @@ const body = (): Body => ({ contents: [{ role: 'user', parts: [{ text: 'context'
 // An ask() that returns the given answers one after the other and remembers the bodies it saw.
 function fakeAsk(...answers: AskResult[]) {
   const seen: Body[] = [];
-  const ask = jest.fn(async (b: Body, _options?: { timeoutMs?: number }): Promise<AskResult> => {
+  const ask = jest.fn(async (b: Body, _options?: { timeoutMs?: number; only?: number }): Promise<AskResult> => {
     seen.push(b);
     const next = answers.shift();
     if (!next) throw new Error('ask called more often than expected');
@@ -168,6 +169,56 @@ describe('nextTurn', () => {
       expect(ask.mock.calls[0][1]).toBeUndefined();
       expect(ask.mock.calls[1][1]).toEqual({ timeoutMs: SECOND_LOOK_TIMEOUT_MS });
       expect(SECOND_LOOK_TIMEOUT_MS).toBeLessThanOrEqual(8000);
+    });
+
+    it.each([
+      ['the big Groq model', 0],
+      ['the small Groq model', 1],
+      ['a Gemini model', 2],
+    ])('lets only the model that gave the red take the second look: %s', async (_label, by) => {
+      const { ask } = fakeAsk({ text: red, by }, { text: GOOD });
+      await nextTurn(ask, body(), 1, 'English');
+      expect(ask.mock.calls[1][1]).toEqual({ timeoutMs: SECOND_LOOK_TIMEOUT_MS, only: by });
+    });
+
+    it('keeps the red when the model that gave it is too busy for the second look', async () => {
+      const { ask } = fakeAsk({ text: red, by: 0 }, { retryable: true });
+      const turn = await nextTurn(ask, body(), 1, 'English');
+      expect(turn?.result?.light).toBe('red');
+    });
+
+    it('keeps the red with the real model list when only a stand-in model is free for the second look', async () => {
+      // The big model gives the red, then is busy; the small one would ask a question if it were asked.
+      const replies: Record<string, ModelReply[]> = {
+        big: [{ text: red }, { retryable: true, busy: true }],
+        small: [{ text: GOOD }],
+        gemini: [{ text: GOOD }],
+      };
+      const asked: string[] = [];
+      const call = async (model: string): Promise<ModelReply> => {
+        asked.push(model);
+        return replies[model].shift() ?? { retryable: true, busy: true };
+      };
+      const turn = await nextTurn(modelAsk(call, ['big', 'small', 'gemini']), body(), 1, 'English');
+      expect(turn?.result?.light).toBe('red');
+      expect(asked).toEqual(['big', 'big']);
+    });
+
+    it('keeps a red from Gemini when the Groq models are free again for the second look', async () => {
+      // Both Groq models were busy, Gemini gave the red; on the second look only Gemini is asked.
+      const replies: Record<string, ModelReply[]> = {
+        big: [{ retryable: true, busy: true }, { text: GOOD }],
+        small: [{ retryable: true, busy: true }, { text: GOOD }],
+        gemini: [{ text: red }, { text: red }],
+      };
+      const asked: string[] = [];
+      const call = async (model: string): Promise<ModelReply> => {
+        asked.push(model);
+        return replies[model].shift() ?? { retryable: true, busy: true };
+      };
+      const turn = await nextTurn(modelAsk(call, ['big', 'small', 'gemini']), body(), 1, 'English');
+      expect(turn?.result?.light).toBe('red');
+      expect(asked).toEqual(['big', 'small', 'gemini', 'gemini']);
     });
 
     it('keeps red when the second look says red again', async () => {

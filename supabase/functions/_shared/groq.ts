@@ -6,23 +6,49 @@
 
 /** Groq's production model for the chat; strict JSON replies (console.groq.com/docs/models). */
 export const DEFAULT_GROQ_CHAT_MODEL = 'openai/gpt-oss-120b';
+/**
+ * Asked when the chat model is busy or has used its free limit. Each Groq model has its own free
+ * limit, so this one roughly doubles the free chat, from a service whose terms say it does not train
+ * on what is sent. It only stands in for the big model; it is never chosen first.
+ */
+export const DEFAULT_GROQ_CHAT_FALLBACK_MODELS: readonly string[] = ['openai/gpt-oss-20b'];
 /** Groq's model that reads photos, for prescriptions. A preview model: Gemini follows if it goes. */
 export const DEFAULT_GROQ_VISION_MODEL = 'qwen/qwen3.8-27b';
+/** Groq has no second model that reads photos. */
+export const DEFAULT_GROQ_VISION_FALLBACK_MODELS: readonly string[] = [];
 
 export type Provider = 'groq' | 'gemini';
 export type ModelTarget = { provider: Provider; model: string };
 
-/** The Groq model to ask: the setting, else `fallback`; "none" turns Groq off. */
-export function groqModel(setting: string | undefined, fallback: string): string | null {
-  const value = setting?.trim() ?? '';
-  if (value === '') return fallback;
-  return value.toLowerCase() === 'none' ? null : value;
+/**
+ * The Groq models to ask, in order: the main one (the setting, else `defaultMain`), then the
+ * fallbacks (a comma list, else `defaultFallbacks`; "none" turns them off). "none" as the main model
+ * turns Groq off altogether.
+ */
+export function groqModels(
+  main: string | undefined,
+  fallbacks: string | undefined,
+  defaultMain: string,
+  defaultFallbacks: readonly string[],
+): string[] {
+  const first = main?.trim() || defaultMain;
+  if (first.toLowerCase() === 'none') return [];
+  const setting = fallbacks?.trim() ?? '';
+  const rest =
+    setting === ''
+      ? [...defaultFallbacks]
+      : setting.toLowerCase() === 'none'
+        ? []
+        : setting.split(',').map((model) => model.trim()).filter((model) => model !== '');
+  return [...new Set([first, ...rest])];
 }
 
-/** The models to ask, in order: Groq's when it has one, then Gemini's. */
-export function modelTargets(groq: string | null, gemini: readonly string[]): ModelTarget[] {
-  const targets: ModelTarget[] = groq === null ? [] : [{ provider: 'groq', model: groq }];
-  return [...targets, ...gemini.map((model): ModelTarget => ({ provider: 'gemini', model }))];
+/** The models to ask, in order: Groq's, then Gemini's. */
+export function modelTargets(groq: readonly string[], gemini: readonly string[]): ModelTarget[] {
+  return [
+    ...groq.map((model): ModelTarget => ({ provider: 'groq', model })),
+    ...gemini.map((model): ModelTarget => ({ provider: 'gemini', model })),
+  ];
 }
 
 /**
@@ -76,6 +102,10 @@ export function groqBody(gemini: any, model: string): object {
     messages: [{ role: 'system', content: system }, ...(gemini?.contents ?? []).map(message)],
   };
   const gptOss = model.startsWith('openai/gpt-oss');
+  // No reply cap (max_completion_tokens): by reports from other users (Groq's docs do not say), Groq
+  // counts a cap in full against the minute's free tokens as soon as a request arrives, so a cap
+  // would cut how many replies fit in a minute. The time limit on each call bounds how long a runaway
+  // answer can run (not the tokens it uses).
   if (typeof config.temperature === 'number') body.temperature = config.temperature;
   // Groq holds the reply to the exact shape only on GPT-OSS; other models get plain JSON mode (the
   // instruction names every field) and the usual checks judge the shape.
@@ -119,16 +149,59 @@ export function groqHttpFailure(status: number): { retryable: boolean; busy: tru
 
 const GROQ_URL = 'https://api.groq.com/openai/v1/chat/completions';
 
-// Groq's short error code ("json_validate_failed" and the like) and, when Groq turned an answer
-// down for its shape, that answer. The message is never kept: it can quote what the model wrote.
-async function errorOf(res: Response): Promise<{ code: string; rejected: string | null }> {
+// A whole number of zero or more, else null. Only such numbers reach the logs.
+function count(value: unknown): number | null {
+  return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0 ? value : null;
+}
+
+// A header that holds only digits, as a number, else null.
+function headerCount(headers: { get(name: string): string | null } | null | undefined, name: string): number | null {
+  const value = headers?.get(name)?.trim() ?? '';
+  return /^\d{1,12}$/.test(value) ? Number(value) : null;
+}
+
+/**
+ * One Groq answer's token counts and what is left of the free limit, as " in=… cached=… out=…" for
+ * its log line: the input, the part of it Groq served from its cache (which does not count against
+ * the free limit), the reply, and its thinking when given. Only whole numbers are written, so
+ * nothing from the chat can reach the logs.
+ */
+export function usageNote(data: any, headers?: { get(name: string): string | null } | null): string {
+  const usage = data?.usage;
+  const parts: [string, number | null][] = [
+    ['in', count(usage?.prompt_tokens)],
+    ['cached', count(usage?.prompt_tokens_details?.cached_tokens)],
+    ['out', count(usage?.completion_tokens)],
+    ['reasoning', count(usage?.completion_tokens_details?.reasoning_tokens)],
+    // Groq's headers count requests a day and tokens a minute (console.groq.com/docs/rate-limits).
+    ['requests_left_today', headerCount(headers, 'x-ratelimit-remaining-requests')],
+    ['tokens_left_this_minute', headerCount(headers, 'x-ratelimit-remaining-tokens')],
+  ];
+  return parts
+    .filter((part): part is [string, number] => part[1] !== null)
+    .map(([name, value]) => ` ${name}=${value}`)
+    .join('');
+}
+
+// For a 429: Groq's short error type, which says what kind of limit ran out, and how many seconds
+// Groq says to wait. A wait of more than a minute means a day's limit is used up, not a minute's.
+function limitNote(type: string, headers: { get(name: string): string | null }): string {
+  const wait = headers.get('retry-after')?.trim() ?? '';
+  return `${type ? ` limit=${type}` : ''}${/^\d{1,7}(?:\.\d{1,3})?$/.test(wait) ? ` retry_after=${wait}s` : ''}`;
+}
+
+// Groq's short error code ("json_validate_failed" and the like), its short error type and, when Groq
+// turned an answer down for its shape, that answer. The message is never kept: it can quote what the
+// model wrote.
+async function errorOf(res: Response): Promise<{ code: string; type: string; rejected: string | null }> {
   try {
     const error = (await res.json())?.error;
     const code = typeof error?.code === 'string' && /^[a-z_]{1,40}$/.test(error.code) ? error.code : '';
+    const type = typeof error?.type === 'string' && /^[a-z_]{1,40}$/.test(error.type) ? error.type : '';
     const rejected = typeof error?.failed_generation === 'string' ? error.failed_generation : null;
-    return { code, rejected };
+    return { code, type, rejected };
   } catch {
-    return { code: '', rejected: null };
+    return { code: '', type: '', rejected: null };
   }
 }
 
@@ -146,9 +219,10 @@ function usableRejected(rejected: string | null): string | null {
 }
 
 /**
- * One call to one Groq model with a Gemini-shaped request. Only the model, the status and Groq's
- * error code are logged. Anything but a timeout moves on to the next model: a timeout has already
- * used the time the phone waits.
+ * One call to one Groq model with a Gemini-shaped request. Only the model, the status, Groq's short
+ * error code and type, its wait in seconds, and whole-number token and limit counts are logged:
+ * never the answer, Groq's error message or anything the person wrote. Anything but a timeout or a
+ * cut-off answer moves on to the next model: those two have already used the time the phone waits.
  */
 export async function askGroq(
   apiKey: string,
@@ -164,7 +238,7 @@ export async function askGroq(
       signal: AbortSignal.timeout(timeoutMs),
     });
     if (!res.ok) {
-      const { code, rejected } = await errorOf(res);
+      const { code, type, rejected } = await errorOf(res);
       // Groq's shape check can turn down an answer the usual checks would accept (an extra field,
       // say). It is JSON from the model all the same, so it goes through those checks like any other.
       const kept = code === 'json_validate_failed' ? usableRejected(rejected) : null;
@@ -172,16 +246,26 @@ export async function askGroq(
         console.log(`groq ${model} ok (shape not checked by Groq)`);
         return { text: kept };
       }
-      console.error(`groq ${model} ${res.status}${code ? ` ${code}` : ''}`);
+      const limit = res.status === 429 ? limitNote(type, res.headers) : '';
+      console.error(`groq ${model} ${res.status}${code ? ` ${code}` : ''}${limit}`);
       return groqHttpFailure(res.status);
     }
-    const text = groqText(await res.json());
+    const data = await res.json();
+    const note = usageNote(data, res.headers);
+    // An answer stopped at the model's length limit is half an answer, and a long one took the time
+    // the phone waits, so it is never passed on and, like a timeout, no other model is asked now.
+    if (data?.choices?.[0]?.finish_reason === 'length') {
+      console.error(`groq ${model} cut off${note}`);
+      return { retryable: true };
+    }
+    const text = groqText(data);
     if (text === null) {
-      console.error(`groq ${model} empty`);
+      console.error(`groq ${model} empty${note}`);
       return { retryable: true, busy: true };
     }
-    // Which service answered, and nothing else, so the logs show whether Groq is carrying the load.
-    console.log(`groq ${model} ok`);
+    // Which model answered and its token counts, and nothing else, so the logs show whether Groq is
+    // carrying the load and how much of the free limit each reply uses.
+    console.log(`groq ${model} ok${note}`);
     return { text };
   } catch (error) {
     const timedOut = (error as { name?: string } | null)?.name === 'TimeoutError';
