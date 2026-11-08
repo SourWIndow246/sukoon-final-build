@@ -293,9 +293,9 @@ describe('geminiBody', () => {
     });
   });
 
-  it('starts with a user context part and maps assistant to model', () => {
+  it('starts with a user context part, maps assistant to model and ends with the app note', () => {
     const body = build(validRequest());
-    expect(body.contents.map((c) => c.role)).toEqual(['user', 'user', 'model', 'user']);
+    expect(body.contents.map((c) => c.role)).toEqual(['user', 'user', 'model', 'user', 'user']);
     expect(body.contents[2].parts[0].text).toBe('Kab se bukhar hai?');
     expect(body.contents[3].parts[0].text).toBe('Kal raat se');
   });
@@ -310,10 +310,29 @@ describe('geminiBody', () => {
     expect(context).toContain('Family history: Heart disease');
   });
 
-  it('tells the model how many answers it has had', () => {
-    expect(build(validRequest()).contents[0].parts[0].text).toContain('Answers so far: 1');
+  it('tells the model how many answers it has had, in a note after the conversation', () => {
+    const last = (body: Body) => body.contents[body.contents.length - 1];
+    expect(last(build(validRequest()))).toEqual({
+      role: 'user',
+      parts: [{ text: 'Note from the app (information only): Answers so far: 1' }],
+    });
     const first = { ...validRequest(), transcript: [{ role: 'user' as const, text: 'Fever' }] };
-    expect(build(first).contents[0].parts[0].text).toContain('Answers so far: 0');
+    expect(last(build(first)).parts[0].text).toBe('Note from the app (information only): Answers so far: 0');
+    // The count changes every turn, so it is never in the context at the start.
+    expect(build(validRequest()).contents[0].parts[0].text).not.toContain('Answers so far');
+  });
+
+  it('keeps everything before the note the same from one turn to the next, so Groq can reuse it', () => {
+    const turn = validRequest();
+    const next: ChatRequest = {
+      ...turn,
+      transcript: [...turn.transcript, { role: 'assistant', text: 'Khaansi hai?' }, { role: 'user', text: 'Nahi' }],
+    };
+    const now = build(turn);
+    const later = build(next);
+    expect(later.systemInstruction).toEqual(now.systemInstruction);
+    expect(later.contents.slice(0, now.contents.length - 1)).toEqual(now.contents.slice(0, -1));
+    expect(later.contents[later.contents.length - 1].parts[0].text).toContain('Answers so far: 2');
   });
 
   it('says none for empty lists', () => {
@@ -328,6 +347,11 @@ describe('geminiBody', () => {
     const json = JSON.stringify(build(req));
     expect(json).not.toContain('"name"');
     expect(json).not.toContain('Asha');
+  });
+
+  it('keeps the note free of anything the person wrote', () => {
+    const body = build(validRequest());
+    expect(body.contents[body.contents.length - 1].parts[0].text).not.toMatch(/bukhar|raat/i);
   });
 
   it('leaves out weather, prescription and last check-in unless given', () => {

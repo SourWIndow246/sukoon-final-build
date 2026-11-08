@@ -2,43 +2,67 @@
 // parts: which Groq model, how a Gemini request becomes a Groq one, and how Groq's answer comes back.
 
 import {
+  DEFAULT_GROQ_CHAT_FALLBACK_MODELS,
   DEFAULT_GROQ_CHAT_MODEL,
+  DEFAULT_GROQ_VISION_FALLBACK_MODELS,
   DEFAULT_GROQ_VISION_MODEL,
+  GROQ_MAX_COMPLETION_TOKENS,
   askGroq,
   groqBody,
   groqHttpFailure,
-  groqModel,
+  groqModels,
   groqText,
   modelTargets,
   toJsonSchema,
+  usageNote,
 } from '../../supabase/functions/_shared/groq';
+import { askModels } from '../../supabase/functions/_shared/gemini';
 import { RESPONSE_SCHEMA, geminiBody } from '../../supabase/functions/_shared/careChat';
 import { rxGeminiBody } from '../../supabase/functions/_shared/readPrescription';
 
-describe('groqModel', () => {
-  it('uses the given default when the setting is unset or blank', () => {
-    expect(groqModel(undefined, DEFAULT_GROQ_CHAT_MODEL)).toBe(DEFAULT_GROQ_CHAT_MODEL);
-    expect(groqModel('  ', DEFAULT_GROQ_VISION_MODEL)).toBe(DEFAULT_GROQ_VISION_MODEL);
+describe('groqModels', () => {
+  const chat = (main?: string, fallbacks?: string) =>
+    groqModels(main, fallbacks, DEFAULT_GROQ_CHAT_MODEL, DEFAULT_GROQ_CHAT_FALLBACK_MODELS);
+
+  it('asks the big chat model first and the small one when it is busy, each with its own free limit', () => {
+    expect(DEFAULT_GROQ_CHAT_MODEL).toBe('openai/gpt-oss-120b');
+    expect(DEFAULT_GROQ_CHAT_FALLBACK_MODELS).toEqual(['openai/gpt-oss-20b']);
+    expect(chat()).toEqual(['openai/gpt-oss-120b', 'openai/gpt-oss-20b']);
+    expect(chat('  ', '')).toEqual(['openai/gpt-oss-120b', 'openai/gpt-oss-20b']);
   });
 
-  it('takes a model from the setting, and "none" turns Groq off', () => {
-    expect(groqModel(' some/model ', DEFAULT_GROQ_CHAT_MODEL)).toBe('some/model');
-    expect(groqModel('None', DEFAULT_GROQ_CHAT_MODEL)).toBeNull();
+  it('has no second model for photos, since Groq has only one that reads them', () => {
+    expect(DEFAULT_GROQ_VISION_FALLBACK_MODELS).toEqual([]);
+    expect(groqModels(undefined, undefined, DEFAULT_GROQ_VISION_MODEL, DEFAULT_GROQ_VISION_FALLBACK_MODELS)).toEqual([
+      DEFAULT_GROQ_VISION_MODEL,
+    ]);
+  });
+
+  it('takes the models from the settings, without blanks or repeats', () => {
+    expect(chat(' some/model ')).toEqual(['some/model', 'openai/gpt-oss-20b']);
+    expect(chat('a/one', ' b/two , ,a/one, c/three ')).toEqual(['a/one', 'b/two', 'c/three']);
+  });
+
+  it('turns the fallbacks off with "none", and all of Groq off with "none" as the main model', () => {
+    expect(chat(undefined, 'None')).toEqual(['openai/gpt-oss-120b']);
+    expect(chat('none')).toEqual([]);
+    expect(chat('NONE', 'b/two')).toEqual([]);
   });
 });
 
 describe('modelTargets', () => {
-  it('asks Groq first, then the Gemini models in order', () => {
-    expect(modelTargets('g/one', ['gem-a', 'gem-b'])).toEqual([
+  it('asks the Groq models first, then the Gemini models, in order', () => {
+    expect(modelTargets(['g/one', 'g/two'], ['gem-a', 'gem-b'])).toEqual([
       { provider: 'groq', model: 'g/one' },
+      { provider: 'groq', model: 'g/two' },
       { provider: 'gemini', model: 'gem-a' },
       { provider: 'gemini', model: 'gem-b' },
     ]);
   });
 
   it('leaves out whichever provider has no key or model', () => {
-    expect(modelTargets(null, ['gem-a'])).toEqual([{ provider: 'gemini', model: 'gem-a' }]);
-    expect(modelTargets('g/one', [])).toEqual([{ provider: 'groq', model: 'g/one' }]);
+    expect(modelTargets([], ['gem-a'])).toEqual([{ provider: 'gemini', model: 'gem-a' }]);
+    expect(modelTargets(['g/one'], [])).toEqual([{ provider: 'groq', model: 'g/one' }]);
   });
 });
 
@@ -100,14 +124,46 @@ describe('groqBody', () => {
     expect(body.model).toBe('openai/gpt-oss-120b');
     expect(body.temperature).toBe(1);
     expect(body.messages[0]).toEqual({ role: 'system', content: gemini.systemInstruction.parts[0].text });
-    expect(body.messages.slice(1).map((m: any) => m.role)).toEqual(['user', 'assistant', 'user']);
+    expect(body.messages.slice(1).map((m: any) => m.role)).toEqual(['user', 'assistant', 'user', 'user']);
     expect(body.messages[1].content).toBe(gemini.contents[0].parts[0].text);
     expect(body.messages[3].content).toBe('Headache since morning');
+    // The person's only message is the complaint, which is not an answer.
+    expect(body.messages[4].content).toBe('Note from the app (information only): Answers so far: 0');
     expect(body.response_format).toEqual({
       type: 'json_schema',
       json_schema: { name: 'reply', strict: true, schema: toJsonSchema(RESPONSE_SCHEMA) },
     });
     expect(body).not.toHaveProperty('stream');
+  });
+
+  it('starts the next turn with the same messages, so Groq serves them from its cache', () => {
+    const next = {
+      ...CHAT_REQUEST,
+      transcript: [
+        ...CHAT_REQUEST.transcript,
+        { role: 'assistant' as const, text: 'Any fever?' },
+        { role: 'user' as const, text: 'No' },
+      ],
+    };
+    const now = groqBody(geminiBody(CHAT_REQUEST as any), 'openai/gpt-oss-120b') as any;
+    const later = groqBody(geminiBody(next as any), 'openai/gpt-oss-120b') as any;
+    expect(later.messages.slice(0, now.messages.length - 1)).toEqual(now.messages.slice(0, -1));
+    expect(later.response_format).toEqual(now.response_format);
+  });
+
+  it('caps every reply, so one runaway answer cannot use up a minute of the free limit', () => {
+    expect(GROQ_MAX_COMPLETION_TOKENS).toBe(3000);
+    expect((groqBody(geminiBody(CHAT_REQUEST as any), 'openai/gpt-oss-120b') as any).max_completion_tokens).toBe(3000);
+    expect((groqBody(rxGeminiBody({ mimeType: 'image/jpeg', data: 'QUJD' }), 'qwen/qwen3.8-27b') as any).max_completion_tokens).toBe(
+      3000,
+    );
+  });
+
+  it('holds the small chat model to the exact reply shape too', () => {
+    const body = groqBody(geminiBody(CHAT_REQUEST as any), 'openai/gpt-oss-20b') as any;
+    expect(body.response_format.type).toBe('json_schema');
+    expect(body.response_format.json_schema.strict).toBe(true);
+    expect(body.reasoning_effort).toBe('low');
   });
 
   it('sends the prescription photo as a data URL next to the text', () => {
@@ -172,6 +228,37 @@ describe('groqHttpFailure', () => {
   });
 });
 
+describe('usageNote', () => {
+  const usage = { prompt_tokens: 1480, completion_tokens: 342, prompt_tokens_details: { cached_tokens: 1280 } };
+  const limits = new Headers({ 'x-ratelimit-remaining-requests': '870', 'x-ratelimit-remaining-tokens': '6100' });
+
+  it('gives the token counts and what is left of the free limit', () => {
+    expect(usageNote({ usage }, limits)).toBe(
+      ' in=1480 cached=1280 out=342 requests_left_today=870 tokens_left_this_minute=6100',
+    );
+  });
+
+  it('adds the thinking tokens when Groq gives them', () => {
+    expect(usageNote({ usage: { ...usage, completion_tokens_details: { reasoning_tokens: 210 } } })).toBe(
+      ' in=1480 cached=1280 out=342 reasoning=210',
+    );
+  });
+
+  it('leaves out the cached count when Groq does not give one', () => {
+    expect(usageNote({ usage: { prompt_tokens: 900, completion_tokens: 120 } })).toBe(' in=900 out=120');
+  });
+
+  it('keeps only whole numbers, so nothing else can reach the logs', () => {
+    const odd = {
+      usage: { prompt_tokens: '12', completion_tokens: -1, prompt_tokens_details: { cached_tokens: 1.5 } },
+    };
+    const oddLimits = new Headers({ 'x-ratelimit-remaining-requests': 'Papa', 'x-ratelimit-remaining-tokens': '' });
+    expect(usageNote(odd, oddLimits)).toBe('');
+    expect(usageNote(null)).toBe('');
+    expect(usageNote({})).toBe('');
+  });
+});
+
 describe('askGroq', () => {
   const realFetch = global.fetch;
   const gemini = geminiBody(CHAT_REQUEST as any);
@@ -182,14 +269,79 @@ describe('askGroq', () => {
   });
   afterEach(() => {
     global.fetch = realFetch;
-    errors.mockRestore();
+    jest.restoreAllMocks();
   });
 
-  function respond(status: number, body: unknown) {
-    const fetchMock = jest.fn(async () => new Response(JSON.stringify(body), { status }));
+  function respond(status: number, body: unknown, headers: Record<string, string> = {}) {
+    const fetchMock = jest.fn(async () => new Response(JSON.stringify(body), { status, headers }));
     global.fetch = fetchMock as unknown as typeof fetch;
     return fetchMock;
   }
+
+  it('logs the token counts and what is left of the free limit, and never the answer', async () => {
+    respond(
+      200,
+      {
+        choices: [{ message: { content: '{"message":"Papa, since when?","options":[],"done":false}' }, finish_reason: 'stop' }],
+        usage: { prompt_tokens: 1480, completion_tokens: 342, prompt_tokens_details: { cached_tokens: 1280 } },
+      },
+      { 'x-ratelimit-remaining-requests': '870', 'x-ratelimit-remaining-tokens': '6100' },
+    );
+    const logs = jest.spyOn(console, 'log').mockImplementation(() => undefined);
+
+    await askGroq('k', 'g/one', gemini, 5000);
+
+    expect(logs.mock.calls).toEqual([
+      ['groq g/one ok in=1480 cached=1280 out=342 requests_left_today=870 tokens_left_this_minute=6100'],
+    ]);
+    logs.mockRestore();
+  });
+
+  it('moves on when the answer was cut off at the cap, instead of passing on half an answer', async () => {
+    respond(200, {
+      choices: [{ message: { content: '{"message":"Papa ko' }, finish_reason: 'length' }],
+      usage: { prompt_tokens: 1500, completion_tokens: 3000 },
+    });
+
+    expect(await askGroq('k', 'g/one', gemini, 5000)).toEqual({ retryable: true, busy: true });
+    const logged = errors.mock.calls.map((c) => String(c[0])).join('\n');
+    expect(logged).toBe('groq g/one cut off in=1500 out=3000');
+  });
+
+  it('logs which free limit ran out and when Groq says to ask again, and moves on', async () => {
+    respond(
+      429,
+      { error: { code: 'rate_limit_exceeded', type: 'tokens', message: 'Rate limit reached in organization org_123' } },
+      { 'retry-after': '37' },
+    );
+
+    expect(await askGroq('k', 'g/one', gemini, 5000)).toEqual({ retryable: true, busy: true });
+    const logged = errors.mock.calls.map((c) => String(c[0])).join('\n');
+    expect(logged).toBe('groq g/one 429 rate_limit_exceeded limit=tokens retry_after=37s');
+    expect(logged).not.toContain('org_123');
+  });
+
+  it('asks the small model at once when the big one has used its free limit', async () => {
+    const answer = { choices: [{ message: { content: '{"message":"Since when?","options":[],"done":false}' } }] };
+    const fetchMock = jest
+      .fn()
+      .mockResolvedValueOnce(new Response(JSON.stringify({ error: { code: 'rate_limit_exceeded' } }), { status: 429 }))
+      .mockResolvedValueOnce(new Response(JSON.stringify(answer), { status: 200 }));
+    global.fetch = fetchMock as unknown as typeof fetch;
+    const logs = jest.spyOn(console, 'log').mockImplementation(() => undefined);
+
+    const reply = await askModels(
+      (model: string, body: object, timeoutMs?: number) => askGroq('k', model, body, timeoutMs ?? 5000),
+      groqModels(undefined, undefined, DEFAULT_GROQ_CHAT_MODEL, DEFAULT_GROQ_CHAT_FALLBACK_MODELS),
+      gemini,
+      5000,
+    );
+
+    expect(reply).toEqual({ text: '{"message":"Since when?","options":[],"done":false}' });
+    const asked = fetchMock.mock.calls.map((c) => JSON.parse((c[1] as RequestInit).body as string).model);
+    expect(asked).toEqual(['openai/gpt-oss-120b', 'openai/gpt-oss-20b']);
+    logs.mockRestore();
+  });
 
   it('posts the chat request with the key and gives back the answer', async () => {
     const fetchMock = respond(200, { choices: [{ message: { content: '{"message":"Hi","options":[],"done":false,"result":null}' } }] });

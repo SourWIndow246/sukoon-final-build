@@ -253,7 +253,6 @@ function contextText(req: ChatRequest): string {
     `Allergies: ${listOrNone(p.allergies)}`,
     `Medicines they already take: ${listOrNone(p.medicines)}`,
     `Family history: ${listOrNone(p.familyFlags)}`,
-    `Answers so far: ${answeredCount(req.transcript)}`,
   ];
   if (req.weather) {
     const w = req.weather;
@@ -295,7 +294,15 @@ export const RESPONSE_SCHEMA = {
   required: ['message', 'options', 'done'],
 };
 
-// The body for Gemini's generateContent: instruction, context, transcript and the JSON schema.
+// The app's note after the conversation: how many answers the person has given. It is the one part
+// that changes every turn, so it goes last.
+function answersNote(req: ChatRequest): string {
+  return `Note from the app (information only): Answers so far: ${answeredCount(req.transcript)}`;
+}
+
+// The body for Gemini's generateContent: instruction, context, transcript, the answer count and the
+// JSON schema. Everything before the count is the same from one turn to the next (the turn only adds
+// messages), so Groq serves it from its cache, and cached input does not count against its free limit.
 export function geminiBody(req: ChatRequest): object {
   return {
     systemInstruction: { parts: [{ text: systemInstruction(req.lang) }] },
@@ -305,6 +312,7 @@ export function geminiBody(req: ChatRequest): object {
         role: m.role === 'assistant' ? 'model' : 'user',
         parts: [{ text: m.text }],
       })),
+      { role: 'user', parts: [{ text: answersNote(req) }] },
     ],
     generationConfig: {
       responseMimeType: 'application/json',

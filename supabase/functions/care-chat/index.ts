@@ -7,7 +7,13 @@ import { DAILY_LIMIT_ERROR, answeredCount, geminiBody, nextTurn, validateRequest
 import type { AskResult } from '../_shared/careChat.ts';
 import { askModels, geminiModels, isBusyStatus } from '../_shared/gemini.ts';
 import type { ModelReply } from '../_shared/gemini.ts';
-import { DEFAULT_GROQ_CHAT_MODEL, askGroq, groqModel, modelTargets } from '../_shared/groq.ts';
+import {
+  DEFAULT_GROQ_CHAT_FALLBACK_MODELS,
+  DEFAULT_GROQ_CHAT_MODEL,
+  askGroq,
+  groqModels,
+  modelTargets,
+} from '../_shared/groq.ts';
 import type { ModelTarget } from '../_shared/groq.ts';
 import { countedReply } from '../_shared/usage.ts';
 
@@ -167,11 +173,19 @@ Deno.serve(async (request: Request): Promise<Response> => {
     const userId = await signedInUser(authorization);
     if (userId === null) return json(401, { error: 'not signed in' });
 
-    // Either key is enough; with both, Groq is asked first.
+    // Either key is enough; with both, Groq is asked first: its big model, then its small one when
+    // the big one is busy or out of free replies, then Gemini.
     const geminiKey = Deno.env.get('GEMINI_API_KEY') ?? '';
     const groqKey = Deno.env.get('GROQ_API_KEY') ?? '';
     const targets = modelTargets(
-      groqKey ? groqModel(Deno.env.get('GROQ_MODEL'), DEFAULT_GROQ_CHAT_MODEL) : null,
+      groqKey
+        ? groqModels(
+            Deno.env.get('GROQ_MODEL'),
+            Deno.env.get('GROQ_FALLBACK_MODELS'),
+            DEFAULT_GROQ_CHAT_MODEL,
+            DEFAULT_GROQ_CHAT_FALLBACK_MODELS,
+          )
+        : [],
       geminiKey ? geminiModels(Deno.env.get('GEMINI_MODEL'), Deno.env.get('GEMINI_FALLBACK_MODELS')) : [],
     );
     if (targets.length === 0) return json(503, { error: 'not configured' });
