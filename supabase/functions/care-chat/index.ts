@@ -4,8 +4,8 @@
 //
 // Privacy: never log the request, the model text or any key. Only short status reasons are logged.
 import { DAILY_LIMIT_ERROR, answeredCount, geminiBody, nextTurn, validateRequest } from '../_shared/careChat.ts';
-import type { AskResult } from '../_shared/careChat.ts';
-import { askModels, geminiModels, isBusyStatus } from '../_shared/gemini.ts';
+import type { AskOptions, AskResult } from '../_shared/careChat.ts';
+import { geminiModels, isBusyStatus, modelAsk } from '../_shared/gemini.ts';
 import type { ModelReply } from '../_shared/gemini.ts';
 import {
   DEFAULT_GROQ_CHAT_FALLBACK_MODELS,
@@ -204,9 +204,9 @@ Deno.serve(async (request: Request): Promise<Response> => {
     if (typeof req === 'string') return json(400, { error: req });
 
     // Counted only for a request that would reach the model, so a malformed one costs nothing, and
-    // given back when no answer came.
-    const ask = (b: object, options?: { timeoutMs?: number }): Promise<AskResult> =>
-      askModels(askTarget, targets, b, options?.timeoutMs);
+    // given back when no answer came. The ask (shared and tested) lets the early-red second look go
+    // to the model that gave the red alone.
+    const ask: (b: object, options?: AskOptions) => Promise<AskResult> = modelAsk(askTarget, targets);
     const body = geminiBody(req) as { contents: unknown[] };
     const outcome = await countedReply(
       () => withinDailyLimit(authorization as string),

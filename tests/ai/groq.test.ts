@@ -6,7 +6,6 @@ import {
   DEFAULT_GROQ_CHAT_MODEL,
   DEFAULT_GROQ_VISION_FALLBACK_MODELS,
   DEFAULT_GROQ_VISION_MODEL,
-  GROQ_MAX_COMPLETION_TOKENS,
   askGroq,
   groqBody,
   groqHttpFailure,
@@ -151,11 +150,11 @@ describe('groqBody', () => {
     expect(later.response_format).toEqual(now.response_format);
   });
 
-  it('caps every reply, so one runaway answer cannot use up a minute of the free limit', () => {
-    expect(GROQ_MAX_COMPLETION_TOKENS).toBe(3000);
-    expect((groqBody(geminiBody(CHAT_REQUEST as any), 'openai/gpt-oss-120b') as any).max_completion_tokens).toBe(3000);
-    expect((groqBody(rxGeminiBody({ mimeType: 'image/jpeg', data: 'QUJD' }), 'qwen/qwen3.8-27b') as any).max_completion_tokens).toBe(
-      3000,
+  it('sends no reply cap, since Groq is reported to count a cap against the minute\'s free tokens at once', () => {
+    expect(groqBody(geminiBody(CHAT_REQUEST as any), 'openai/gpt-oss-120b')).not.toHaveProperty('max_completion_tokens');
+    expect(groqBody(geminiBody(CHAT_REQUEST as any), 'openai/gpt-oss-120b')).not.toHaveProperty('max_tokens');
+    expect(groqBody(rxGeminiBody({ mimeType: 'image/jpeg', data: 'QUJD' }), 'qwen/qwen3.8-27b')).not.toHaveProperty(
+      'max_completion_tokens',
     );
   });
 
@@ -297,15 +296,24 @@ describe('askGroq', () => {
     logs.mockRestore();
   });
 
-  it('moves on when the answer was cut off at the cap, instead of passing on half an answer', async () => {
+  it('passes no half answer on when the model stopped at its length limit, and stops there like a timeout', async () => {
+    // A cut-off answer took a whole long reply's time, so no other model is asked in that wait.
     respond(200, {
       choices: [{ message: { content: '{"message":"Papa ko' }, finish_reason: 'length' }],
-      usage: { prompt_tokens: 1500, completion_tokens: 3000 },
+      usage: { prompt_tokens: 1500, completion_tokens: 30000 },
     });
+
+    expect(await askGroq('k', 'g/one', gemini, 5000)).toEqual({ retryable: true });
+    const logged = errors.mock.calls.map((c) => String(c[0])).join('\n');
+    expect(logged).toBe('groq g/one cut off in=1500 out=30000');
+  });
+
+  it('logs the token counts of an empty answer too, since it still used the free limit', async () => {
+    respond(200, { choices: [{ message: { content: '' } }], usage: { prompt_tokens: 900, completion_tokens: 50 } });
 
     expect(await askGroq('k', 'g/one', gemini, 5000)).toEqual({ retryable: true, busy: true });
     const logged = errors.mock.calls.map((c) => String(c[0])).join('\n');
-    expect(logged).toBe('groq g/one cut off in=1500 out=3000');
+    expect(logged).toBe('groq g/one empty in=900 out=50');
   });
 
   it('logs which free limit ran out and when Groq says to ask again, and moves on', async () => {
@@ -337,7 +345,7 @@ describe('askGroq', () => {
       5000,
     );
 
-    expect(reply).toEqual({ text: '{"message":"Since when?","options":[],"done":false}' });
+    expect(reply).toEqual({ text: '{"message":"Since when?","options":[],"done":false}', by: 1 });
     const asked = fetchMock.mock.calls.map((c) => JSON.parse((c[1] as RequestInit).body as string).model);
     expect(asked).toEqual(['openai/gpt-oss-120b', 'openai/gpt-oss-20b']);
     logs.mockRestore();

@@ -301,8 +301,9 @@ function answersNote(req: ChatRequest): string {
 }
 
 // The body for Gemini's generateContent: instruction, context, transcript, the answer count and the
-// JSON schema. Everything before the count is the same from one turn to the next (the turn only adds
-// messages), so Groq serves it from its cache, and cached input does not count against its free limit.
+// JSON schema. While the language stays the same and the phone has not started dropping the oldest
+// messages (MAX_MESSAGES), everything before the count is the same from one turn to the next, so Groq
+// serves it from its cache, and cached input does not count against its daily free limit.
 export function geminiBody(req: ChatRequest): object {
   return {
     systemInstruction: { parts: [{ text: systemInstruction(req.lang) }] },
@@ -578,7 +579,11 @@ export function parseModelTurn(text: string, answered: number, lang: ChatLang): 
 // What one call to the model gives back: its text, or a failure. `retryable` is true when asking
 // again may help (429, 5xx, timeout or network error, empty or blocked answer) and false for a
 // request the model will keep refusing.
-export type AskResult = { text: string } | { retryable: boolean };
+// `by` is the answering model's place in the list of models asked, when the caller knows it.
+export type AskResult = { text: string; by?: number } | { retryable: boolean };
+
+/** How one ask may be made: its time limit, and the one model in the list to ask (by its place). */
+export type AskOptions = { timeoutMs?: number; only?: number };
 
 export const EARLY_FINISH_NUDGE = 'Please do not give a result yet. Ask the next most useful question.';
 
@@ -603,8 +608,10 @@ export function isEarlyRed(turn: ModelTurn, answered: number): boolean {
 // one more try; when a too-early finish cannot be improved, the held-back "ask one more question"
 // turn is still returned so the person is never left at a dead end. A red before MIN_ANSWERS gets
 // a second look and stays red unless that look asks a question instead. Null means give up (502).
+// Only the model that gave the red takes that look. When it is busy the look fails and the red
+// stays, so no other model (a smaller one standing in for it, say) can replace a red with a question.
 export async function nextTurn(
-  ask: (body: { contents: unknown[] }, options?: { timeoutMs?: number }) => Promise<AskResult>,
+  ask: (body: { contents: unknown[] }, options?: AskOptions) => Promise<AskResult>,
   body: { contents: unknown[] },
   answered: number,
   lang: ChatLang,
@@ -622,7 +629,10 @@ export async function nextTurn(
       { role: 'model', parts: [{ text: firstText }] },
       { role: 'user', parts: [{ text: EARLY_RED_NUDGE }] },
     ];
-    const look = await ask({ ...body, contents }, { timeoutMs: SECOND_LOOK_TIMEOUT_MS });
+    const by = 'text' in first ? first.by : undefined;
+    const lookOptions: AskOptions =
+      by === undefined ? { timeoutMs: SECOND_LOOK_TIMEOUT_MS } : { timeoutMs: SECOND_LOOK_TIMEOUT_MS, only: by };
+    const look = await ask({ ...body, contents }, lookOptions);
     const second = 'text' in look ? parseModelTurn(look.text, answered, lang) : null;
     return second ?? raw;
   }

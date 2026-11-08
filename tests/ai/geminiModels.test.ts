@@ -4,6 +4,7 @@ import {
   askModels,
   geminiModels,
   isBusyStatus,
+  modelAsk,
   type ModelReply,
 } from '../../supabase/functions/_shared/gemini';
 
@@ -59,14 +60,40 @@ describe('isBusyStatus', () => {
 describe('askModels', () => {
   it('asks only the first model when it answers', async () => {
     const { call, models } = fakeCall({ text: 'hello' });
-    await expect(askModels(call, ['a', 'b'], {})).resolves.toEqual({ text: 'hello' });
+    await expect(askModels(call, ['a', 'b'], {})).resolves.toEqual({ text: 'hello', by: 0 });
     expect(models).toEqual(['a']);
   });
 
-  it('asks the next model when the first is busy', async () => {
+  it('asks the next model when the first is busy, and says which one answered', async () => {
     const { call, models } = fakeCall(BUSY, { text: 'from b' });
-    await expect(askModels(call, ['a', 'b'], {})).resolves.toEqual({ text: 'from b' });
+    await expect(askModels(call, ['a', 'b'], {})).resolves.toEqual({ text: 'from b', by: 1 });
     expect(models).toEqual(['a', 'b']);
+  });
+
+  it('asks only the model named, and no other when it is busy', async () => {
+    const { call, models } = fakeCall(BUSY, { text: 'from b' });
+    await expect(askModels(call, ['a', 'b'], {}, undefined, 0)).resolves.toEqual({ retryable: true });
+    expect(models).toEqual(['a']);
+  });
+
+  it('asks only the model named when it is later in the list', async () => {
+    const { call, models } = fakeCall({ text: 'from b' });
+    await expect(askModels(call, ['a', 'b'], {}, undefined, 1)).resolves.toEqual({ text: 'from b', by: 1 });
+    expect(models).toEqual(['b']);
+  });
+
+  it('asks no model when the one named is not in the list', async () => {
+    const { call, models } = fakeCall();
+    await expect(askModels(call, ['a', 'b'], {}, undefined, 5)).resolves.toEqual({ retryable: false });
+    expect(models).toEqual([]);
+  });
+
+  it('builds the ask the chat uses, passing the time limit and the one model on', async () => {
+    const { call, models, timeouts } = fakeCall({ text: 'from b' });
+    const ask = modelAsk(call, ['a', 'b']);
+    await expect(ask({}, { timeoutMs: 7000, only: 1 })).resolves.toEqual({ text: 'from b', by: 1 });
+    expect(models).toEqual(['b']);
+    expect(timeouts).toEqual([7000]);
   });
 
   it('does not wait on a second model after the first ran out of time', async () => {

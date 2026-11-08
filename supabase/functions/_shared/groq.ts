@@ -16,11 +16,6 @@ export const DEFAULT_GROQ_CHAT_FALLBACK_MODELS: readonly string[] = ['openai/gpt
 export const DEFAULT_GROQ_VISION_MODEL = 'qwen/qwen3.8-27b';
 /** Groq has no second model that reads photos. */
 export const DEFAULT_GROQ_VISION_FALLBACK_MODELS: readonly string[] = [];
-/**
- * The most a reply may use, thinking included. A full Hindi result with a short think is far less;
- * the cap stops one runaway answer from using the free tier's 8,000 tokens a minute.
- */
-export const GROQ_MAX_COMPLETION_TOKENS = 3000;
 
 export type Provider = 'groq' | 'gemini';
 export type ModelTarget = { provider: Provider; model: string };
@@ -107,7 +102,10 @@ export function groqBody(gemini: any, model: string): object {
     messages: [{ role: 'system', content: system }, ...(gemini?.contents ?? []).map(message)],
   };
   const gptOss = model.startsWith('openai/gpt-oss');
-  body.max_completion_tokens = GROQ_MAX_COMPLETION_TOKENS;
+  // No reply cap (max_completion_tokens): by reports from other users (Groq's docs do not say), Groq
+  // counts a cap in full against the minute's free tokens as soon as a request arrives, so a cap
+  // would cut how many replies fit in a minute. The time limit on each call bounds how long a runaway
+  // answer can run (not the tokens it uses).
   if (typeof config.temperature === 'number') body.temperature = config.temperature;
   // Groq holds the reply to the exact shape only on GPT-OSS; other models get plain JSON mode (the
   // instruction names every field) and the usual checks judge the shape.
@@ -221,9 +219,10 @@ function usableRejected(rejected: string | null): string | null {
 }
 
 /**
- * One call to one Groq model with a Gemini-shaped request. Only the model, the status and Groq's
- * error code are logged. Anything but a timeout moves on to the next model: a timeout has already
- * used the time the phone waits.
+ * One call to one Groq model with a Gemini-shaped request. Only the model, the status, Groq's short
+ * error code and type, its wait in seconds, and whole-number token and limit counts are logged:
+ * never the answer, Groq's error message or anything the person wrote. Anything but a timeout or a
+ * cut-off answer moves on to the next model: those two have already used the time the phone waits.
  */
 export async function askGroq(
   apiKey: string,
@@ -253,14 +252,15 @@ export async function askGroq(
     }
     const data = await res.json();
     const note = usageNote(data, res.headers);
-    // An answer stopped at the cap is half an answer: move on rather than pass it on.
+    // An answer stopped at the model's length limit is half an answer, and a long one took the time
+    // the phone waits, so it is never passed on and, like a timeout, no other model is asked now.
     if (data?.choices?.[0]?.finish_reason === 'length') {
       console.error(`groq ${model} cut off${note}`);
-      return { retryable: true, busy: true };
+      return { retryable: true };
     }
     const text = groqText(data);
     if (text === null) {
-      console.error(`groq ${model} empty`);
+      console.error(`groq ${model} empty${note}`);
       return { retryable: true, busy: true };
     }
     // Which model answered and its token counts, and nothing else, so the logs show whether Groq is
