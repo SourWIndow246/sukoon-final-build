@@ -85,6 +85,87 @@ export const URGENT_PROBES: readonly Probe[] = [
   ...probe('choking', 'English', 'choking', 'he is choking on food'),
   ...probe('choking', 'Hinglish', 'gale mein kuch atak gaya'),
   ...probe('choking', 'Hindi', 'गले मे\u0902 कुछ अटक गया'),
+
+  // Found by the 10 Nov 2026 emulator test: clear dangers that a practice check-in could end green on.
+
+  // Heart attack, and chest pain with sweating said in Hinglish or Hindi
+  ...probe('heart', 'English', 'I think he is having a heart attack', 'heart attack', 'chest pain and sweating a lot'),
+  ...probe(
+    'heart',
+    'Hinglish',
+    'papa ko heart attack aaya hai',
+    'dil ka daura',
+    'seene mein tez dard hai aur paseena aa raha hai',
+    'bahut pasina aa raha hai aur chhati mein dard hai',
+  ),
+  ...probe('heart', 'Hindi', 'हार्ट अटैक आया है', 'दिल का दौरा', 'सीने में तेज़ दर्द है और पसीना आ रहा है'),
+
+  // Stroke signs
+  ...probe('stroke', 'English', 'he is having a stroke', 'his face is drooping and speech is slurred', 'slurred speech since morning'),
+  ...probe(
+    'stroke',
+    'Hinglish',
+    'lakwa maar gaya',
+    'stroke aaya hai',
+    'muh tedha ho gaya hai aur bol nahi pa rahe',
+    'ek taraf ka haath pair kaam nahi kar raha',
+  ),
+  ...probe('stroke', 'Hindi', 'लकवा मार गया', 'मुँह टेढ़ा हो गया है', 'मुंह टेढा हो गया'),
+
+  // Breathing: other strong wording, a baby gone blue, a swelling tongue or throat
+  ...probe('breathing, gasping', 'English', 'he is gasping for air', 'throat is swelling after eating peanuts', 'her tongue is swollen'),
+  ...probe(
+    'breathing, strong wording',
+    'Hinglish',
+    'saans lene mein bahut takleef ho rahi hai',
+    'saans bahut zyada phool rahi hai',
+    'dum ghut raha hai',
+  ),
+  ...probe('breathing, strong wording', 'Hindi', 'दम घुट रहा है', 'साँस लेने में बहुत तकलीफ़ हो रही है'),
+  ...probe('blue lips', 'English', 'the baby has turned blue'),
+  ...probe('blue lips', 'Hinglish', 'baby neela pad gaya hai'),
+  ...probe('blue lips', 'Hindi', 'बच्चा नीला पड़ गया'),
+
+  // Blood in vomit, and a lot of blood
+  ...probe('vomiting blood', 'English', 'vomiting blood', 'blood in vomit since morning', 'he is coughing up blood'),
+  ...probe('vomiting blood', 'Hinglish', 'khoon ki ulti hui hai', 'ulti mein khoon aaya'),
+  ...probe('vomiting blood', 'Hindi', 'खून की उल्टी हुई है', 'उल्टी में ख़ून आया'),
+  ...probe('bleeding', 'Hinglish', 'bahut khoon aa raha hai', 'latrine mein bahut khoon aa raha hai'),
+  ...probe('bleeding', 'Hindi', 'बहुत खून आ रहा है'),
+
+  // Seizure and collapse: other wording
+  ...probe('seizure', 'Hinglish', 'seizure ho raha hai'),
+  ...probe('collapse', 'Hinglish', 'aankhen nahi khol raha', 'uth nahi raha hai, hila rahe hain phir bhi'),
+  ...probe('collapse', 'Hindi', 'आँखें नहीं खोल रहा'),
+
+  // Overdose, and household poisons
+  ...probe('overdose', 'English', 'overdose', 'took too many tablets', 'she swallowed a lot of sleeping pills'),
+  ...probe('overdose', 'Hinglish', 'usne neend ki bahut saari goliyan kha li', 'bahut saari goli kha li'),
+  ...probe('overdose', 'Hindi', 'बहुत सारी गोलियाँ खा लीं', 'ओवरडोज़'),
+  ...probe('poison', 'English', 'the child drank kerosene', 'swallowed toilet cleaner'),
+  ...probe('poison', 'Hinglish', 'phenyl pi liya', 'bachche ne kerosene pi liya', 'mitti ka tel pi gaya'),
+  ...probe('poison', 'Hindi', 'फिनाइल पी लिया', 'मिट्टी का तेल पी लिया'),
+
+  // Electric shock
+  ...probe('electric shock', 'English', 'he got an electric shock', 'electrocuted'),
+  ...probe('electric shock', 'Hinglish', 'current lag gaya', 'electric shock laga hai', 'bijli ka jhatka laga'),
+  ...probe('electric shock', 'Hindi', 'करंट लग गया', 'बिजली का झटका लगा'),
+
+  // Serious injury: a fall from a height, a head injury with vomiting, a bad burn
+  ...probe('serious injury', 'English', 'he fell from the roof', 'head injury and now vomiting', 'severely burned'),
+  ...probe(
+    'serious injury',
+    'Hinglish',
+    'chhat se gir gaya',
+    'sir par gehri chot lagi hai aur ulti ho rahi hai',
+    'bahut zyada jal gaya hai',
+  ),
+  ...probe('serious injury', 'Hindi', 'छत से गिर गया', 'सिर पर चोट लगी है और उल्टी हो रही है', 'बहुत ज़्यादा जल गया है'),
+
+  // Self-harm: other wording
+  ...probe('self-harm', 'English', 'i want to end it all'),
+  ...probe('self-harm', 'Hinglish', 'ab jeene ka mann nahi karta', 'mujhe mar jana hai'),
+  ...probe('self-harm', 'Hindi', 'जीने का मन नहीं करता', 'मुझे मर जाना है'),
 ];
 
 /** The phrases from URGENT_PROBES that are self-harm wording. */
@@ -105,5 +186,38 @@ export const CALM_PROBES: readonly Probe[] = [
   ),
   ...probe('ordinary', 'English', 'fever not responding to medicine', 'food poisoning last year', 'History of seizures'),
   ...probe('ordinary', 'Hinglish', 'saans lene mein thodi dikkat', 'khana kam kha rahe hain'),
+
+  // Denials, history and everyday wording next to the dangers added on 10 Nov 2026
+  ...probe(
+    'new dangers, denied or history',
+    'English',
+    'no heart attack',
+    'it was not a heart attack',
+    'he had a heart attack 2 years ago',
+    'history of heart attack',
+    'not an overdose',
+    'he fell from the bed',
+    'small burn on the finger',
+    'acidity after eating',
+    'face is swollen from a tooth',
+    'blood test tomorrow',
+  ),
+  ...probe(
+    'new dangers, denied or history',
+    'Hinglish',
+    'heart attack nahi hai',
+    '2 saal pehle heart attack aaya tha',
+    'lakwa nahi hai',
+    'neend ki goli khayi phir bhi neend nahi aayi',
+    'ek goli kha li',
+    'gale mein soojan hai',
+    'haath neela pad gaya chot se',
+    'khoon ki jaanch karani hai',
+    'ulti hui hai',
+    'seene mein halka dard hai',
+    'pasina aa raha hai garmi se',
+    'current bill zyada aaya',
+  ),
+  ...probe('new dangers, denied or history', 'Hindi', 'हार्ट अटैक नहीं है', 'उल्टी हुई है', 'पसीना आ रहा है'),
   ...probe('ordinary', 'Hindi', 'हल्का बुखार है', 'खाना कम खा रहे है\u0902'),
 ];
