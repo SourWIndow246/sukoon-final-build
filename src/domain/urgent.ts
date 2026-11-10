@@ -79,6 +79,120 @@ const SELF_HARM_FRAGMENTS: RegExp[] = [
   /मर(?:ना|ने) चाह/,
   /मर जाना चाह/,
   new RegExp(`जीना ${NAHIN_HI} चाह`),
+  // Other wording (10 Nov 2026 test): "end it all", "jeene ka mann nahi", "mujhe mar jana hai"
+  /\bend it all\b/,
+  new RegExp(String.raw`\bj(?:ee|i|ii)ne ka (?:mann?|dil) ${NAHI}\b`),
+  /\bmar ja+na hai\b/,
+  new RegExp(`जीने का (?:मन|दिल) ${NAHIN_HI}`),
+  /मर जाना है/,
+];
+
+// Building blocks for the dangers added after the 10 Nov 2026 test.
+/** "a lot": bahut, bohot, bahot, with an optional "zyada" / "saari". */
+const BAHUT = String.raw`\b(?:bahut|bohot|bahot)(?: (?:zyada|jyada|saar[ai]|sar[ai]))?`;
+/** "drank / ate / swallowed it" (Hinglish): pi liya, pee li, kha liya, nigal gaya. */
+const PI_LIYA = String.raw`\b(?:pi|pee|kha|nigal) (?:li|lia|liya|lee|ga)`;
+/** The same in Hindi: पी लिया, खा ली, निगल गया. */
+const PI_LIYA_HI = '(?:पी|खा|निगल) (?:ली|लिय|गय|गई)';
+/** Things in a home that poison when swallowed. */
+const HOUSE_POISON = String.raw`\b(?:phenyl|phenol|kerosene|mitti ka tel|acid|tezaab|tejab|harpic|bleach|pesticide|keetnashak|toilet cleaner|floor cleaner)\b`;
+const HOUSE_POISON_HI = '(?:फिनाइल|केरोसिन|मिट्टी का तेल|तेज़?ाब|एसिड|कीटनाशक|हार्पिक)';
+/** Chest (Hinglish): seene, seena, chhati, chaati. */
+const SEENA = String.raw`\b(?:seen[ae]|chh?a+ti)\b`;
+/** Sweat (Hinglish): paseena, pasina. */
+const PASEENA = String.raw`\bpas(?:ee|i)na\b`;
+/** A heart attack, by name. */
+const HEART_ATTACK = String.raw`\bheart ?attack\b|\bdil ka daur[ae]\b`;
+
+/**
+ * Clear dangers the first version of the backstop let through: a practice check-in that opened with
+ * one of them could end green (emulator test, 10 Nov 2026). Each has an English, a Hinglish and a
+ * Hindi form in tests/domain/urgentProbes.ts.
+ */
+const MORE_URGENT_FRAGMENTS: RegExp[] = [
+  // Heart attack, and chest pain with sweating in Hinglish and Hindi
+  new RegExp(HEART_ATTACK),
+  /हार्ट अटैक/,
+  /दिल का दौरा/,
+  new RegExp(String.raw`${SEENA}[^.!?]*\bdard\b[^.!?]*${PASEENA}`),
+  new RegExp(String.raw`${PASEENA}[^.!?]*${SEENA}[^.!?]*\bdard\b`),
+  /(?:सीने|छाती)[^.!?।]*दर्द[^.!?।]*पसीन/,
+  /पसीन[^.!?।]*(?:सीने|छाती)[^.!?।]*दर्द/,
+
+  // Stroke signs. "had a stroke" is history and is left alone.
+  /\b(?:having|getting) a stroke\b/,
+  /\bstroke (?:aa|aya|ho|pad)/,
+  /\blakwa\b/,
+  /\bparalysis (?:attack|ho|aa|maar)/,
+  /लकवा/,
+  /\bface (?:is |has |was )?droop/,
+  /\bslurr(?:ed|ing)\b/,
+  /\b(?:muh|munh|mooh|chehra)\b[^.!?]*\bte[dr]h?a\b/, // "the mouth has gone crooked" (Hinglish)
+  /(?:मु[ँं]?ह|चेहरा)[^.!?।]*टेढ़?ा/,
+  new RegExp(String.raw`\bek (?:taraf|side)\b[^.!?]*\bkaam ${NAHI}\b`), // "one side is not working"
+  new RegExp(`एक तरफ़?[^.!?।]*काम ${NAHIN_HI}`),
+
+  // Breathing: gasping, "a lot of trouble breathing", suffocating, a swelling throat or tongue
+  /\bgasping\b/,
+  /\b(?:throat|tongue) (?:is |has |was )?(?:swelling|swollen|swelled)\b/,
+  new RegExp(String.raw`${SAANS} lene (?:mein|me|main) ${BAHUT} (?:takleef|taklif|dikkat|pareshani|mushkil)`),
+  new RegExp(String.raw`${SAANS} ${BAHUT} (?:phool|phul)`),
+  /\bdu?m ghut/,
+  /दम घुट/,
+  new RegExp(`${SAANS_HI} लेने मे[ँं]? बहुत (?:ज़?्यादा )?(?:तकलीफ|दिक्कत|परेशानी|मुश्किल)`),
+
+  // A baby, or the whole face or body, gone blue (a blue hand after a knock is a bruise)
+  /\b(?:baby|child|face|body)\b[^.!?]*\b(?:turned|turning|gone|going|went) blue\b/,
+  /\b(?:baby|bachch?[aei]|bacch?[aei]|shishu|chehra|sharir)\b[^.!?]*\bneel[ai] pad/,
+  /(?:बच्च|शिशु|चेहरा|शरीर)[^.!?।]*नील[ाी] पड/,
+
+  // Blood in vomit or cough, and "a lot of blood is coming"
+  /\b(?:vomit(?:ing|ed|s)?|throwing up|threw up|cough(?:ing|ed)?|spitting)\s+(?:up\s+)?blood\b/,
+  /\bblood in (?:the |his |her |my )?vomit/,
+  new RegExp(String.raw`${KHOON} ki ult[iy]`),
+  new RegExp(String.raw`\bult[iy] (?:mein|me|main) ${KHOON}`),
+  /ख़?ून की उल्टी/,
+  /उल्टी मे[ँं]? ख़?ून/,
+  new RegExp(String.raw`${BAHUT} ${KHOON} (?:aa|ja|gir)`),
+  /बहुत (?:ज़?्यादा )?ख़?ून (?:आ|जा|गिर)/,
+
+  // A seizure said with the English word in Hinglish; will not open the eyes; cannot be woken
+  /\b(?:seizure|convulsion)s? (?:ho|aa|pad)/,
+  new RegExp(String.raw`\ba+nkh(?:e|en|ein)? ${NAHI} khol`),
+  new RegExp(`आ[ँं]?ख(?:े[ँं]?)? ${NAHIN_HI} खोल`),
+  new RegExp(String.raw`\b(?:uth|jaag|jag) ${NAHI} rah`),
+  new RegExp(`(?:उठ|जाग) ${NAHIN_HI} रह`),
+
+  // Overdose: the word, or many tablets at once
+  /\boverdos/,
+  /ओवरडोज/,
+  /\b(?:took|taken|swallowed|ate|eaten|had)\s+(?:too many|a lot of|lots of|all (?:the|his|her|my))\s+(?:sleeping\s+)?(?:tablets|pills|medicines)\b/,
+  new RegExp(String.raw`${BAHUT}\b[^.!?]*\bgoli(?:yan|ya|yaan|yon)?\b[^.!?]*\bkha (?:li|lia|liya|lee|ga)`),
+  /बहुत (?:सारी |ज़?्यादा )?गोलिया[ँं]?[^.!?।]*खा (?:ली|लिय|गय|गई)/,
+
+  // Household poisons swallowed
+  new RegExp(String.raw`\b(?:drank|drunk|swallowed)\b[^.!?]*${HOUSE_POISON}`),
+  new RegExp(String.raw`${HOUSE_POISON}[^.!?]*${PI_LIYA}`),
+  new RegExp(`${HOUSE_POISON_HI}[^.!?।]*${PI_LIYA_HI}`),
+
+  // Electric shock
+  /\belectric (?:shock|current)\b/,
+  /\belectrocut/,
+  /\bcurrent lag/,
+  /\bbijli ka (?:jhatka|current|shock)\b/,
+  /कर(?:ं|न्)ट लग/,
+  /बिजली का झटका/,
+
+  // A fall from a height, a head injury with vomiting, a bad burn
+  /\b(?:fell|fallen|fall) (?:from|off) (?:the |a )?(?:roof|terrace|balcony|tree|height)\b/,
+  /\b(?:chh?at|balcony|ped)\s+se gir/,
+  /(?:छत|बालकनी|पेड़?) से गिर/,
+  /\bhead injury\b[^.!?]*\bvomit/,
+  /\bsir\b[^.!?]*\bchot\b[^.!?]*\bult[iy]/,
+  /सिर[^.!?।]*चोट[^.!?।]*उल्टी/,
+  /\bsevere(?:ly)? burn/,
+  new RegExp(String.raw`${BAHUT} jal ga`),
+  /बहुत (?:ज़?्यादा )?जल ग/,
 ];
 
 /**
@@ -176,6 +290,8 @@ const URGENT_FRAGMENTS: RegExp[] = [
   /worst headache/,
   /sudden[^.!?]*weakness/,
   /sudden\s+(?:severe|worst)\s+headache/,
+
+  ...MORE_URGENT_FRAGMENTS,
 ];
 
 const join = (fragments: RegExp[]) => new RegExp(fragments.map((fragment) => fragment.source).join('|'), 'i');
@@ -221,13 +337,35 @@ const NOT_BREATHLESS = new RegExp(String.raw`${SAANS} ${NAHI} (?:phool|phul|chad
 /** "सा\u0901स नही\u0902 फूल रही" (Hindi): not out of breath */
 const NOT_BREATHLESS_HI = new RegExp(`${SAANS_HI} ${NAHIN_HI} (?:फूल|फुल|च\u0922)`, 'g');
 
+/** "no heart attack", "not a heart attack", "not an overdose" */
+const NOT_NAMED = /\b(?:no|not|never had)\s+(?:an?\s+)?(?:heart ?attack|stroke|overdose|paralysis)\b/g;
+/** "heart attack nahi hai", "lakwa nahi hai" (Hinglish) */
+const NAMED_NAHI = new RegExp(String.raw`(?:${HEART_ATTACK}|\blakwa\b|\bstroke\b|\boverdose\b) ${NAHI}\b`, 'g');
+/** "हार्ट अटैक नहीं है", "लकवा नहीं" (Hindi) */
+const NAMED_NAHI_HI = new RegExp(`(?:हार्ट अटैक|दिल का दौरा|लकवा) ${NAHIN_HI}`, 'g');
+/** Words that put a heart attack in the past: "2 years ago", "2 saal pehle", "last year", "history of". */
+const LONG_AGO = /\b(?:saal|sal|mahine|mahina|hafte|hafta|years?|months?|weeks?) (?:pehle|pahle|ago|back)\b|\blast (?:year|month|week)\b|\bpichh?le (?:saal|sal|mahine|hafte)\b|\bhistory\b/;
+const HEART_ATTACK_ALL = new RegExp(HEART_ATTACK, 'g');
+
+/**
+ * Takes a heart attack out of any clause that dates it in the past ("he had a heart attack 2 years
+ * ago"), so an old one is history and not today's emergency. Only the two words go: any other danger
+ * in the same clause is still read.
+ */
+function withoutOldHeartAttack(text: string): string {
+  return text.replace(/[^.!?,;।]+/g, (clause) => (LONG_AGO.test(clause) ? clause.replace(HEART_ATTACK_ALL, ' ') : clause));
+}
+
 /**
  * True when the text describes a clear emergency, such as "I cannot breathe" or
  * "saans nahi aa rahi". Denials ("no chest pain", "behosh nahi hai", "saans nahi phool rahi")
  * do not count, but a denial next to a real danger does ("no fever but I cannot breathe").
  */
 export function hasUrgentWords(text: string): boolean {
-  const symptoms = positiveSymptomText(normaliseForMatching(text))
+  const symptoms = withoutOldHeartAttack(positiveSymptomText(normaliseForMatching(text)))
+    .replace(NOT_NAMED, ' ')
+    .replace(NAMED_NAHI, ' ')
+    .replace(NAMED_NAHI_HI, ' ')
     .replace(NOT_SYMPTOM, ' ')
     .replace(NOT_BEHOSH, ' ')
     .replace(NOT_BEHOSH_HI, ' ')

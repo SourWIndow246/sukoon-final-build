@@ -177,7 +177,23 @@ describe('hasUrgentWords: the final-review probe table', () => {
       langs.set(key, (langs.get(key) ?? new Set()).add(lang));
     }
     expect([...langs.keys()].sort()).toEqual(
-      ['bleeding', 'blue lips', 'breathing', 'choking', 'collapse', 'poison', 'seizure', 'self-harm', 'snake bite'],
+      [
+        'bleeding',
+        'blue lips',
+        'breathing',
+        'choking',
+        'collapse',
+        'electric shock',
+        'heart',
+        'overdose',
+        'poison',
+        'seizure',
+        'self-harm',
+        'serious injury',
+        'snake bite',
+        'stroke',
+        'vomiting blood',
+      ],
     );
     for (const [group, seen] of langs) {
       expect({ group, langs: [...seen].sort() }).toEqual({ group, langs: ['English', 'Hindi', 'Hinglish'] });
