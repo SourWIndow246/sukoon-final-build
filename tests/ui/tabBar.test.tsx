@@ -112,6 +112,15 @@ describe('TabBar', () => {
     expect(tokens.type.scale.large).toBe(1.15);
   });
 
+  it('keeps every label on one line, shrinking it a little if it must', async () => {
+    await renderBar(0);
+
+    for (const label of ['Home', 'Family', 'Care chat', 'History', 'Settings']) {
+      expect(screen.getByText(label).props.numberOfLines).toBe(1);
+      expect(screen.getByText(label).props.adjustsFontSizeToFit).toBe(true);
+    }
+  });
+
   it('marks only the tab in front as selected', async () => {
     await renderBar(2);
 
@@ -222,15 +231,15 @@ describe('TabBar', () => {
   });
 
   describe('colour', () => {
-    it('shows the tab in front in the colour made for hero panels, and the others quieter', async () => {
+    it('shows the tab in front in the accent on a quiet pill, and the others muted', async () => {
       await renderBar(1);
 
       const colourOf = (name: string) =>
         StyleSheet.flatten(screen.getByText(name).props.style).color as string;
-      expect(colourOf('Family')).toBe(tokens.color.dark.onHero);
+      expect(colourOf('Family')).toBe(tokens.color.dark.accent);
       expect(colourOf('Home')).toBe(tokens.color.dark.textMuted);
       expect(StyleSheet.flatten(screen.getByTestId('tab-pill').props.style).backgroundColor).toBe(
-        tokens.color.dark.hero,
+        tokens.color.dark.raised,
       );
     });
   });

@@ -33,6 +33,8 @@ const ICON_SIZE = tokens.space[4];
 // The pill is a little narrower than its tab, so neighbouring pills never touch mid-slide.
 const PILL_INSET = tokens.space[0];
 
+const LABEL_MIN_SCALE = 0.8;
+
 type TabItemProps = {
   label: string;
   icon: LucideIcon;
@@ -45,8 +47,8 @@ type TabItemProps = {
 function TabItem({ label, icon: Icon, focused, onPress, onLongPress }: TabItemProps) {
   const { c, t } = useTheme();
   const press = usePressScale(false);
-  // The pill behind the tab in front is `hero`, so the tab in front reads in the colour made for it.
-  const colour = focused ? c.onHero : c.textMuted;
+  // The pill behind the tab in front is a quiet `raised` step, so green stays for the words on it.
+  const colour = focused ? c.accent : c.textMuted;
 
   return (
     <AnimatedPressable
@@ -62,9 +64,12 @@ function TabItem({ label, icon: Icon, focused, onPress, onLongPress }: TabItemPr
       <Icon color={colour} size={ICON_SIZE} />
       <Text
         variant="caption"
-        numberOfLines={2}
+        // One line always: with Easy reading on, a label too wide for its slot shrinks a little.
+        numberOfLines={1}
+        adjustsFontSizeToFit
+        minimumFontScale={LABEL_MIN_SCALE}
         // Easy reading already makes the captions bigger; the phone's own font size may add only a
-        // little more, or a label like "Settings" breaks in its slot.
+        // little more, or a label like "Settings" outgrows its slot.
         maxFontSizeMultiplier={tokens.type.scale.large}
         style={[styles.label, { color: colour, fontFamily: focused ? t.family.bold : t.family.regular }]}
       >
@@ -109,7 +114,7 @@ export function TabBar({ state, emitter, navigateToTab, insets }: BottomTabBarPr
           pointerEvents="none"
           style={[
             styles.pill,
-            { backgroundColor: c.hero, width: Math.max(0, slot - PILL_INSET * 2) },
+            { backgroundColor: c.raised, width: Math.max(0, slot - PILL_INSET * 2) },
             pillStyle,
           ]}
           testID="tab-pill"
@@ -148,7 +153,7 @@ const styles = StyleSheet.create({
     top: 0,
     bottom: 0,
     left: PILL_INSET,
-    borderRadius: tokens.radius.lg,
+    borderRadius: tokens.radius.md,
   },
   item: {
     flex: 1,

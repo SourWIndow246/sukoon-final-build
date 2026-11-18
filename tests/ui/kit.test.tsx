@@ -97,15 +97,15 @@ describe('Text', () => {
     expect(screen.getByText('Caption line')).toHaveStyle(caption);
   });
 
-  it('uses weight 800 for display and title', async () => {
+  it('uses weight 600 for display and title', async () => {
     await renderUi(
       <>
         <Text variant="display">Display line</Text>
         <Text variant="title">Title line</Text>
       </>,
     );
-    expect(screen.getByText('Display line')).toHaveStyle({ fontFamily: tokens.type.family.extrabold });
-    expect(screen.getByText('Title line')).toHaveStyle({ fontFamily: tokens.type.family.extrabold });
+    expect(screen.getByText('Display line')).toHaveStyle({ fontFamily: tokens.type.family.semibold });
+    expect(screen.getByText('Title line')).toHaveStyle({ fontFamily: tokens.type.family.semibold });
   });
 
   it('colours text with the theme, and muted text with the muted colour', async () => {

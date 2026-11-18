@@ -33,7 +33,6 @@ export type TypeScale = {
     regular: string;
     semibold: string;
     bold: string;
-    extrabold: string;
     devanagari: string;
     devanagariBold: string;
   };
@@ -83,13 +82,13 @@ export type Tokens = {
 };
 
 const dark: Palette = {
-  bg: '#0F1A16',
-  surface: '#15261F',
-  raised: '#1B3128',
+  bg: '#121513',
+  surface: '#1A1D1B',
+  raised: '#242826',
   hero: '#1C4C38',
-  line: '#2A4339',
-  text: '#EEF5F0',
-  textMuted: '#B5C8BD',
+  line: '#343936',
+  text: '#EEF2EF',
+  textMuted: '#B8C0BB',
   accent: '#9EDDBB',
   primary: '#2E7D5F',
   onPrimary: '#FFFFFF',
@@ -120,7 +119,6 @@ const family = {
   regular: 'NunitoSans_400Regular',
   semibold: 'NunitoSans_600SemiBold',
   bold: 'NunitoSans_700Bold',
-  extrabold: 'NunitoSans_800ExtraBold',
   devanagari: 'NotoSansDevanagari_400Regular',
   devanagariBold: 'NotoSansDevanagari_700Bold',
 };
@@ -128,8 +126,8 @@ const family = {
 const type: TypeScale = {
   family,
   scale: { normal: 1, large: 1.15, extraLarge: 1.3 },
-  h1: { fontFamily: family.extrabold, fontSize: 28, lineHeight: 34 },
-  h2: { fontFamily: family.extrabold, fontSize: 24, lineHeight: 30 },
+  h1: { fontFamily: family.semibold, fontSize: 28, lineHeight: 34 },
+  h2: { fontFamily: family.semibold, fontSize: 22, lineHeight: 28 },
   body: { fontFamily: family.regular, fontSize: 17, lineHeight: 26 },
   bodyStrong: { fontFamily: family.bold, fontSize: 17, lineHeight: 26 },
   caption: { fontFamily: family.regular, fontSize: 14, lineHeight: 20 },

@@ -6,6 +6,7 @@ import { fireEvent, screen, waitFor, within } from '@testing-library/react-nativ
 import type { OpenDb } from '../../src/db/Db';
 import { finishCheckin, setComplaint, startCheckin } from '../../src/db/checkins';
 import { saveMember } from '../../src/db/members';
+import { setSetting } from '../../src/db/settings';
 import { ids, member, suggestion } from '../db/fixtures';
 import { closeDb, freshDb } from './currentDb';
 import { renderScreens, tabRoutes } from './harness';
@@ -104,6 +105,19 @@ describe('Home recent check-ins', () => {
     expect(within(rows[0]).getByText('In progress')).toBeOnTheScreen();
     expect(within(rows[0]).getByText('Check-in')).toBeOnTheScreen();
     expect(within(rows[1]).getByText('2 days ago · Practice')).toBeOnTheScreen();
+  });
+
+  it('describes check-ins in the language chosen in Settings', async () => {
+    await setSetting(db, 'language', 'Hinglish');
+    await checkin('papa', 1, 'Bukhar', 'red', true);
+    await startCheckin(db, 'dadi', false, { newId: ids('open'), now: () => daysAgo(0) });
+    await renderHome();
+
+    const rows = await screen.findAllByTestId('recent-checkin');
+
+    expect(within(rows[0]).getByText('Chal raha hai')).toBeOnTheScreen();
+    expect(within(rows[1]).getByText('Turant')).toBeOnTheScreen();
+    expect(within(rows[1]).getByText('kal · Practice')).toBeOnTheScreen();
   });
 
   it('shows a check-in added elsewhere when the user comes back to Home', async () => {

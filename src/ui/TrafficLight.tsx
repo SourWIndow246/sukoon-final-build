@@ -27,14 +27,12 @@ const PULSES: Record<Light, number> = { green: 1, yellow: 2, red: 2 };
 const LAMP_SIZE = tokens.space[5];
 /** An unlit lamp is its own colour, faded. */
 const DIM = tokens.opacity.tint;
-/** How big a lit lamp swells while it pulses, and how far out its glow reaches. */
+/** How big a lit lamp swells while it pulses. */
 const PULSE_PEAK = 1.25;
-const GLOW_SCALE = 1.6;
-const GLOW_OPACITY = tokens.opacity.tint;
 
 type LampProps = { name: Light; lit: boolean };
 
-/** One lamp. When it is chosen it glows in, and pulses; when it is not it fades to dim. */
+/** One lamp. When it is chosen it brightens and pulses; when it is not it fades to dim. */
 function Lamp({ name, lit }: LampProps) {
   const { c } = useTheme();
   const timingTo = useTimingTo();
@@ -53,14 +51,9 @@ function Lamp({ name, lit }: LampProps) {
     opacity: DIM + (1 - DIM) * level.value,
     transform: [{ scale: swell.value }],
   }));
-  const glowStyle = useAnimatedStyle(() => ({
-    opacity: level.value * GLOW_OPACITY,
-    transform: [{ scale: GLOW_SCALE * swell.value }],
-  }));
 
   return (
     <View style={styles.slot}>
-      <Animated.View pointerEvents="none" style={[styles.round, { backgroundColor: c[name] }, glowStyle]} />
       <Animated.View
         testID={`lamp-${name}`}
         style={[styles.round, { backgroundColor: c[name], borderColor: c.line }, lampStyle]}
@@ -71,7 +64,7 @@ function Lamp({ name, lit }: LampProps) {
 
 /**
  * The traffic-light box pinned at the top of the care chat: three lamps in a housing, and a line
- * of words. Every lamp stays dim until the chat ends; then the chosen one glows and the box takes
+ * of words. Every lamp stays dim until the chat ends; then the chosen one lights and the box takes
  * a soft wash of its colour. The words always say what the lamp says, so colour is never the only cue.
  */
 export function TrafficLight({ light, label, sub }: TrafficLightProps) {
@@ -132,12 +125,11 @@ const styles = StyleSheet.create({
     paddingVertical: tokens.space[2],
     paddingHorizontal: tokens.space[3],
     borderWidth: tokens.border.strong,
-    borderRadius: tokens.radius.lg,
+    // The box's corner less its padding, so the two curves stay parallel.
+    borderRadius: tokens.radius.sm,
   },
   slot: { width: LAMP_SIZE, height: LAMP_SIZE, alignItems: 'center', justifyContent: 'center' },
-  // The glow sits behind its lamp, the same size, and is scaled up from there.
   round: {
-    position: 'absolute',
     width: LAMP_SIZE,
     height: LAMP_SIZE,
     borderWidth: tokens.border.hair,

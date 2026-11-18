@@ -5,7 +5,6 @@ import { NotoSansDevanagari_700Bold } from '@expo-google-fonts/noto-sans-devanag
 import { NunitoSans_400Regular } from '@expo-google-fonts/nunito-sans/400Regular';
 import { NunitoSans_600SemiBold } from '@expo-google-fonts/nunito-sans/600SemiBold';
 import { NunitoSans_700Bold } from '@expo-google-fonts/nunito-sans/700Bold';
-import { NunitoSans_800ExtraBold } from '@expo-google-fonts/nunito-sans/800ExtraBold';
 import { useFonts } from 'expo-font';
 import { Stack, type ErrorBoundaryProps } from 'expo-router';
 import * as SplashScreen from 'expo-splash-screen';
@@ -35,7 +34,6 @@ const fonts = {
   [family.regular]: NunitoSans_400Regular,
   [family.semibold]: NunitoSans_600SemiBold,
   [family.bold]: NunitoSans_700Bold,
-  [family.extrabold]: NunitoSans_800ExtraBold,
   [family.devanagari]: NotoSansDevanagari_400Regular,
   [family.devanagariBold]: NotoSansDevanagari_700Bold,
 };

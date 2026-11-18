@@ -5,13 +5,13 @@ const MIN_CONTRAST = 4.5;
 const MIN_GRAPHIC_CONTRAST = 3;
 
 const darkSpec = {
-  bg: '#0F1A16',
-  surface: '#15261F',
-  raised: '#1B3128',
+  bg: '#121513',
+  surface: '#1A1D1B',
+  raised: '#242826',
   hero: '#1C4C38',
-  line: '#2A4339',
-  text: '#EEF5F0',
-  textMuted: '#B5C8BD',
+  line: '#343936',
+  text: '#EEF2EF',
+  textMuted: '#B8C0BB',
   accent: '#9EDDBB',
   primary: '#2E7D5F',
   onPrimary: '#FFFFFF',
@@ -160,10 +160,10 @@ describe('non-colour tokens', () => {
     expect(tokens.motion.arrive.stiffness).toBeLessThan(tokens.motion.press.stiffness);
   });
 
-  it('sets body text at 17 sp and headings at 24 to 28 sp', () => {
+  it('sets body text at 17 sp and headings at 22 to 28 sp', () => {
     expect(tokens.type.body.fontSize).toBe(17);
     expect(tokens.type.h1.fontSize).toBe(28);
-    expect(tokens.type.h2.fontSize).toBe(24);
+    expect(tokens.type.h2.fontSize).toBe(22);
   });
 
   it('scales type 1.15 for Large and 1.3 for Extra large', () => {
