@@ -51,7 +51,7 @@ export function FaceChip({ label, face, selected, onPress }: FaceChipProps) {
       ) : (
         <FaceAvatar face={face} size={FACE_SIZE} />
       )}
-      <Text variant="label" numberOfLines={1} style={[styles.label, { color: labelColor }]}>
+      <Text variant="label" numberOfLines={2} style={[styles.label, { color: labelColor }]}>
         {label}
       </Text>
     </AnimatedPressable>
