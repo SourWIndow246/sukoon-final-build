@@ -8,11 +8,12 @@ import { tokens } from '../theme/tokens';
 import { Bubble } from '../ui/Bubble';
 import { ProgressLine } from '../ui/ProgressLine';
 import { TrafficLight } from '../ui/TrafficLight';
+import { TypingDots } from '../ui/TypingDots';
 import { AnswerButtons } from './AnswerButtons';
 import { ChatNotice } from './ChatNotice';
 import { Composer } from './Composer';
 import { FinishedCard } from './FinishedCard';
-import { PRACTICE_RESULT, listeningLabel, listeningSub, progressLabel } from './chatCopy';
+import { PRACTICE_RESULT, listeningLabel, listeningSub, progressLabel, writingLabel } from './chatCopy';
 import type { CareChat, ChatMessage } from './useCareChat';
 
 type ChatThreadProps = {
@@ -82,6 +83,12 @@ export function ChatThread({ chat, onOpenResult, onStartNew, onNotice, onVoiceSt
     if (buttonsFor !== -1 || light !== undefined) Keyboard.dismiss();
   }, [buttonsFor, light]);
 
+  // Sukoon has the turn: the chat is working on its first question, or on a reply to what the
+  // person just said. A failed reply shows its notice instead.
+  const lastMessage = messages[messages.length - 1];
+  const waitingForSukoon =
+    busy && error === null && result === undefined && (lastMessage === undefined || lastMessage.role === 'user');
+
   return (
     <>
       <View style={styles.pinned}>
@@ -137,6 +144,7 @@ export function ChatThread({ chat, onOpenResult, onStartNew, onNotice, onVoiceSt
             onPick={(option) => void chat.send(option)}
           />
         ) : null}
+        {waitingForSukoon ? <TypingDots label={writingLabel(lang)} /> : null}
         {error === null ? null : <ChatNotice
             error={error}
             busy={busy}

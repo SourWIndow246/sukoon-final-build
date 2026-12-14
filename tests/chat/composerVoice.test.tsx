@@ -157,3 +157,19 @@ describe('Composer voice typing', () => {
     expect(listenerCount('result')).toBe(0);
   });
 });
+
+describe('Composer listening ring', () => {
+  const ring = () => screen.queryByTestId('listening-ring', { includeHiddenElements: true });
+
+  it('spreads rings from the mic only while it listens', async () => {
+    const { view } = renderComposer();
+    await view;
+    expect(ring()).toBeNull();
+
+    await fireEvent.press(mic());
+    expect(ring()).not.toBeNull();
+
+    await act(async () => emit('end'));
+    expect(ring()).toBeNull();
+  });
+});

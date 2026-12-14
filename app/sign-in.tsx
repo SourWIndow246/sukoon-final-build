@@ -1,5 +1,6 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, TextInput } from 'react-native';
+import Animated from 'react-native-reanimated';
 import { Redirect } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
@@ -9,6 +10,9 @@ import { useSession } from '../src/auth/SessionProvider';
 import { useTheme } from '../src/theme/ThemeProvider';
 import { tokens } from '../src/theme/tokens';
 import { KeyboardAware, useKeyboardOpen } from '../src/ui/KeyboardAware';
+import { useShake } from '../src/ui/motion';
+import { Rise } from '../src/ui/Rise';
+import { Wordmark } from '../src/ui/Wordmark';
 
 // Spacing steps from the tokens: 4, 8, 16, 24 and 32.
 const HAIR = tokens.space[0];
@@ -139,6 +143,14 @@ export default function SignIn() {
 
   const message = error ?? notice;
 
+  // When an email or code is not accepted, the field it was typed in shakes once as the words
+  // saying why appear. The Google step has no field, so nothing shakes there.
+  const fieldShake = useShake();
+  const { shake } = fieldShake;
+  useEffect(() => {
+    if (error !== null && step !== 'choose') shake();
+  }, [error, step, shake]);
+
   // Signing in changes the session, which also opens the account's database and rebuilds the
   // screens; a redirect rendered here is safe through that, where a call to the router is not.
   if (userId !== null) return <Redirect href="/" />;
@@ -153,75 +165,83 @@ export default function SignIn() {
           keyboardShouldPersistTaps="handled"
           testID="sign-in-scroll"
         >
-          <Text style={[t.h1, { color: c.accent }]}>sukoon.</Text>
+          <Wordmark style={t.h1} />
           <Text accessibilityRole="header" style={[t.h2, styles.heading, { color: c.text }]}>
             Sign in
           </Text>
 
-          {step === 'choose' ? (
-            <Text style={[t.body, { color: c.text }]}>
-              Use your Google account, or get a code by email. No password needed.
-            </Text>
-          ) : step === 'email' ? (
-            <>
+          {/* Each step rises in as it opens, so a new step reads as a move forward, not a jump. */}
+          <Rise key={step} index={0}>
+            {step === 'choose' ? (
               <Text style={[t.body, { color: c.text }]}>
-                Enter your email and we will send you a code. No password needed.
+                Use your Google account, or get a code by email. No password needed.
               </Text>
-              <TextInput
-                accessibilityLabel="Email address"
-                autoCapitalize="none"
-                autoComplete="email"
-                autoCorrect={false}
-                autoFocus
-                editable={!busy}
-                keyboardType="email-address"
-                onChangeText={editEmail}
-                onSubmitEditing={isEmail(email) ? requestFirstCode : undefined}
-                placeholder="you@example.com"
-                placeholderTextColor={c.textMuted}
-                returnKeyType="send"
-                selectionColor={c.accent}
-                style={[
-                  t.body,
-                  styles.field,
-                  { color: c.text, backgroundColor: c.surface, borderColor: error ? c.red : c.textMuted },
-                ]}
-                value={email}
-              />
-            </>
-          ) : (
-            <>
-              <Text style={[t.body, { color: c.text }]}>
-                We sent a code to {normaliseEmail(email)}. It can take a minute to arrive.
-              </Text>
-              {/* One large, visible number field that takes the focus itself; the whole field is the
-                  tap target, it holds a code of any length, and pasting works. No invisible input. */}
-              <TextInput
-                accessibilityLabel="Code from your email"
-                autoComplete="one-time-code"
-                autoFocus
-                editable={!busy}
-                keyboardType="number-pad"
-                maxLength={CODE_MAX_LENGTH}
-                onChangeText={editCode}
-                onSubmitEditing={isCode(code) ? signIn : undefined}
-                placeholder="Code from your email"
-                placeholderTextColor={c.textMuted}
-                returnKeyType="done"
-                selectionColor={c.accent}
-                style={[
-                  t.h2,
-                  styles.field,
-                  styles.codeField,
-                  // Spaced digits read more easily; the placeholder stays unspaced so it fits.
-                  code === '' ? null : styles.codeDigits,
-                  { color: c.text, backgroundColor: c.surface, borderColor: error ? c.red : c.accent },
-                ]}
-                textContentType="oneTimeCode"
-                value={code}
-              />
-            </>
-          )}
+            ) : step === 'email' ? (
+              <>
+                <Text style={[t.body, { color: c.text }]}>
+                  Enter your email and we will send you a code. No password needed.
+                </Text>
+                <Animated.View style={fieldShake.style}>
+                  <TextInput
+                    accessibilityLabel="Email address"
+                    autoCapitalize="none"
+                    autoComplete="email"
+                    autoCorrect={false}
+                    autoFocus
+                    editable={!busy}
+                    keyboardType="email-address"
+                    onChangeText={editEmail}
+                    onSubmitEditing={isEmail(email) ? requestFirstCode : undefined}
+                    placeholder="you@example.com"
+                    placeholderTextColor={c.textMuted}
+                    returnKeyType="send"
+                    selectionColor={c.accent}
+                    style={[
+                      t.body,
+                      styles.field,
+                      { color: c.text, backgroundColor: c.surface, borderColor: error ? c.red : c.textMuted },
+                    ]}
+                    value={email}
+                  />
+                </Animated.View>
+              </>
+            ) : (
+              <>
+                <Text style={[t.body, { color: c.text }]}>
+                  We sent a code to {normaliseEmail(email)}. It can take a minute to arrive.
+                </Text>
+                {/* One large, visible number field that takes the focus itself; the whole field is the
+                    tap target, it holds a code of any length, and pasting works. No invisible input.
+                    A code that is not accepted gives the field a small shake beside the words. */}
+                <Animated.View style={fieldShake.style}>
+                  <TextInput
+                    accessibilityLabel="Code from your email"
+                    autoComplete="one-time-code"
+                    autoFocus
+                    editable={!busy}
+                    keyboardType="number-pad"
+                    maxLength={CODE_MAX_LENGTH}
+                    onChangeText={editCode}
+                    onSubmitEditing={isCode(code) ? signIn : undefined}
+                    placeholder="Code from your email"
+                    placeholderTextColor={c.textMuted}
+                    returnKeyType="done"
+                    selectionColor={c.accent}
+                    style={[
+                      t.h2,
+                      styles.field,
+                      styles.codeField,
+                      // Spaced digits read more easily; the placeholder stays unspaced so it fits.
+                      code === '' ? null : styles.codeDigits,
+                      { color: c.text, backgroundColor: c.surface, borderColor: error ? c.red : c.accent },
+                    ]}
+                    textContentType="oneTimeCode"
+                    value={code}
+                  />
+                </Animated.View>
+              </>
+            )}
+          </Rise>
 
           {message !== null && (
             <Text
@@ -233,25 +253,27 @@ export default function SignIn() {
             </Text>
           )}
 
-          {step === 'choose' ? (
-            <>
-              <GoogleButton onPress={continueWithGoogle} disabled={busy} />
-              <ActionButton label="Use email instead" onPress={backToEmail} disabled={busy} quiet />
-            </>
-          ) : step === 'email' ? (
-            <>
-              <ActionButton label="Send code" onPress={requestFirstCode} disabled={busy || !isEmail(email)} />
-              {googleSignInAvailable && (
-                <ActionButton label="Use Google instead" onPress={backToChoice} disabled={busy} quiet />
-              )}
-            </>
-          ) : (
-            <>
-              <ActionButton label="Sign in" onPress={signIn} disabled={busy || !isCode(code)} />
-              <ActionButton label="Send a new code" onPress={requestNewCode} disabled={busy} quiet />
-              <ActionButton label="Use a different email" onPress={backToEmail} disabled={busy} quiet />
-            </>
-          )}
+          <Rise key={`buttons-${step}`} index={1}>
+            {step === 'choose' ? (
+              <>
+                <GoogleButton onPress={continueWithGoogle} disabled={busy} />
+                <ActionButton label="Use email instead" onPress={backToEmail} disabled={busy} quiet />
+              </>
+            ) : step === 'email' ? (
+              <>
+                <ActionButton label="Send code" onPress={requestFirstCode} disabled={busy || !isEmail(email)} />
+                {googleSignInAvailable && (
+                  <ActionButton label="Use Google instead" onPress={backToChoice} disabled={busy} quiet />
+                )}
+              </>
+            ) : (
+              <>
+                <ActionButton label="Sign in" onPress={signIn} disabled={busy || !isCode(code)} />
+                <ActionButton label="Send a new code" onPress={requestNewCode} disabled={busy} quiet />
+                <ActionButton label="Use a different email" onPress={backToEmail} disabled={busy} quiet />
+              </>
+            )}
+          </Rise>
         </ScrollView>
       </SafeAreaView>
     </KeyboardAware>

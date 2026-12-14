@@ -14,6 +14,14 @@ jest.mock('expo-router', () => {
   return { Redirect: ({ href }: { href: string }) => <Text>{`redirected to ${href}`}</Text> };
 });
 
+// The field shake is the motion kit's own (tested in tests/ui/motionGraphics.test.tsx); here only
+// when the screen asks for it matters.
+const mockShake = jest.fn();
+jest.mock('../../src/ui/motion', () => ({
+  ...jest.requireActual('../../src/ui/motion'),
+  useShake: () => ({ style: {}, shake: mockShake }),
+}));
+
 // A stand-in session whose user can change while the screen is showing, and re-renders the
 // screen when it does, as the real provider's state would.
 let mockUserId: string | null = null;
@@ -72,6 +80,7 @@ async function reachCodeStep(user: Awaited<ReturnType<typeof renderSignIn>>, ema
 }
 
 beforeEach(() => {
+  mockShake.mockReset();
   mockUserId = null;
   mockGoogleAvailable = false;
   mockSignInWithGoogle.mockReset().mockResolvedValue(undefined);
@@ -267,6 +276,18 @@ describe('sign-in: code step', () => {
     expect(screen.queryByText(/redirected to/)).not.toBeOnTheScreen();
   });
 
+  it('gives the code field one shake when the code is not accepted', async () => {
+    mockVerify.mockRejectedValue(new Error("That code didn't work. Check it, or ask for a new one."));
+    const user = await renderSignIn();
+    await reachCodeStep(user);
+    expect(mockShake).not.toHaveBeenCalled();
+
+    await user.type(screen.getByLabelText('Code from your email'), '123456');
+    await user.press(screen.getByRole('button', { name: 'Sign in' }));
+
+    expect(mockShake).toHaveBeenCalledTimes(1);
+  });
+
   it('can send a new code and says it did', async () => {
     const user = await renderSignIn();
     await reachCodeStep(user);
@@ -334,6 +355,8 @@ describe('sign-in: Google', () => {
     await user.press(googleButton());
 
     expect(screen.getByRole('alert')).toHaveTextContent("Couldn't sign in with Google. Please try again, or use email instead.");
+    // There is no field on this step, so nothing shakes.
+    expect(mockShake).not.toHaveBeenCalled();
   });
 
   it('hands back to the gate once Google has signed in', async () => {
