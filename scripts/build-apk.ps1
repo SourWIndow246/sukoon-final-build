@@ -4,7 +4,8 @@
   -Bundle the Play Store AAB (all phone architectures, signed with your upload key).
 
 .DESCRIPTION
-  1. Checks .env has the two public Supabase values (they are baked into the JS bundle at build time).
+  1. Checks .env has the two public Supabase values (they are baked into the JS bundle at build time),
+     and prints whether EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID is set (Google sign-in on or off; never the value).
   2. Runs `expo prebuild -p android --clean` when /android is missing, or when -Prebuild is given.
   3. Runs Gradle `assembleRelease` with the JDK 17 / Android SDK / Gradle cache from the shared tools folder.
   4. Checks the Supabase host is inside the built bundle (prints found / not found, never the value).
@@ -92,6 +93,14 @@ foreach ($name in 'EXPO_PUBLIC_SUPABASE_URL', 'EXPO_PUBLIC_SUPABASE_ANON_KEY') {
   $line = $envLines | Where-Object { $_ -like "$name=*" } | Select-Object -First 1
   if (-not $line -or $line.Substring($name.Length + 1).Trim().Length -eq 0) { throw ".env has no value for $name" }
   if ($name -eq 'EXPO_PUBLIC_SUPABASE_URL') { $supabaseUrl = $line.Substring($name.Length + 1).Trim().Trim('"').Trim("'") }
+}
+# Optional: the Web OAuth client id turns on "Continue with Google". Report on/off only, never the value.
+$googleName = 'EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID'
+$googleLine = $envLines | Where-Object { $_ -like "$googleName=*" } | Select-Object -First 1
+if ($googleLine -and $googleLine.Substring($googleName.Length + 1).Trim().Trim('"').Trim("'").Length -gt 0) {
+  Write-Host 'Google sign-in: on'
+} else {
+  Write-Host 'Google sign-in: off (no EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID in .env; email sign-in only)'
 }
 
 # A store bundle must be signed with the upload key. Its file and passwords live outside the repo.
