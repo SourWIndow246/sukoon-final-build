@@ -27,9 +27,12 @@ assessment. This is a preview build, not a store build: it is signed with the de
   ```
   EXPO_PUBLIC_SUPABASE_URL=...
   EXPO_PUBLIC_SUPABASE_ANON_KEY=...
+  EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID=...
   ```
 
-  Never put a server key in this file.
+  The Google line is optional: it is the Web OAuth client id (public, not a secret). Without it the
+  app offers only email sign-in. Setup steps are in `docs/play-store.md`. Never put a server key in
+  this file.
 - To run the end-to-end flow: the [Maestro](https://maestro.mobile.dev) CLI and an Android emulator
   or phone (see "Demo path" below). Maestro is not installed by this repo.
 
