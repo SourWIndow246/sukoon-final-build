@@ -4,6 +4,7 @@ import { Redirect } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { CODE_MAX_LENGTH, isCode, isEmail, normaliseEmail } from '../src/auth/emailRules';
+import { GoogleMark } from '../src/auth/GoogleMark';
 import { useSession } from '../src/auth/SessionProvider';
 import { useTheme } from '../src/theme/ThemeProvider';
 import { tokens } from '../src/theme/tokens';
@@ -15,6 +16,7 @@ const GAP = tokens.space[1];
 const PAD = tokens.space[3];
 const SECTION = tokens.space[4];
 const BIG = tokens.space[5];
+const GOOGLE_MARK = 20; // dp, the size of Google's "G" beside the label
 
 type ButtonProps = { label: string; onPress: () => void; disabled?: boolean; quiet?: boolean };
 
@@ -39,15 +41,42 @@ function ActionButton({ label, onPress, disabled = false, quiet = false }: Butto
   );
 }
 
-// Two steps on one screen: the email, then the code that was emailed. The Supabase project decides
+/** "Continue with Google": the G mark, then the label; the label wraps at large text sizes. */
+function GoogleButton({ onPress, disabled }: { onPress: () => void; disabled: boolean }) {
+  const { c, t } = useTheme();
+  return (
+    <Pressable
+      accessibilityLabel="Continue with Google"
+      accessibilityRole="button"
+      accessibilityState={{ disabled }}
+      disabled={disabled}
+      onPress={onPress}
+      style={[
+        styles.button,
+        styles.googleButton,
+        {
+          backgroundColor: c.surface,
+          borderColor: c.textMuted,
+          opacity: disabled ? tokens.opacity.disabled : 1,
+        },
+      ]}
+    >
+      <GoogleMark size={GOOGLE_MARK} />
+      <Text style={[t.bodyStrong, styles.googleLabel, { color: c.text }]}>Continue with Google</Text>
+    </Pressable>
+  );
+}
+
+// Up to three steps on one screen: a choice between Google and email (only when this build offers
+// Google), the email, then the code that was emailed. The Supabase project decides
 // how many digits that code has (6 to 10), so the field takes any of them. Errors from
 // the session arrive as plain sentences and are shown right under the field they belong to.
 export default function SignIn() {
   const { c, t } = useTheme();
-  const { userId, sendCode, verify } = useSession();
+  const { userId, sendCode, verify, googleSignInAvailable, signInWithGoogle } = useSession();
   const keyboardOpen = useKeyboardOpen();
 
-  const [step, setStep] = useState<'email' | 'code'>('email');
+  const [step, setStep] = useState<'choose' | 'email' | 'code'>(googleSignInAvailable ? 'choose' : 'email');
   const [email, setEmail] = useState('');
   const [code, setCode] = useState('');
   const [busy, setBusy] = useState(false);
@@ -82,6 +111,8 @@ export default function SignIn() {
       setNotice('We sent you a new code.');
     });
 
+  const continueWithGoogle = () => attempt(signInWithGoogle);
+
   const signIn = () => attempt(() => verify(email, code));
 
   function editEmail(text: string) {
@@ -92,6 +123,12 @@ export default function SignIn() {
   function editCode(text: string) {
     setCode(text.replace(/\D/g, '').slice(0, CODE_MAX_LENGTH));
     setError(null);
+  }
+
+  function backToChoice() {
+    setStep('choose');
+    setError(null);
+    setNotice(null);
   }
 
   function backToEmail() {
@@ -121,7 +158,11 @@ export default function SignIn() {
             Sign in
           </Text>
 
-          {step === 'email' ? (
+          {step === 'choose' ? (
+            <Text style={[t.body, { color: c.text }]}>
+              Use your Google account, or get a code by email. No password needed.
+            </Text>
+          ) : step === 'email' ? (
             <>
               <Text style={[t.body, { color: c.text }]}>
                 Enter your email and we will send you a code. No password needed.
@@ -192,8 +233,18 @@ export default function SignIn() {
             </Text>
           )}
 
-          {step === 'email' ? (
-            <ActionButton label="Send code" onPress={requestFirstCode} disabled={busy || !isEmail(email)} />
+          {step === 'choose' ? (
+            <>
+              <GoogleButton onPress={continueWithGoogle} disabled={busy} />
+              <ActionButton label="Use email instead" onPress={backToEmail} disabled={busy} quiet />
+            </>
+          ) : step === 'email' ? (
+            <>
+              <ActionButton label="Send code" onPress={requestFirstCode} disabled={busy || !isEmail(email)} />
+              {googleSignInAvailable && (
+                <ActionButton label="Use Google instead" onPress={backToChoice} disabled={busy} quiet />
+              )}
+            </>
           ) : (
             <>
               <ActionButton label="Sign in" onPress={signIn} disabled={busy || !isCode(code)} />
@@ -232,4 +283,10 @@ const styles = StyleSheet.create({
     borderRadius: tokens.radius.md,
   },
   quietButton: { marginTop: HAIR },
+  googleButton: {
+    flexDirection: 'row',
+    gap: PAD,
+    borderWidth: tokens.border.strong,
+  },
+  googleLabel: { flexShrink: 1, textAlign: 'center' },
 });
