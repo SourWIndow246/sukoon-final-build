@@ -20,6 +20,8 @@ let mockUserId: string | null = null;
 const mockListeners = new Set<() => void>();
 const mockSendCode = jest.fn();
 const mockVerify = jest.fn();
+const mockSignInWithGoogle = jest.fn();
+let mockGoogleAvailable = false;
 function mockSignIn(userId: string) {
   mockUserId = userId;
   mockListeners.forEach((listener) => listener());
@@ -36,6 +38,8 @@ jest.mock('../../src/auth/SessionProvider', () => {
       loading: false,
       sendCode: mockSendCode,
       verify: mockVerify,
+      googleSignInAvailable: mockGoogleAvailable,
+      signInWithGoogle: mockSignInWithGoogle,
       signOut: jest.fn(),
     }),
   };
@@ -69,6 +73,8 @@ async function reachCodeStep(user: Awaited<ReturnType<typeof renderSignIn>>, ema
 
 beforeEach(() => {
   mockUserId = null;
+  mockGoogleAvailable = false;
+  mockSignInWithGoogle.mockReset().mockResolvedValue(undefined);
   mockSendCode.mockReset().mockResolvedValue(undefined);
   mockVerify.mockReset().mockResolvedValue(undefined);
 });
@@ -280,6 +286,90 @@ describe('sign-in: code step', () => {
 
     expect(screen.getByLabelText('Email address')).toHaveProp('value', '  Papa@Home.In ');
     expect(screen.queryByLabelText('Code from your email')).not.toBeOnTheScreen();
+  });
+});
+
+describe('sign-in: Google', () => {
+  const googleButton = () => screen.getByRole('button', { name: 'Continue with Google' });
+
+  it('starts at the email field when the build has no Google', async () => {
+    await renderSignIn();
+
+    expect(screen.getByLabelText('Email address')).toBeOnTheScreen();
+    expect(screen.queryByRole('button', { name: 'Continue with Google' })).not.toBeOnTheScreen();
+    expect(screen.queryByRole('button', { name: 'Use Google instead' })).not.toBeOnTheScreen();
+  });
+
+  it('starts with the choice, and no email field, when the build has Google', async () => {
+    mockGoogleAvailable = true;
+    await renderSignIn();
+
+    expect(googleButton()).toBeOnTheScreen();
+    expect(googleButton()).toHaveStyle({ minHeight: tokens.touch });
+    expect(screen.getByRole('button', { name: 'Use email instead' })).toBeOnTheScreen();
+    expect(screen.getByText('Use your Google account, or get a code by email. No password needed.')).toBeOnTheScreen();
+    expect(screen.queryByLabelText('Email address')).not.toBeOnTheScreen();
+  });
+
+  it('signs in with Google once, and blocks a second press while it is busy', async () => {
+    mockGoogleAvailable = true;
+    const pending = deferred();
+    mockSignInWithGoogle.mockReturnValue(pending.promise);
+    const user = await renderSignIn();
+
+    await user.press(googleButton());
+    expect(googleButton()).toBeDisabled();
+    await user.press(googleButton());
+
+    expect(mockSignInWithGoogle).toHaveBeenCalledTimes(1);
+    await act(async () => pending.resolve());
+    expect(googleButton()).toBeEnabled();
+  });
+
+  it('shows a failure under the buttons as an alert', async () => {
+    mockGoogleAvailable = true;
+    mockSignInWithGoogle.mockRejectedValue(new Error("Couldn't sign in with Google. Please try again, or use email instead."));
+    const user = await renderSignIn();
+
+    await user.press(googleButton());
+
+    expect(screen.getByRole('alert')).toHaveTextContent("Couldn't sign in with Google. Please try again, or use email instead.");
+  });
+
+  it('hands back to the gate once Google has signed in', async () => {
+    mockGoogleAvailable = true;
+    mockSignInWithGoogle.mockImplementation(async () => mockSignIn('user-g'));
+    const user = await renderSignIn();
+
+    await user.press(googleButton());
+
+    expect(screen.getByText('redirected to /')).toBeOnTheScreen();
+  });
+
+  it('goes to the email step with "Use email instead" and back with "Use Google instead"', async () => {
+    mockGoogleAvailable = true;
+    mockSignInWithGoogle.mockRejectedValue(new Error('Some failure.'));
+    const user = await renderSignIn();
+    await user.press(googleButton());
+
+    await user.press(screen.getByRole('button', { name: 'Use email instead' }));
+    expect(screen.getByLabelText('Email address')).toHaveProp('autoFocus', true);
+    expect(screen.queryByText('Some failure.')).not.toBeOnTheScreen();
+
+    await user.press(screen.getByRole('button', { name: 'Use Google instead' }));
+    expect(googleButton()).toBeOnTheScreen();
+    expect(screen.queryByLabelText('Email address')).not.toBeOnTheScreen();
+  });
+
+  it('still returns to the email step from the code step with "Use a different email"', async () => {
+    mockGoogleAvailable = true;
+    const user = await renderSignIn();
+    await user.press(screen.getByRole('button', { name: 'Use email instead' }));
+    await reachCodeStep(user);
+
+    await user.press(screen.getByRole('button', { name: 'Use a different email' }));
+
+    expect(screen.getByLabelText('Email address')).toBeOnTheScreen();
   });
 });
 

@@ -1,12 +1,13 @@
-// Who is signed in, and the four things a screen can do about it: ask for an emailed
-// code, check the code, sign out, and delete the account. Every error thrown from here is already plain words a
-// screen can show as it is.
+// Who is signed in, and what a screen can do about it: ask for an emailed code, check the code,
+// sign in with Google (when this build offers it), sign out, and delete the account. Every error
+// thrown from here is already plain words a screen can show as it is.
 
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { AppState } from 'react-native';
 import type { SupabaseClient } from '@supabase/supabase-js';
 
 import { forgetAccountOnPhone } from '../account/forgetOnPhone';
+import { clearGoogleCredentialState, isGoogleSignInAvailable, requestGoogleCredential } from './googleSignIn';
 import { isCode, isEmail, normaliseCode, normaliseEmail } from './emailRules';
 import { secureStorage } from './secureStorage';
 import { AUTH_STORAGE_KEY, NOT_SET_UP_MESSAGE, getSupabase, readCachedUserId } from './supabase';
@@ -20,6 +21,10 @@ export type SessionState = {
   sendCode(email: string): Promise<void>;
   /** Check the code from the email and sign in. */
   verify(email: string, code: string): Promise<void>;
+  /** True when this build can offer "Continue with Google" (Supabase is set up and the native picker is there). */
+  googleSignInAvailable: boolean;
+  /** Pick a Google account and sign in with it. Does nothing, quietly, when the picker is closed. */
+  signInWithGoogle(): Promise<void>;
   /** Sign out of this phone, even when there is no signal. */
   signOut(): Promise<void>;
   /**
@@ -37,18 +42,23 @@ const WRONG_CODE = "That code didn't work. Check it, or ask for a new one.";
 const SEND_FAILED = "Couldn't send the code. Please try again.";
 const VERIFY_FAILED = "Couldn't sign you in. Please try again.";
 const DELETE_FAILED = "Couldn't delete your account. Please try again.";
+const NO_GOOGLE_ACCOUNT_MESSAGE =
+  "There's no Google account on this phone. Add one in your phone's Settings, or use email instead.";
+const GOOGLE_FAILED = "Couldn't sign in with Google. Please try again, or use email instead.";
 const SIGN_IN_AGAIN = 'Please log out and sign in again, then delete your account.';
 
 /** Supabase's error in words a person can act on; raw server wording never reaches the screen. */
-function plainMessage(error: unknown, step: 'send' | 'verify'): string {
+function plainMessage(error: unknown, step: 'send' | 'verify' | 'google'): string {
   const { name, status, code } = (typeof error === 'object' && error !== null ? error : {}) as {
     name?: string;
     status?: number;
     code?: string;
   };
+  if (step === 'google' && code === 'ERR_NO_GOOGLE_ACCOUNT') return NO_GOOGLE_ACCOUNT_MESSAGE;
   if (name === 'AuthRetryableFetchError') return NO_SIGNAL;
   if (status === 429 || code === 'over_email_send_rate_limit' || code === 'over_request_rate_limit') return TOO_MANY;
   if (code === 'otp_disabled' || code === 'email_provider_disabled') return NOT_SET_UP_MESSAGE;
+  if (step === 'google') return code === 'provider_disabled' ? NOT_SET_UP_MESSAGE : GOOGLE_FAILED;
   if (step === 'send') return code === 'validation_failed' ? BAD_EMAIL : SEND_FAILED;
   return code === 'otp_expired' || status === 403 ? WRONG_CODE : VERIFY_FAILED;
 }
@@ -57,6 +67,17 @@ function requireClient(): SupabaseClient {
   const client = getSupabase();
   if (!client) throw new Error(NOT_SET_UP_MESSAGE);
   return client;
+}
+
+/** Make Google's picker ask again next time. Never throws and is never waited on. */
+function forgetGoogleAccount(): void {
+  void (async () => {
+    try {
+      await clearGoogleCredentialState();
+    } catch {
+      // Nothing to do: the picker simply remembers the account.
+    }
+  })();
 }
 
 const SessionContext = createContext<SessionState | null>(null);
@@ -132,11 +153,34 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     setUserId(signedInId);
   }, []);
 
+  const googleSignInAvailable = useMemo(() => getSupabase() !== null && isGoogleSignInAvailable() === true, []);
+
+  const signInWithGoogle = useCallback(async () => {
+    const client = requireClient();
+    let signedInId: string;
+    try {
+      const credential = await requestGoogleCredential();
+      if (!credential) return; // the person closed the picker: not an error
+      const { data, error } = await client.auth.signInWithIdToken({
+        provider: 'google',
+        token: credential.token,
+        nonce: credential.nonce,
+      });
+      if (error) throw error;
+      if (!data.session) throw new Error('Google was accepted but no session came back.');
+      signedInId = data.session.user.id;
+    } catch (error) {
+      throw new Error(plainMessage(error, 'google'));
+    }
+    setUserId(signedInId);
+  }, []);
+
   const signOut = useCallback(async () => {
     const result = await getSupabase()?.auth.signOut({ scope: 'local' });
     // Signing out also tells the server, which fails without signal. The person must still be
     // able to leave, so the saved session is cleared here.
     if (!result || result.error) await secureStorage.removeItem(AUTH_STORAGE_KEY);
+    forgetGoogleAccount();
     setUserId(null);
   }, []);
 
@@ -155,12 +199,22 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     await forgetAccountOnPhone(id);
     await client.auth.signOut({ scope: 'local' }).catch(() => undefined);
     await secureStorage.removeItem(AUTH_STORAGE_KEY);
+    forgetGoogleAccount();
     setUserId(null);
   }, [userId]);
 
   const value = useMemo<SessionState>(
-    () => ({ userId, loading, sendCode, verify, signOut, deleteAccount }),
-    [userId, loading, sendCode, verify, signOut, deleteAccount],
+    () => ({
+      userId,
+      loading,
+      sendCode,
+      verify,
+      googleSignInAvailable,
+      signInWithGoogle,
+      signOut,
+      deleteAccount,
+    }),
+    [userId, loading, sendCode, verify, googleSignInAvailable, signInWithGoogle, signOut, deleteAccount],
   );
   return <SessionContext.Provider value={value}>{children}</SessionContext.Provider>;
 }
