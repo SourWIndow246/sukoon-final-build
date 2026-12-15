@@ -4,6 +4,7 @@
 
 import { useCallback, useEffect } from 'react';
 import {
+  cancelAnimation,
   Easing,
   useAnimatedStyle,
   useReducedMotion,
@@ -13,6 +14,8 @@ import {
   withSequence,
   withSpring,
   withTiming,
+  type EasingFunction,
+  type EasingFunctionFactory,
   type SharedValue,
 } from 'react-native-reanimated';
 
@@ -121,4 +124,77 @@ export function useRiseIn(index: number, afterMs = 0) {
     opacity: progress.value,
     transform: [{ translateY: (1 - progress.value) * RISE }],
   }));
+}
+
+/** A strong ease-out for things arriving or spreading out: quick to start, so the eye sees it move at once. */
+export const EASE_OUT = Easing.bezier(0.23, 1, 0.32, 1);
+/** A strong ease-in-out for a line drawing itself across the screen. */
+export const EASE_IN_OUT = Easing.bezier(0.77, 0, 0.175, 1);
+
+// How far a shaken field swings each way, and how long each swing takes: five swings, quickly
+// smaller, add up to well under a third of a second.
+const SHAKE = tokens.space[1];
+const SWING_MS = tokens.motion.fast / 3;
+
+/**
+ * A short side-to-side shake, for a field whose answer was not accepted. Spread `style` onto an
+ * `Animated.View` and call `shake()` when it should happen. With reduce motion it stays still; the
+ * words that say what went wrong are the real message either way.
+ */
+export function useShake() {
+  const reduced = useReducedMotion();
+  const offset: SharedValue<number> = useSharedValue(0);
+  const style = useAnimatedStyle(() => ({ transform: [{ translateX: offset.value }] }));
+
+  const shake = useCallback(() => {
+    if (reduced) return;
+    const swing = (to: number) => withTiming(to, { duration: SWING_MS });
+    offset.value = withSequence(swing(-SHAKE), swing(SHAKE), swing(-SHAKE / 2), swing(SHAKE / 2), swing(0));
+  }, [reduced, offset]);
+
+  return { style, shake };
+}
+
+/**
+ * A value that runs from 0 to 1 over `motion.loop` and starts again, for as long as `on` holds,
+ * beginning `offsetMs` late so several of them can take turns. It rests at 0 when `on` is false
+ * and, with reduce motion, never moves.
+ */
+export function useLoop(
+  on: boolean,
+  offsetMs = 0,
+  easing: EasingFunction | EasingFunctionFactory = Easing.linear,
+): SharedValue<number> {
+  const reduced = useReducedMotion();
+  const beat: SharedValue<number> = useSharedValue(0);
+
+  useEffect(() => {
+    cancelAnimation(beat);
+    beat.value = 0;
+    if (!on || reduced) return undefined;
+    beat.value = withDelay(offsetMs, withRepeat(withTiming(1, { duration: tokens.motion.loop, easing }), -1, false));
+    return () => cancelAnimation(beat);
+  }, [on, reduced, offsetMs, easing, beat]);
+
+  return beat;
+}
+
+/**
+ * A value that runs once from 0 to 1, for a line drawing itself: it waits `delayMs`, then takes
+ * `duration` ms, easing in and out. With reduce motion it is 1 from the start, so the line is
+ * simply there.
+ */
+export function useDrawIn(duration: number, delayMs = 0): SharedValue<number> {
+  const reduced = useReducedMotion();
+  const drawn: SharedValue<number> = useSharedValue(reduced ? 1 : 0);
+
+  useEffect(() => {
+    if (reduced) {
+      drawn.value = 1;
+      return;
+    }
+    drawn.value = withDelay(delayMs, withTiming(1, { duration, easing: EASE_IN_OUT }));
+  }, [reduced, duration, delayMs, drawn]);
+
+  return drawn;
 }

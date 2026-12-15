@@ -238,3 +238,37 @@ describe('ChatThread when Sukoon could not reply', () => {
     expect(screen.queryByRole('button', { name: 'Carry on with practice chat' })).not.toBeOnTheScreen();
   });
 });
+
+describe('ChatThread typing dots', () => {
+  const dots = () => screen.queryByLabelText('Sukoon is writing…');
+
+  it('shows them while Sukoon works on a reply to what the person said', async () => {
+    await render(thread(chatWith({ messages: [...QUESTION_ONE, user(2, 'A headache')], busy: true })));
+
+    expect(dots()).toBeOnTheScreen();
+  });
+
+  it('shows them while the first question is on its way', async () => {
+    await render(thread(chatWith({ messages: [], busy: true })));
+
+    expect(dots()).toBeOnTheScreen();
+  });
+
+  it('does not show them once Sukoon has had its turn', async () => {
+    await render(thread(chatWith({ messages: QUESTION_ONE, busy: true })));
+
+    expect(dots()).toBeNull();
+  });
+
+  it('does not show them when nothing is on its way', async () => {
+    await render(thread(chatWith({ messages: [...QUESTION_ONE, user(2, 'A headache')], busy: false })));
+
+    expect(dots()).toBeNull();
+  });
+
+  it('shows the failed-reply notice instead of them', async () => {
+    await render(thread(chatWith({ kind: 'ai', messages: [...QUESTION_ONE, user(2, 'A headache')], busy: true, error: 'reply' })));
+
+    expect(dots()).toBeNull();
+  });
+});

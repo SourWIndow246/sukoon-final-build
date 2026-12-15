@@ -27,6 +27,11 @@ export function composerPlaceholder(lang: Lang): string {
   return pick(lang, 'Tell us in your own words…', 'Apne shabdon mein batayein…', 'Apne shabdon mein batayein…');
 }
 
+/** Read out for the typing dots while Sukoon's reply is on its way. */
+export function writingLabel(lang: Lang): string {
+  return pick(lang, 'Sukoon is writing…', 'सुकून लिख रहा है…', 'Sukoon likh raha hai…');
+}
+
 /** The light box's big line while the chat is still going. */
 export function listeningLabel(lang: Lang): string {
   return pick(lang, 'Still listening…', 'सुन रहे हैं…', 'Sun rahe hain…');

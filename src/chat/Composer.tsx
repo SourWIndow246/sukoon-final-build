@@ -6,6 +6,7 @@ import type { Lang } from '../domain/types';
 import { useTheme } from '../theme/ThemeProvider';
 import { tokens } from '../theme/tokens';
 import { Button } from '../ui/Button';
+import { ListeningRing } from '../ui/ListeningRing';
 import { useDictation } from '../voice/dictation';
 import { MIC_DENIED, START_VOICE, STOP_VOICE, VOICE_FAILED } from '../voice/voiceCopy';
 import { composerPlaceholder } from './chatCopy';
@@ -105,16 +106,20 @@ export function Composer({ lang, busy, onSend, onNotice, onVoiceStart }: Compose
     <View style={styles.column}>
       {field(true)}
       <View style={styles.buttons} testID="composer-buttons">
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel={dictation.listening ? STOP_VOICE : START_VOICE}
-          accessibilityState={{ selected: dictation.listening }}
-          onPress={() => void toggleVoice()}
-          style={[styles.mic, { borderColor: c.accent, backgroundColor: dictation.listening ? c.accent : 'transparent' }]}
-          testID="composer-mic"
-        >
-          {dictation.listening ? <MicOff color={c.bg} size={MIC_SIZE} /> : <Mic color={c.accent} size={MIC_SIZE} />}
-        </Pressable>
+        {/* While it listens, rings spread out from the button, so it is plain the phone is hearing. */}
+        <View style={styles.micSlot}>
+          {dictation.listening ? <ListeningRing size={tokens.touch} /> : null}
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={dictation.listening ? STOP_VOICE : START_VOICE}
+            accessibilityState={{ selected: dictation.listening }}
+            onPress={() => void toggleVoice()}
+            style={[styles.mic, { borderColor: c.accent, backgroundColor: dictation.listening ? c.accent : 'transparent' }]}
+            testID="composer-mic"
+          >
+            {dictation.listening ? <MicOff color={c.bg} size={MIC_SIZE} /> : <Mic color={c.accent} size={MIC_SIZE} />}
+          </Pressable>
+        </View>
         {send}
       </View>
     </View>
@@ -137,6 +142,7 @@ const styles = StyleSheet.create({
     borderRadius: tokens.radius.md,
     textAlignVertical: 'top',
   },
+  micSlot: { alignItems: 'center', justifyContent: 'center' },
   mic: {
     width: tokens.touch,
     height: tokens.touch,

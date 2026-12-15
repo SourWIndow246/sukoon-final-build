@@ -1,11 +1,14 @@
 import { useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { useRouter } from 'expo-router';
+import Animated from 'react-native-reanimated';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { DISCLAIMER, recordConsent } from '../src/auth/consent';
 import { useTheme } from '../src/theme/ThemeProvider';
 import { tokens } from '../src/theme/tokens';
+import { useRiseIn } from '../src/ui/motion';
+import { Wordmark } from '../src/ui/Wordmark';
 
 // Spacing steps from the tokens: 8, 24 and 32.
 const GAP = tokens.space[1];
@@ -32,14 +35,16 @@ export default function Consent() {
   // A popup over a dimmed page, the same way the app's other questions are asked. It has one
   // answer, so there is nothing to tap outside it and no way to close it without answering.
   const scrim = mode === 'dark' ? c.bg : c.text;
+  const rise = useRiseIn(0, tokens.motion.base);
   return (
     <SafeAreaView style={[styles.root, { backgroundColor: c.bg }]}>
-      <Text style={[t.h1, styles.brand, { color: c.accent }]}>sukoon.</Text>
+      <Wordmark style={t.h1} centered markStyle={styles.brand} />
       <View pointerEvents="none" style={[StyleSheet.absoluteFill, { backgroundColor: scrim, opacity: tokens.opacity.scrim }]} />
-      <View
+      {/* The question rises in a moment after the screen opens, while the word above it is drawn. */}
+      <Animated.View
         accessibilityViewIsModal
         testID="consent-popup"
-        style={[styles.popup, { backgroundColor: c.surface, borderColor: c.line, borderRadius: tokens.radius.lg }]}
+        style={[styles.popup, { backgroundColor: c.surface, borderColor: c.line, borderRadius: tokens.radius.lg }, rise]}
       >
         <Text accessibilityRole="header" style={[t.h2, styles.heading, { color: c.text }]}>
           Before you start
@@ -58,7 +63,7 @@ export default function Consent() {
         >
           <Text style={[t.bodyStrong, { color: c.onPrimary }]}>I understand</Text>
         </Pressable>
-      </View>
+      </Animated.View>
     </SafeAreaView>
   );
 }
