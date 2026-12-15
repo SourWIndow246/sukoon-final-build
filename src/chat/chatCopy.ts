@@ -8,6 +8,11 @@ import type { Lang } from '../domain/types';
 /** Shown on every practice chat, exactly as written. */
 export const PRACTICE_BANNER = 'Practice conversation — not a medical assessment';
 
+/** The back button on the chat and result screens, in the language of the chat. */
+export function backLabel(lang: Lang): string {
+  return pick(lang, 'Back', 'वापस', 'Wapas');
+}
+
 /** The tag on a practice result. */
 export const PRACTICE_RESULT = 'Practice result';
 

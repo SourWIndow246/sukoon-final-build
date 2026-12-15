@@ -1,8 +1,8 @@
 import { StyleSheet, View } from 'react-native';
 import { ChevronLeft } from 'lucide-react-native';
 
-import { AI_RESULT_TAG } from '../ai/aiCopy';
-import { PRACTICE_RESULT } from '../chat/chatCopy';
+import { AI_RESULT_TAG, aiNote } from '../ai/aiCopy';
+import { PRACTICE_RESULT, backLabel, practiceNote } from '../chat/chatCopy';
 import type { Lang, Member } from '../domain/types';
 import { useTheme } from '../theme/ThemeProvider';
 import { tokens } from '../theme/tokens';
@@ -22,13 +22,18 @@ type ResultHeaderProps = {
   onBack: () => void;
 };
 
-/** Back, then whose result this is, with their face, and a tag saying whether it is practice or an AI suggestion. */
+/**
+ * Back, then whose result this is, with their face, and a tag saying whether it is practice or an AI
+ * suggestion. The tag stays in English word for word, like the chat's banners; in Hindi or Hinglish the
+ * same note the chat showed sits under it.
+ */
 export function ResultHeader({ member, practice, lang = 'English', onBack }: ResultHeaderProps) {
   const { c } = useTheme();
+  const note = practice ? practiceNote(lang) : aiNote(lang);
 
   return (
     <View style={styles.header} testID="result-header">
-      <Button label="Back" variant="ghost" icon={ChevronLeft} onPress={onBack} style={styles.back} />
+      <Button label={backLabel(lang)} variant="ghost" icon={ChevronLeft} onPress={onBack} style={styles.back} />
       <View style={styles.who}>
         <FaceAvatar face={member.face} size={FACE_SIZE} />
         <View style={styles.words}>
@@ -41,6 +46,11 @@ export function ResultHeader({ member, practice, lang = 'English', onBack }: Res
           >
             <Text variant="caption">{practice ? PRACTICE_RESULT : AI_RESULT_TAG}</Text>
           </View>
+          {note === null ? null : (
+            <Text variant="caption" muted testID="result-tag-note">
+              {note}
+            </Text>
+          )}
         </View>
       </View>
     </View>

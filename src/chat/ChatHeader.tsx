@@ -1,13 +1,14 @@
 import { Pressable, StyleSheet, View } from 'react-native';
 import { ChevronLeft, Volume2, VolumeX } from 'lucide-react-native';
 
-import type { Member } from '../domain/types';
+import type { Lang, Member } from '../domain/types';
 import { useTheme } from '../theme/ThemeProvider';
 import { tokens } from '../theme/tokens';
 import { Button } from '../ui/Button';
 import { FaceAvatar } from '../ui/FaceAvatar';
 import { Text } from '../ui/Text';
 import { READ_MESSAGES } from '../voice/voiceCopy';
+import { backLabel } from './chatCopy';
 
 const FACE_SIZE = tokens.touch - tokens.space[1];
 const SPEAKER_SIZE = tokens.space[4];
@@ -31,11 +32,21 @@ function Speaker({ on, onToggle }: SpeakerSwitch) {
   );
 }
 
-/** Back, who the chat is about, and the speaker. The back button says "Back" in words, not just an arrow. */
-export function ChatHeader({ member, onBack, speaker }: { member: Member | null; onBack: () => void; speaker?: SpeakerSwitch }) {
+/** Back, who the chat is about, and the speaker. The back button says "Back" in words (in the chat's language), not just an arrow. */
+export function ChatHeader({
+  member,
+  onBack,
+  speaker,
+  lang = 'English',
+}: {
+  member: Member | null;
+  onBack: () => void;
+  speaker?: SpeakerSwitch;
+  lang?: Lang;
+}) {
   return (
     <View style={styles.header}>
-      <Button label="Back" variant="ghost" icon={ChevronLeft} onPress={onBack} />
+      <Button label={backLabel(lang)} variant="ghost" icon={ChevronLeft} onPress={onBack} />
       {member === null ? (
         <View style={styles.who} />
       ) : (

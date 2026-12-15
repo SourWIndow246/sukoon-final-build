@@ -9,7 +9,7 @@ import { getAnimatedStyle } from 'react-native-reanimated';
 import { callEmergency, nearestEmergency } from '../../src/actions/emergency';
 import { DISCLAIMER } from '../../src/auth/consent';
 import { weatherLine } from '../../src/domain/careCopy';
-import type { Light } from '../../src/domain/types';
+import type { Lang, Light } from '../../src/domain/types';
 import { ResultView } from '../../src/result/ResultView';
 import { ThemeProvider } from '../../src/theme/ThemeProvider';
 import { tokens } from '../../src/theme/tokens';
@@ -53,9 +53,14 @@ async function advance(ms: number) {
 const papa = member({ id: 'papa', name: 'Papa', age: 62, face: 2, relation: 'Father' });
 const onBack = jest.fn();
 
-type Options = { practice?: boolean; overrides?: Parameters<typeof suggestion>[1]; weather?: Weather | null };
+type Options = {
+  practice?: boolean;
+  overrides?: Parameters<typeof suggestion>[1];
+  weather?: Weather | null;
+  lang?: Lang;
+};
 
-async function renderResult(light: Light, { practice = false, overrides, weather }: Options = {}) {
+async function renderResult(light: Light, { practice = false, overrides, weather, lang }: Options = {}) {
   return render(
     <ThemeProvider>
       <ToastProvider>
@@ -64,6 +69,7 @@ async function renderResult(light: Light, { practice = false, overrides, weather
           suggestion={suggestion(light, overrides)}
           practice={practice}
           weather={weather}
+          lang={lang}
           onBack={onBack}
         />
       </ToastProvider>
@@ -215,6 +221,40 @@ describe('Result: practice tag', () => {
     await renderResult('green', { practice: true });
 
     expect(screen.queryByText('AI suggestion — not a medical assessment')).not.toBeOnTheScreen();
+  });
+});
+
+describe('Result: tag and Back in the language of the chat', () => {
+  it('keeps the English tag and adds no note or translation in English', async () => {
+    await renderResult('green', { practice: true });
+
+    expect(screen.getByText('Practice result')).toBeOnTheScreen();
+    expect(screen.queryByTestId('result-tag-note')).not.toBeOnTheScreen();
+    expect(screen.getByRole('button', { name: 'Back' })).toBeOnTheScreen();
+  });
+
+  it('keeps the English practice tag word for word and adds the Hinglish note under it', async () => {
+    await renderResult('green', { practice: true, lang: 'Hinglish' });
+
+    expect(screen.getByText('Practice result')).toBeOnTheScreen();
+    expect(screen.getByTestId('result-tag-note')).toHaveTextContent('Yeh practice baatcheet hai — doctor jaisi jaanch nahi');
+    expect(screen.getByRole('button', { name: 'Wapas' })).toBeOnTheScreen();
+  });
+
+  it('keeps the English AI tag and adds the Hindi note under it', async () => {
+    await renderResult('green', { practice: false, lang: 'Hindi' });
+
+    expect(screen.getByText('AI suggestion — not a medical assessment')).toBeOnTheScreen();
+    expect(screen.getByTestId('result-tag-note')).toHaveTextContent('AI से बातचीत — डॉक्टर नहीं');
+    expect(screen.getByRole('button', { name: 'वापस' })).toBeOnTheScreen();
+  });
+
+  it('goes back from the translated button', async () => {
+    await renderResult('green', { lang: 'Hindi' });
+
+    await fireEvent.press(screen.getByRole('button', { name: 'वापस' }));
+
+    expect(onBack).toHaveBeenCalledTimes(1);
   });
 });
 

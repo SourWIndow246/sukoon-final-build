@@ -827,7 +827,7 @@ describe('Care chat: navigation', () => {
     // It sits over the tabs, so there is no tab bar.
     expect(screen.queryByRole('tab', { name: 'Home' })).not.toBeOnTheScreen();
 
-    await fireEvent.press(screen.getByRole('button', { name: 'Back' }));
+    await fireEvent.press(screen.getByRole('button', { name: 'Wapas' }));
 
     await waitFor(() => expect(screen).toHavePathname('/chat'));
     expect(await screen.findByRole('header', { name: 'Who is unwell?' })).toBeOnTheScreen();
