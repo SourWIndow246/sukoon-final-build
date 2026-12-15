@@ -111,7 +111,7 @@ function CareChat({ memberId, close }: { memberId: string; close: () => void }) 
     <KeyboardAware testID="chat-keyboard-avoider">
       <Screen>
         <View style={styles.top}>
-          <ChatHeader member={chat.member} onBack={close} speaker={{ on: autoRead, onToggle: () => void toggleSpeaker() }} />
+          <ChatHeader member={chat.member} lang={chat.lang} onBack={close} speaker={{ on: autoRead, onToggle: () => void toggleSpeaker() }} />
           {chat.kind === 'ai' ? <AiBanner lang={chat.lang} onReport={reportLatest} /> : <PracticeBanner lang={chat.lang} />}
         </View>
         {chat.status === 'resume' && chat.resumable !== null ? (
