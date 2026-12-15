@@ -41,7 +41,7 @@ export function ChatHeader({ member, onBack, speaker }: { member: Member | null;
       ) : (
         <View style={styles.who}>
           <FaceAvatar face={member.face} size={FACE_SIZE} />
-          <Text variant="label" numberOfLines={1} accessibilityRole="header" style={styles.name}>
+          <Text variant="label" numberOfLines={2} accessibilityRole="header" style={styles.name}>
             {member.name}
           </Text>
         </View>

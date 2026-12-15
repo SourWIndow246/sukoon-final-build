@@ -6,7 +6,7 @@ import { useRouter } from 'expo-router';
 import type { DoctorFeedback, DoctorVerdict } from '../db/checkins';
 import { weatherLine } from '../domain/careCopy';
 import { lightHeadline } from '../domain/lightWords';
-import type { Member, TriageSuggestion } from '../domain/types';
+import type { Lang, Member, TriageSuggestion } from '../domain/types';
 import { tokens } from '../theme/tokens';
 import type { Weather } from '../weather/weather';
 import { Button } from '../ui/Button';
@@ -19,7 +19,7 @@ import { RedActions } from './RedActions';
 import { ResultCards } from './ResultCards';
 import { ResultHeader } from './ResultHeader';
 import { DoctorFeedbackSheet } from './DoctorFeedbackSheet';
-import { ASK_DOCTOR, DOCTOR_SAVE_FAILED, doctorSaid } from './doctorCopy';
+import { askDoctor, doctorSaid, doctorSaveFailed } from './doctorCopy';
 
 // The order of events, in ms from the moment the result opens. The lamp glows in as soon as the
 // screen opens and takes `motion.slow` to do it; the needle then sweeps for `motion.meter`; the
@@ -30,6 +30,11 @@ const CARDS_START_MS = NEEDLE_STARTS_MS + tokens.motion.meter;
 type ResultViewProps = {
   member: Member;
   suggestion: TriageSuggestion;
+  /**
+   * The language the chat was in. The screen's own words follow it, as the engine's already do, so the
+   * result reads in one language.
+   */
+  lang?: Lang;
   /** The check-in was a practice conversation. The engine's own flag counts too. */
   practice: boolean;
   /** The weather the check-in was made in, when there was any. */
@@ -50,6 +55,7 @@ type ResultViewProps = {
 export function ResultView({
   member,
   suggestion,
+  lang = 'English',
   practice,
   weather,
   doctorFeedback = null,
@@ -72,7 +78,7 @@ export function ResultView({
       await onSaveFeedback(feedback);
       setAsking(false);
     } catch {
-      setSaveError(DOCTOR_SAVE_FAILED);
+      setSaveError(doctorSaveFailed(lang));
     } finally {
       setSaving(false);
     }
@@ -81,27 +87,27 @@ export function ResultView({
   return (
     <Screen scroll>
       <View style={styles.page}>
-        <ResultHeader member={member} practice={practice || suggestion.practice} onBack={onBack} />
+        <ResultHeader member={member} practice={practice || suggestion.practice} lang={lang} onBack={onBack} />
         {weather ? (
           <Text variant="caption" testID="result-weather">
-            {weatherLine(weather, 'English')}
+            {weatherLine(weather, lang)}
           </Text>
         ) : null}
         {/* The light's change is announced by the box itself; the meter says it only when read. */}
-        <TrafficLight light={light} label={lightHeadline(light, 'English')} sub="" />
+        <TrafficLight light={light} label={lightHeadline(light, lang)} sub="" />
         <View style={styles.meter}>
-          <Meter light={light} delayMs={NEEDLE_STARTS_MS} />
+          <Meter light={light} delayMs={NEEDLE_STARTS_MS} lang={lang} />
         </View>
         {light === 'red' ? (
           <Rise index={0} testID="result-red-actions">
-            <RedActions />
+            <RedActions lang={lang} />
           </Rise>
         ) : null}
-        <ResultCards suggestion={suggestion} afterMs={CARDS_START_MS} onExport={exportForDoctor} />
+        <ResultCards suggestion={suggestion} lang={lang} afterMs={CARDS_START_MS} onExport={exportForDoctor} />
         {onSaveFeedback ? (
           <Button
             icon={Stethoscope}
-            label={doctorFeedback ? doctorSaid(doctorFeedback.verdict) : ASK_DOCTOR}
+            label={doctorFeedback ? doctorSaid(doctorFeedback.verdict, lang) : askDoctor(lang)}
             variant="secondary"
             onPress={() => setAsking(true)}
           />
@@ -112,6 +118,7 @@ export function ResultView({
         current={doctorFeedback}
         busy={saving}
         error={saveError}
+        lang={lang}
         onSave={(feedback) => void saveFeedback(feedback)}
         onClose={() => setAsking(false)}
       />

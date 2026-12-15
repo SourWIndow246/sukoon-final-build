@@ -9,6 +9,7 @@ import { Button } from '../ui/Button';
 import { Card } from '../ui/Card';
 import { Rise } from '../ui/Rise';
 import { Text } from '../ui/Text';
+import { seeFullResult, startNewCheckin } from './chatCopy';
 
 const DOT = tokens.space[3];
 
@@ -40,10 +41,10 @@ export function FinishedCard({ result, lang, busy, onOpenResult, onStartNew }: F
         <Text variant="title" accessibilityRole="header">
           {result.heading}
         </Text>
-        {result.light === 'red' ? <RedActions /> : null}
-        <Button label="See the full result" onPress={onOpenResult} />
+        {result.light === 'red' ? <RedActions lang={lang} /> : null}
+        <Button label={seeFullResult(lang)} onPress={onOpenResult} />
       </Card>
-      <Button label="Start a new check-in" variant="secondary" disabled={busy} onPress={onStartNew} />
+      <Button label={startNewCheckin(lang)} variant="secondary" disabled={busy} onPress={onStartNew} />
     </Rise>
   );
 }

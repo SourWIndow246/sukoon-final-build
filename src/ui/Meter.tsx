@@ -3,19 +3,28 @@ import { StyleSheet, View, useWindowDimensions } from 'react-native';
 import Animated, { useAnimatedStyle, useSharedValue } from 'react-native-reanimated';
 import Svg, { Path, Polygon } from 'react-native-svg';
 
+import { pick } from '../domain/language';
 import { lightHeadline } from '../domain/lightWords';
-import type { Light } from '../domain/types';
+import type { Lang, Light } from '../domain/types';
 import { useTheme } from '../theme/ThemeProvider';
 import { tokens } from '../theme/tokens';
 import { useSweepTo } from './motion';
 import { Text } from './Text';
 
 /** The dial, left to right: the zones, and the plain words under them. */
-const ZONES: readonly { light: Light; label: string }[] = [
-  { light: 'green', label: 'Home care' },
-  { light: 'yellow', label: 'Observe' },
-  { light: 'red', label: 'Hospital' },
-];
+const ZONES: readonly { light: Light }[] = [{ light: 'green' }, { light: 'yellow' }, { light: 'red' }];
+
+/** The word under each zone of the dial. */
+function zoneLabel(light: Light, lang: Lang): string {
+  switch (light) {
+    case 'green':
+      return pick(lang, 'Home care', 'घर पर देखभाल', 'Ghar par dekhbhal');
+    case 'yellow':
+      return pick(lang, 'Observe', 'नज़र रखें', 'Nazar rakhein');
+    case 'red':
+      return pick(lang, 'Hospital', 'अस्पताल', 'Hospital');
+  }
+}
 
 /** The dial is a half circle read from its left end (0 degrees) to its right end (180). */
 const DIAL_DEGREES = 180;
@@ -58,6 +67,8 @@ type MeterProps = {
   light: Light;
   /** Hold the needle at the green edge this many ms before it sweeps, so something else can happen first. */
   delayMs?: number;
+  /** The language its words are in: the chat's, on a result. */
+  lang?: Lang;
 };
 
 /**
@@ -65,7 +76,7 @@ type MeterProps = {
  * that sweeps from the green edge to the chosen zone. It carries no numbers, only words, and reads
  * to a screen reader as one thing. The needle turns by transform alone, or snaps with reduce motion.
  */
-export function Meter({ light, delayMs = 0 }: MeterProps) {
+export function Meter({ light, delayMs = 0, lang = 'English' }: MeterProps) {
   const { c } = useTheme();
   const { width: windowWidth } = useWindowDimensions();
   const sweepTo = useSweepTo();
@@ -87,7 +98,7 @@ export function Meter({ light, delayMs = 0 }: MeterProps) {
   return (
     <View
       accessible
-      accessibilityLabel={`Meter: ${lightHeadline(light, 'English').toLowerCase()}`}
+      accessibilityLabel={`Meter: ${lightHeadline(light, lang).toLowerCase()}`}
       style={{ width }}
       testID="meter"
     >
@@ -141,7 +152,7 @@ export function Meter({ light, delayMs = 0 }: MeterProps) {
             variant={zone.light === light ? 'label' : 'caption'}
             style={[styles.word, index === 0 ? styles.first : index === ZONES.length - 1 ? styles.last : styles.middle]}
           >
-            {zone.label}
+            {zoneLabel(zone.light, lang)}
           </Text>
         ))}
       </View>
