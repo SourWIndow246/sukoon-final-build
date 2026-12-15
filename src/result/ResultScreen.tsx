@@ -49,6 +49,7 @@ export function ResultScreen({ checkinId }: { checkinId: string }) {
     <ResultView
       member={data.member}
       suggestion={data.suggestion}
+      lang={data.lang}
       practice={data.checkin.practice}
       weather={data.checkin.weather}
       doctorFeedback={data.checkin.doctorFeedback}

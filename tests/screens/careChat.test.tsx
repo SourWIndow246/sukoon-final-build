@@ -521,7 +521,9 @@ describe('Care chat: in Hinglish', () => {
 
     await say('saans nahi aa rahi');
 
-    await screen.findByRole('button', { name: 'See the full result' });
+    // The finished card speaks the chat's language too, its buttons included.
+    await screen.findByRole('button', { name: 'Poora nateeja dekhein' });
+    expect(screen.getByRole('button', { name: 'Nayi jaanch shuru karein' })).toBeOnTheScreen();
     expect(screen.getByText('Abhi hospital jaayein')).toBeOnTheScreen();
     expect(screen.getByLabelText('Traffic light: red, abhi hospital jaayein')).toBeOnTheScreen();
     expect(within(screen.getByTestId('finished-card')).getByText('Turant')).toBeOnTheScreen();
@@ -1167,7 +1169,8 @@ describe('Care chat: choosing the smart chat', () => {
 
       await say('saans nahi aa rahi');
 
-      await screen.findByRole('button', { name: 'See the full result' });
+      // Written in Hinglish, so the finished card is in Hinglish.
+      await screen.findByRole('button', { name: 'Poora nateeja dekhein' });
       const card = screen.getByTestId('finished-card');
       expect(within(card).getByText('Turant')).toBeOnTheScreen();
       expect(screen.getByText(AI_TAG)).toBeOnTheScreen();

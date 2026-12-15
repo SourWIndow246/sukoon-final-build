@@ -52,3 +52,13 @@ export function progressLabel(lang: Lang, answered: number, expected: number): s
     `${expected} mein se ${done} sawaal ho gaye`,
   );
 }
+
+/** The finished card's way to the full result. */
+export function seeFullResult(lang: Lang): string {
+  return pick(lang, 'See the full result', 'पूरा नतीजा देखें', 'Poora nateeja dekhein');
+}
+
+/** The finished card's fresh start. */
+export function startNewCheckin(lang: Lang): string {
+  return pick(lang, 'Start a new check-in', 'नई जाँच शुरू करें', 'Nayi jaanch shuru karein');
+}

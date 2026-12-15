@@ -11,6 +11,8 @@ import ResultRoute from '../../app/result/[checkinId]';
 import { finishCheckin, getCheckin, setDoctorFeedback, startCheckin } from '../../src/db/checkins';
 import type { OpenDb } from '../../src/db/Db';
 import { saveMember } from '../../src/db/members';
+import { setSetting } from '../../src/db/settings';
+import { addMessage } from '../../src/db/checkins';
 import type { TriageSuggestion } from '../../src/domain/types';
 import { emergencyResult } from '../../src/domain/careCopy';
 import { member, suggestion } from '../db/fixtures';
@@ -61,6 +63,8 @@ async function openResult(checkinId: string) {
 beforeEach(async () => {
   db = await freshDb();
   await saveMember(db, papa);
+  // The result speaks the chat's language; these tests read it in English unless they say otherwise.
+  await setSetting(db, 'language', 'English');
 });
 
 afterEach(async () => {
@@ -251,5 +255,31 @@ describe('Result screen: what the doctor said', () => {
 
     expect(await screen.findByRole('button', { name: 'Doctor said: Agreed with Sukoon · Change' })).toBeOnTheScreen();
     expect(screen.getAllByText(/Practice result/).length).toBeGreaterThan(0);
+  });
+});
+
+describe('Result screen: in the language of the chat', () => {
+  it('reads in Hinglish when the person wrote in Hinglish, whatever Settings says', async () => {
+    const id = await startCheckin(db, 'papa', false);
+    await addMessage(db, id, { role: 'user', text: 'saans nahi aa rahi' });
+    await finishCheckin(db, id, emergencyResult('Hinglish'));
+    await openResult(id);
+
+    expect(await screen.findByRole('header', { name: 'Papa ka nateeja' })).toBeOnTheScreen();
+    expect(screen.getByLabelText('Traffic light: red, abhi hospital jaayein')).toBeOnTheScreen();
+    expect(screen.getByRole('button', { name: '112 par call karein' })).toBeOnTheScreen();
+    expect(screen.getByRole('header', { name: 'Saath kya le jaayein' })).toBeOnTheScreen();
+    expect(screen.queryByText('Call 112')).not.toBeOnTheScreen();
+  });
+
+  it('reads in Hindi when the chat was in Hindi', async () => {
+    await setSetting(db, 'language', 'Hindi');
+    const id = await finished(suggestion('green', { heading: 'घर पर आराम करें' }));
+    await openResult(id);
+
+    expect(await screen.findByRole('header', { name: 'Papa का नतीजा' })).toBeOnTheScreen();
+    expect(screen.getByLabelText('Traffic light: green, घर पर रहें और देखभाल करें')).toBeOnTheScreen();
+    expect(screen.getByRole('header', { name: 'घर पर क्या करें' })).toBeOnTheScreen();
+    expect(screen.getByRole('button', { name: 'डॉक्टर ने क्या कहा?' })).toBeOnTheScreen();
   });
 });

@@ -238,3 +238,17 @@ describe('ChatThread when Sukoon could not reply', () => {
     expect(screen.queryByRole('button', { name: 'Carry on with practice chat' })).not.toBeOnTheScreen();
   });
 });
+
+describe('ChatThread finished card', () => {
+  it.each([
+    ['English', 'See the full result', 'Start a new check-in'],
+    ['Hindi', 'पूरा नतीजा देखें', 'नई जाँच शुरू करें'],
+    ['Hinglish', 'Poora nateeja dekhein', 'Nayi jaanch shuru karein'],
+  ] as const)('speaks %s on its buttons, like the rest of the chat', async (lang, open, fresh) => {
+    const result = { light: 'green', heading: 'Rest at home', practice: true } as unknown as CareChat['result'];
+    await render(thread(chatWith({ lang, messages: QUESTION_ONE, result })));
+
+    expect(screen.getByRole('button', { name: open })).toBeOnTheScreen();
+    expect(screen.getByRole('button', { name: fresh })).toBeOnTheScreen();
+  });
+});

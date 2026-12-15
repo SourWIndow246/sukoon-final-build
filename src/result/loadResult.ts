@@ -1,15 +1,22 @@
 // What the result screen needs from the phone, read in one go.
 
 import type { Db } from '../db/Db';
-import { getCheckin, type Checkin } from '../db/checkins';
+import { readStartLanguage } from '../chat/careSession';
+import { getCheckin, messagesFor, type Checkin } from '../db/checkins';
 import { getMember } from '../db/members';
-import type { Member, TriageSuggestion } from '../domain/types';
+import { conversationLanguage } from '../domain/language';
+import type { Lang, Member, TriageSuggestion } from '../domain/types';
 
 export type FoundResult = {
   status: 'found';
   checkin: Checkin;
   member: Member;
   suggestion: TriageSuggestion;
+  /**
+   * The language the chat ended in, worked out the way the chat itself does (what the person wrote,
+   * from the language chosen in Settings), so the result is in the same language.
+   */
+  lang: Lang;
 };
 
 export type ResultData =
@@ -30,5 +37,7 @@ export async function loadResult(db: Db, checkinId: string): Promise<ResultData>
   const member = await getMember(db, checkin.memberId);
   if (member === null) return { status: 'missing' };
 
-  return { status: 'found', checkin, member, suggestion };
+  const said = (await messagesFor(db, checkinId)).filter((message) => message.role === 'user').map((message) => message.text);
+  const lang = conversationLanguage(said, await readStartLanguage(db));
+  return { status: 'found', checkin, member, suggestion, lang };
 }

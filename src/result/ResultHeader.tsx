@@ -3,7 +3,7 @@ import { ChevronLeft } from 'lucide-react-native';
 
 import { AI_RESULT_TAG } from '../ai/aiCopy';
 import { PRACTICE_RESULT } from '../chat/chatCopy';
-import type { Member } from '../domain/types';
+import type { Lang, Member } from '../domain/types';
 import { useTheme } from '../theme/ThemeProvider';
 import { tokens } from '../theme/tokens';
 import { Button } from '../ui/Button';
@@ -17,11 +17,13 @@ type ResultHeaderProps = {
   member: Member;
   /** The result came from the practice conversation, so it says so. Otherwise it came from the AI, and says that. */
   practice: boolean;
+  /** The language the chat was in. */
+  lang?: Lang;
   onBack: () => void;
 };
 
 /** Back, then whose result this is, with their face, and a tag saying whether it is practice or an AI suggestion. */
-export function ResultHeader({ member, practice, onBack }: ResultHeaderProps) {
+export function ResultHeader({ member, practice, lang = 'English', onBack }: ResultHeaderProps) {
   const { c } = useTheme();
 
   return (
@@ -31,7 +33,7 @@ export function ResultHeader({ member, practice, onBack }: ResultHeaderProps) {
         <FaceAvatar face={member.face} size={FACE_SIZE} />
         <View style={styles.words}>
           <Text variant="label" numberOfLines={2} accessibilityRole="header">
-            {resultFor(member.name)}
+            {resultFor(member.name, lang)}
           </Text>
           <View
             style={[styles.tag, { backgroundColor: c.raised, borderColor: c.line }]}

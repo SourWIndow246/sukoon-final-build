@@ -8,15 +8,8 @@ import { Button } from '../ui/Button';
 import { Chip } from '../ui/Chip';
 import { Sheet } from '../ui/Sheet';
 import { Text } from '../ui/Text';
-import {
-  DOCTOR_CANCEL,
-  DOCTOR_NOTE,
-  DOCTOR_SAVE,
-  DOCTOR_SHEET_HINT,
-  DOCTOR_SHEET_TITLE,
-  VERDICTS,
-  verdictLabel,
-} from './doctorCopy';
+import type { Lang } from '../domain/types';
+import { VERDICTS, askDoctor, doctorCancel, doctorNote, doctorSave, doctorSheetHint, verdictLabel } from './doctorCopy';
 
 type DoctorFeedbackSheetProps = {
   visible: boolean;
@@ -24,12 +17,22 @@ type DoctorFeedbackSheetProps = {
   current: DoctorFeedback | null;
   busy?: boolean;
   error?: string | null;
+  /** The language the chat was in. */
+  lang?: Lang;
   onSave: (feedback: { verdict: DoctorVerdict; note: string }) => void;
   onClose: () => void;
 };
 
 /** One of four answers and an optional note. Nothing is saved until Save. */
-export function DoctorFeedbackSheet({ visible, current, busy = false, error = null, onSave, onClose }: DoctorFeedbackSheetProps) {
+export function DoctorFeedbackSheet({
+  visible,
+  current,
+  busy = false,
+  error = null,
+  lang = 'English',
+  onSave,
+  onClose,
+}: DoctorFeedbackSheetProps) {
   const [verdict, setVerdict] = useState<DoctorVerdict | null>(current?.verdict ?? null);
   const [note, setNote] = useState(current?.note ?? '');
 
@@ -44,17 +47,17 @@ export function DoctorFeedbackSheet({ visible, current, busy = false, error = nu
     <Sheet visible={visible} onClose={onClose}>
       <View style={styles.sheet} testID="doctor-feedback-sheet">
         <Text variant="title" accessibilityRole="header">
-          {DOCTOR_SHEET_TITLE}
+          {askDoctor(lang)}
         </Text>
-        <Text muted>{DOCTOR_SHEET_HINT}</Text>
+        <Text muted>{doctorSheetHint(lang)}</Text>
         <View style={styles.choices}>
           {VERDICTS.map((option) => (
-            <Chip key={option} label={verdictLabel(option)} selected={verdict === option} onPress={() => setVerdict(option)} />
+            <Chip key={option} label={verdictLabel(option, lang)} selected={verdict === option} onPress={() => setVerdict(option)} />
           ))}
         </View>
         <TextField
-          accessibilityLabel={DOCTOR_NOTE}
-          placeholder={DOCTOR_NOTE}
+          accessibilityLabel={doctorNote(lang)}
+          placeholder={doctorNote(lang)}
           multiline
           maxLength={DOCTOR_NOTE_MAX}
           onChangeText={setNote}
@@ -62,12 +65,12 @@ export function DoctorFeedbackSheet({ visible, current, busy = false, error = nu
         />
         {error ? <Text accessibilityLiveRegion="polite">{error}</Text> : null}
         <Button
-          label={DOCTOR_SAVE}
+          label={doctorSave(lang)}
           loading={busy}
           disabled={verdict === null}
           onPress={() => verdict !== null && onSave({ verdict, note })}
         />
-        <Button label={DOCTOR_CANCEL} variant="secondary" onPress={onClose} />
+        <Button label={doctorCancel(lang)} variant="secondary" onPress={onClose} />
       </View>
     </Sheet>
   );
