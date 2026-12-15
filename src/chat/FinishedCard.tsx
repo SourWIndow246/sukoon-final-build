@@ -41,7 +41,7 @@ export function FinishedCard({ result, lang, busy, onOpenResult, onStartNew }: F
         <Text variant="title" accessibilityRole="header">
           {result.heading}
         </Text>
-        {result.light === 'red' ? <RedActions /> : null}
+        {result.light === 'red' ? <RedActions lang={lang} /> : null}
         <Button label={seeFullResult(lang)} onPress={onOpenResult} />
       </Card>
       <Button label={startNewCheckin(lang)} variant="secondary" disabled={busy} onPress={onStartNew} />

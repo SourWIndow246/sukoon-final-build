@@ -1,15 +1,15 @@
 // What the result lists, card by card. The engine's words go in untouched; this only decides which
 // cards there are, in what order, and what they are called.
 
-import type { TriageSuggestion } from '../domain/types';
+import type { Lang, TriageSuggestion } from '../domain/types';
 import {
-  HOW_TO_WATCH,
-  TAKE_ALONG,
-  TAKE_ALONG_ITEMS,
-  WATCH_FOR,
-  WHO_TO_SEE,
-  WHY,
   doTitle,
+  howToWatchTitle,
+  takeAlongItems,
+  takeAlongTitle,
+  watchForTitle,
+  whoToSeeTitle,
+  whyTitle,
 } from './resultCopy';
 
 export type Section = {
@@ -24,16 +24,17 @@ export type Section = {
 
 /**
  * The cards under the heading, top to bottom: why, what to do, (red) what to take along, what to
- * watch for, how to watch it, and who to see. A card with nothing in it is left out.
+ * watch for, how to watch it, and who to see. A card with nothing in it is left out. The titles are
+ * in `lang`, the language the chat was in.
  */
-export function resultSections(s: TriageSuggestion): Section[] {
+export function resultSections(s: TriageSuggestion, lang: Lang = 'English'): Section[] {
   const all: Section[] = [
-    { key: 'why', title: WHY, items: s.reasons, bullets: true },
-    { key: 'do', title: doTitle(s.light), items: s.doNow, bullets: true },
-    { key: 'take-along', title: TAKE_ALONG, items: s.light === 'red' ? TAKE_ALONG_ITEMS : [], bullets: true },
-    { key: 'watch', title: WATCH_FOR, items: s.watchFor, bullets: true },
-    { key: 'how', title: HOW_TO_WATCH, items: s.howToWatch, bullets: true },
-    { key: 'doctor', title: WHO_TO_SEE, items: [s.doctor], bullets: false },
+    { key: 'why', title: whyTitle(lang), items: s.reasons, bullets: true },
+    { key: 'do', title: doTitle(s.light, lang), items: s.doNow, bullets: true },
+    { key: 'take-along', title: takeAlongTitle(lang), items: s.light === 'red' ? takeAlongItems(lang) : [], bullets: true },
+    { key: 'watch', title: watchForTitle(lang), items: s.watchFor, bullets: true },
+    { key: 'how', title: howToWatchTitle(lang), items: s.howToWatch, bullets: true },
+    { key: 'doctor', title: whoToSeeTitle(lang), items: [s.doctor], bullets: false },
   ];
   return all
     .map((section) => ({ ...section, items: section.items.filter((item) => item.trim() !== '') }))

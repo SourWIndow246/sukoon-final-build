@@ -1,14 +1,14 @@
 import { StyleSheet, View } from 'react-native';
 import { FileText } from 'lucide-react-native';
 
-import type { TriageSuggestion } from '../domain/types';
+import type { Lang, TriageSuggestion } from '../domain/types';
 import { useTheme } from '../theme/ThemeProvider';
 import { tokens } from '../theme/tokens';
 import { Button } from '../ui/Button';
 import { Card } from '../ui/Card';
 import { Rise } from '../ui/Rise';
 import { Text } from '../ui/Text';
-import { EXPORT_FOR_DOCTOR } from './resultCopy';
+import { exportForDoctor } from './resultCopy';
 import { resultSections, type Section } from './resultSections';
 
 const BULLET = tokens.space[1];
@@ -40,6 +40,8 @@ function SectionCard({ section }: { section: Section }) {
 
 type ResultCardsProps = {
   suggestion: TriageSuggestion;
+  /** The language the chat was in; the card titles follow it. */
+  lang?: Lang;
   /** How long to hold the whole group back, so it rises once the needle has settled. */
   afterMs: number;
   onExport: () => void;
@@ -52,8 +54,8 @@ type ResultCardsProps = {
  *
  * Returns the blocks as siblings, so the screen's own spacing sits between them.
  */
-export function ResultCards({ suggestion, afterMs, onExport }: ResultCardsProps) {
-  const sections = resultSections(suggestion);
+export function ResultCards({ suggestion, lang = 'English', afterMs, onExport }: ResultCardsProps) {
+  const sections = resultSections(suggestion, lang);
 
   return (
     <>
@@ -68,7 +70,7 @@ export function ResultCards({ suggestion, afterMs, onExport }: ResultCardsProps)
         </Rise>
       ))}
       <Rise index={sections.length + 1} afterMs={afterMs} testID="result-export">
-        <Button label={EXPORT_FOR_DOCTOR} variant="secondary" icon={FileText} onPress={onExport} />
+        <Button label={exportForDoctor(lang)} variant="secondary" icon={FileText} onPress={onExport} />
       </Rise>
     </>
   );
