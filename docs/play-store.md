@@ -43,6 +43,24 @@ checked on 6 November 2026; Google changes them often, so read each form's own h
 6. **Before real users arrive** (see "Server" below): switch off Gemini's free tier, and set up an email
    sender for sign-in codes.
 
+### Google sign-in setup
+Outside the code, the developer must do these once. It costs nothing: Google sign-in and Supabase's
+Google provider are both free.
+
+1. **Google Cloud Console → APIs & Services → Credentials.** Set up the consent screen as
+   "External", with app name Sukoon, a support email, and the privacy policy URL
+   https://sourwindow246.github.io/sukoon-privacy/. Then create:
+   - One **Web application** OAuth client. Its client id goes in `.env` as
+     `EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID` and in Supabase. Its client secret goes only into Supabase.
+   - **Android** OAuth clients, one per package name and signing certificate SHA-1:
+     `in.sukoon.app` with the upload key's SHA-1, and again with Play App Signing's SHA-1 (Play
+     Console → Test and release → App integrity); and `in.sukoon.finalbuild` (preview builds) with the
+     debug keystore's SHA-1. Get a SHA-1 with `keytool -list -v -keystore <file> -alias <alias>`.
+     Never share the key file or its passwords.
+2. **Supabase dashboard → Authentication → Sign In / Providers → Google.** Enable it. Client ID = the
+   Web client id, and add the Android client ids to the same comma-separated list ("Authorized Client
+   IDs"). Client Secret = the Web client's secret. Leave "Skip nonce check" off.
+
 ## Server, before going public
 
 - **Gemini free tier**: Google's free terms do not allow personal or health data, and say Google may use
@@ -119,7 +137,8 @@ checked on 6 November 2026; Google changes them often, so read each form's own h
 
 | Data type | Required? | Why | Notes |
 |---|---|---|---|
-| Personal info → Email address | Required | Account management | For sign-in. |
+| Personal info → Email address | Required | Account management | For sign-in (email code or Google). |
+| Personal info → Name | Optional | Account management | Only when signing in with Google; Google shares it at sign-in. |
 | Health and fitness → Health info | Optional | App functionality | Smart chat and prescription reading, only after consent; sent to Groq / Gemini as service providers. |
 | Messages → Other in-app messages (or App activity → Other user-generated content) | Optional | App functionality | The chat conversation, for the smart chat. |
 | Photos and videos → Photos | Optional | App functionality | Prescription photos, only when the person asks Sukoon to read one. |
@@ -142,7 +161,7 @@ checked on 6 November 2026; Google changes them often, so read each form's own h
 - **Content rating** (IARC questionnaire): no violence, sexual content, gambling or user-to-user
   sharing; mentions health topics. Expect a rating of "Everyone" / "3+" with no special descriptors.
 - **Ads**: No ads. **News app**: No. **Government app**: No. **Financial features**: None.
-- **App access**: sign-in uses an emailed code. Give reviewers a way in: a test email address you
+- **App access**: reviewers can sign in with Google or with an emailed code. Give reviewers a way in: a test email address you
   control, with instructions to ask you for the code, or a reviewer account if Play asks for one.
 - **AI-generated content**: say the app uses AI to suggest triage questions and results, with in-app
   reporting ("Report a reply") and safety filters that block medicine doses.

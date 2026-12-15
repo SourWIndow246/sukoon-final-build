@@ -70,6 +70,11 @@ export type Tokens = {
     toast: number;
     /** Gap in ms between one tile starting to arrive and the next. */
     stagger: number;
+    /**
+     * One beat of something that repeats while the app waits or listens (the typing dots, the ring
+     * round the microphone), in ms. Brisk enough to read as busy, never a slow sway.
+     */
+    loop: number;
   };
   /** Minimum touch target in dp. */
   touch: number;
@@ -152,6 +157,7 @@ export const tokens: Tokens = {
     pressScale: 0.97,
     toast: 5000,
     stagger: 60,
+    loop: 1200,
   },
   touch: 48,
   border: { hair: 1, strong: 2 },

@@ -10,12 +10,18 @@ import { SessionProvider, useSession } from '../../src/auth/SessionProvider';
 import { secureStorage } from '../../src/auth/secureStorage';
 import { AUTH_STORAGE_KEY } from '../../src/auth/supabase';
 import { forgetAccountOnPhone } from '../../src/account/forgetOnPhone';
+import {
+  clearGoogleCredentialState,
+  isGoogleSignInAvailable,
+  requestGoogleCredential,
+} from '../../src/auth/googleSignIn';
 
 type AuthListener = (event: string, session: { user: { id: string } } | null) => void;
 
 const mockAuth = {
   signInWithOtp: jest.fn(),
   verifyOtp: jest.fn(),
+  signInWithIdToken: jest.fn(),
   signOut: jest.fn(),
   onAuthStateChange: jest.fn(),
   startAutoRefresh: jest.fn(),
@@ -26,6 +32,11 @@ const mockFunctions = { invoke: jest.fn() };
 
 jest.mock('@supabase/supabase-js', () => ({ createClient: jest.fn(() => ({ auth: mockAuth, functions: mockFunctions })) }));
 jest.mock('../../src/account/forgetOnPhone', () => ({ forgetAccountOnPhone: jest.fn(async () => undefined) }));
+jest.mock('../../src/auth/googleSignIn', () => ({
+  isGoogleSignInAvailable: jest.fn(),
+  requestGoogleCredential: jest.fn(),
+  clearGoogleCredentialState: jest.fn(),
+}));
 jest.mock('react-native-url-polyfill/auto', () => ({}));
 jest.mock('../../src/auth/secureStorage', () => ({
   secureStorage: { getItem: jest.fn(), setItem: jest.fn(), removeItem: jest.fn() },
@@ -37,6 +48,9 @@ const mockRemoveItem = secureStorage.removeItem as jest.Mock;
 const NO_SIGNAL = "Couldn't reach the server. Check your internet and try again.";
 const TOO_MANY = 'Too many tries. Please wait a minute, then try again.';
 const BAD_EMAIL = "That email doesn't look right. Check it and try again.";
+const NO_GOOGLE_ACCOUNT =
+  "There's no Google account on this phone. Add one in your phone's Settings, or use email instead.";
+const GOOGLE_FAILED = "Couldn't sign in with Google. Please try again, or use email instead.";
 const NOT_SET_UP = "Sign-in isn't set up on this build yet.";
 
 let listener: AuthListener;
@@ -65,6 +79,8 @@ beforeEach(() => {
   jest.resetAllMocks();
   (createClient as jest.Mock).mockReturnValue({ auth: mockAuth, functions: mockFunctions });
   (forgetAccountOnPhone as jest.Mock).mockResolvedValue(undefined);
+  (isGoogleSignInAvailable as jest.Mock).mockReturnValue(false);
+  (clearGoogleCredentialState as jest.Mock).mockResolvedValue(undefined);
   jest.spyOn(AppState, 'addEventListener').mockReturnValue({ remove: jest.fn() });
   process.env.EXPO_PUBLIC_SUPABASE_URL = 'https://example.supabase.co';
   process.env.EXPO_PUBLIC_SUPABASE_ANON_KEY = 'anon-key';
@@ -289,6 +305,114 @@ describe('verify', () => {
   });
 });
 
+describe('Google sign-in', () => {
+  const pick = requestGoogleCredential as jest.Mock;
+
+  it('is offered only when the build has the Google picker and Supabase is set up', async () => {
+    (isGoogleSignInAvailable as jest.Mock).mockReturnValue(true);
+    expect((await mountSession()).result.current.googleSignInAvailable).toBe(true);
+  });
+
+  it('is not offered when the build has no Google picker', async () => {
+    expect((await mountSession()).result.current.googleSignInAvailable).toBe(false);
+  });
+
+  it('is not offered without Supabase settings, even with the picker', async () => {
+    (isGoogleSignInAvailable as jest.Mock).mockReturnValue(true);
+    delete process.env.EXPO_PUBLIC_SUPABASE_URL;
+    delete process.env.EXPO_PUBLIC_SUPABASE_ANON_KEY;
+    expect((await mountSession()).result.current.googleSignInAvailable).toBe(false);
+  });
+
+  it('signs in with provider google, the token and the raw nonce', async () => {
+    pick.mockResolvedValue({ token: 'id-token', nonce: 'raw-nonce' });
+    mockAuth.signInWithIdToken.mockResolvedValue({ data: { session: { user: { id: 'user-g' } } }, error: null });
+    const view = await mountSession();
+
+    await act(() => view.result.current.signInWithGoogle());
+
+    expect(mockAuth.signInWithIdToken).toHaveBeenCalledWith({
+      provider: 'google',
+      token: 'id-token',
+      nonce: 'raw-nonce',
+    });
+    expect(view.result.current.userId).toBe('user-g');
+  });
+
+  it('does nothing, with no error, when the picker is closed', async () => {
+    pick.mockResolvedValue(null);
+    const view = await mountSession();
+
+    await act(() => view.result.current.signInWithGoogle());
+
+    expect(mockAuth.signInWithIdToken).not.toHaveBeenCalled();
+    expect(view.result.current.userId).toBeNull();
+  });
+
+  it('says so plainly when the phone has no Google account', async () => {
+    pick.mockRejectedValue(Object.assign(new Error('native wording'), { code: 'ERR_NO_GOOGLE_ACCOUNT' }));
+    const view = await mountSession();
+
+    await expect(view.result.current.signInWithGoogle()).rejects.toThrow(NO_GOOGLE_ACCOUNT);
+    expect(view.result.current.userId).toBeNull();
+  });
+
+  it('says there is no signal when the network fails', async () => {
+    pick.mockResolvedValue({ token: 't', nonce: 'n' });
+    mockAuth.signInWithIdToken.mockResolvedValue({ data: { session: null }, error: authError('AuthRetryableFetchError', 0) });
+    const view = await mountSession();
+
+    await expect(view.result.current.signInWithGoogle()).rejects.toThrow(NO_SIGNAL);
+  });
+
+  it('says it is not set up when the Google provider is switched off', async () => {
+    pick.mockResolvedValue({ token: 't', nonce: 'n' });
+    mockAuth.signInWithIdToken.mockResolvedValue({
+      data: { session: null },
+      error: authError('AuthApiError', 400, 'provider_disabled'),
+    });
+    const view = await mountSession();
+
+    await expect(view.result.current.signInWithGoogle()).rejects.toThrow(NOT_SET_UP);
+  });
+
+  it('says too many tries on a rate limit', async () => {
+    pick.mockResolvedValue({ token: 't', nonce: 'n' });
+    mockAuth.signInWithIdToken.mockResolvedValue({ data: { session: null }, error: authError('AuthApiError', 429) });
+    const view = await mountSession();
+
+    await expect(view.result.current.signInWithGoogle()).rejects.toThrow(TOO_MANY);
+  });
+
+  it('never shows raw wording, from the server or from the phone', async () => {
+    const view = await mountSession();
+
+    pick.mockResolvedValue({ token: 't', nonce: 'n' });
+    mockAuth.signInWithIdToken.mockResolvedValue({
+      data: { session: null },
+      error: authError('AuthApiError', 400, 'bad_id_token', 'Unacceptable audience in id_token'),
+    });
+    await expect(view.result.current.signInWithGoogle()).rejects.toThrow(GOOGLE_FAILED);
+
+    pick.mockRejectedValue(new Error('GetCredentialException: raw native wording'));
+    await expect(view.result.current.signInWithGoogle()).rejects.toThrow(GOOGLE_FAILED);
+
+    mockAuth.signInWithIdToken.mockResolvedValue({ data: { session: null }, error: null });
+    pick.mockResolvedValue({ token: 't', nonce: 'n' });
+    await expect(view.result.current.signInWithGoogle()).rejects.toThrow(GOOGLE_FAILED);
+    expect(view.result.current.userId).toBeNull();
+  });
+
+  it('fails with the set-up message when the build has no Supabase settings', async () => {
+    delete process.env.EXPO_PUBLIC_SUPABASE_URL;
+    delete process.env.EXPO_PUBLIC_SUPABASE_ANON_KEY;
+    const view = await mountSession();
+
+    await expect(view.result.current.signInWithGoogle()).rejects.toThrow(NOT_SET_UP);
+    expect(pick).not.toHaveBeenCalled();
+  });
+});
+
 describe('signOut', () => {
   it('signs out of this phone and reports nobody', async () => {
     savedSession('user-1');
@@ -309,6 +433,17 @@ describe('signOut', () => {
     await act(() => view.result.current.signOut());
 
     expect(mockRemoveItem).toHaveBeenCalledWith(AUTH_STORAGE_KEY);
+    expect(view.result.current.userId).toBeNull();
+  });
+
+  it('makes Google ask again next time, and still finishes if that fails', async () => {
+    savedSession('user-1');
+    (clearGoogleCredentialState as jest.Mock).mockRejectedValue(new Error('native failure'));
+    const view = await mountSession();
+
+    await act(() => view.result.current.signOut());
+
+    expect(clearGoogleCredentialState).toHaveBeenCalledTimes(1);
     expect(view.result.current.userId).toBeNull();
   });
 });
@@ -334,6 +469,7 @@ describe('deleteAccount', () => {
     expect(view.result.current.userId).toBeNull();
     // The server's account is gone, so the phone's own sign-out is all that is left to do.
     expect(mockAuth.signOut).toHaveBeenCalledWith({ scope: 'local' });
+    expect(clearGoogleCredentialState).toHaveBeenCalledTimes(1);
   });
 
   it('keeps everything, and says so plainly, when the server could not be reached', async () => {
