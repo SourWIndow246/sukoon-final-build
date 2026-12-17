@@ -109,11 +109,11 @@ describe('ListeningRing', () => {
 });
 
 describe('Wordmark', () => {
-  it('says the name, with the heartbeat line hidden from screen readers', async () => {
+  it('says the name, with the roof mark hidden from screen readers', async () => {
     await render(themed(<Wordmark />));
 
-    expect(screen.getByText('sukoon.')).toBeOnTheScreen();
-    expect(screen.getByTestId('wordmark-beat', { includeHiddenElements: true }).props.importantForAccessibility).toBe('no-hide-descendants');
+    expect(screen.getByText('sukoon')).toBeOnTheScreen();
+    expect(screen.getByTestId('wordmark-roof', { includeHiddenElements: true }).props.importantForAccessibility).toBe('no-hide-descendants');
   });
 });
 
