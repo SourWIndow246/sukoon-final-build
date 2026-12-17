@@ -17,8 +17,22 @@ const { expo } = config;
 /** SHA-256 of a file in the project. */
 const hashOf = (path: string) => createHash('sha256').update(readFileSync(join(root, path))).digest('hex');
 
-/** The reference app's icon (C:\D\sukoon\assets\icon.png and adaptive-icon.png, the same picture). */
-const SUKOON_ICON = '1fb3913321ffef4fff22b7b287c8263121ef38e6012f4d3ea67f4e9ad0666cdc';
+/**
+ * The Sukoon roof-and-light icon set (2026-12-17). Source artwork: founder/logo/launch in the old
+ * sukoon repo; a changed picture must be a deliberate change here too.
+ */
+const ICONS = {
+  /** Cream roof and amber light on a full green square. */
+  icon: 'fc095c8c8f8af5b009ed157881e1b75aed3a440971326f46b65173ea3b866da9',
+  /** The same mark on a transparent layer, inside Android's adaptive-icon safe zone. */
+  adaptive: 'a5a20cfdfa5a78761c6af1bcf358294e6846e4a0c9fe0d7c5442c48ab3c35a51',
+  /** One-colour version for Android 13 themed icons. */
+  monochrome: '77e277a3120d9ccedaa156b68c6bd37daf75126eeaa8e8aef747e9d68e5d20e0',
+  /** The mark alone, cream and amber, for the dark start-up screen. */
+  splash: '86b92b2e46ae91c3ddbbedf423e6c6521eb5118cfc559a2feef88a51ae383235',
+};
+/** The icon background: the brand green, the light theme's primary. */
+const ICON_BACKGROUND = '#0B5D4B';
 /** Expo's blue placeholder pictures, which must not ship. */
 const EXPO_PLACEHOLDERS = [
   '119462bb78eb240a65c869fc067ee599639b3cb5a41953f25c07b17d2a8c7e0f', // icon.png
@@ -57,26 +71,35 @@ describe('app.json', () => {
 
 // Final review M2: the judges' first sight of the app was Expo's blue placeholder.
 describe('the icon and splash', () => {
-  it('uses the Sukoon heart for the app icon', () => {
+  it('uses the Sukoon roof-and-light icon for the app icon', () => {
     expect(expo.icon).toBe('./assets/icon.png');
-    expect(hashOf(expo.icon)).toBe(SUKOON_ICON);
+    expect(hashOf(expo.icon)).toBe(ICONS.icon);
   });
 
-  it('uses the Sukoon heart for the Android adaptive icon, with no Expo layers left over', () => {
+  it('builds the Android adaptive icon from the roof mark on the brand green, with a themed-icon layer', () => {
     expect(adaptiveIcon.foregroundImage).toBe('./assets/adaptive-icon.png');
-    expect(hashOf(adaptiveIcon.foregroundImage)).toBe(SUKOON_ICON);
+    expect(hashOf(adaptiveIcon.foregroundImage)).toBe(ICONS.adaptive);
+    expect(adaptiveIcon.monochromeImage).toBe('./assets/monochrome-icon.png');
+    expect(hashOf(adaptiveIcon.monochromeImage)).toBe(ICONS.monochrome);
     expect(adaptiveIcon.backgroundImage).toBeUndefined();
-    expect(adaptiveIcon.monochromeImage).toBeUndefined();
+    expect(adaptiveIcon.backgroundColor).toBe(ICON_BACKGROUND);
+    expect(tokens.color.light.primary).toBe(ICON_BACKGROUND);
   });
 
-  it('shows the heart on the dark background colour while the app starts', () => {
+  it('shows the roof mark on the dark background colour while the app starts', () => {
     expect(splash).toBeDefined();
-    expect(splash?.image).toBe('./assets/icon.png');
+    expect(splash?.image).toBe('./assets/splash-icon.png');
+    expect(hashOf(splash?.image as string)).toBe(ICONS.splash);
     expect(splash?.backgroundColor).toBe(tokens.color.dark.bg);
   });
 
   it('points only at pictures that exist and are not Expo placeholders', () => {
-    for (const path of [expo.icon, adaptiveIcon.foregroundImage, splash?.image as string]) {
+    for (const path of [
+      expo.icon,
+      adaptiveIcon.foregroundImage,
+      adaptiveIcon.monochromeImage,
+      splash?.image as string,
+    ]) {
       expect({ path, exists: existsSync(join(root, path)) }).toEqual({ path, exists: true });
       expect(EXPO_PLACEHOLDERS).not.toContain(hashOf(path));
     }

@@ -112,8 +112,9 @@ const light: Palette = {
   line: '#E0E6DE',
   text: '#213D35',
   textMuted: '#596A60',
-  accent: '#0F6E56',
-  primary: '#0F6E56',
+  // Brand green, the same as the app icon's background. The green lamp below keeps its own value.
+  accent: '#0B5D4B',
+  primary: '#0B5D4B',
   onPrimary: '#FFFFFF',
   onHero: '#FFFFFF',
   green: '#0F6E56',
