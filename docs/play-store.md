@@ -167,5 +167,7 @@ Google provider are both free.
   reporting ("Report a reply") and safety filters that block medicine doses.
 
 ### Store graphics you still need
-- App icon 512×512 PNG (from `assets/icon.png`), feature graphic 1024×500, and 2–8 phone screenshots
-  (Family, a chat, a result, History, Settings). Hindi or Hinglish screenshots help in India.
+- Ready: app icon 512×512 (`docs/store/icon-512.png`) and feature graphic 1024×500
+  (`docs/store/feature-graphic.png`), both from the roof-and-light logo.
+- Still needed: 2–8 phone screenshots (Family, a chat, a result, History, Settings). Hindi or
+  Hinglish screenshots help in India.

@@ -13,8 +13,9 @@
       "versionCode": 14,
       "allowBackup": false,
       "adaptiveIcon": {
-        "backgroundColor": "#0F6E56",
-        "foregroundImage": "./assets/adaptive-icon.png"
+        "backgroundColor": "#0B5D4B",
+        "foregroundImage": "./assets/adaptive-icon.png",
+        "monochromeImage": "./assets/monochrome-icon.png"
       },
       "predictiveBackGestureEnabled": false,
       "blockedPermissions": [
@@ -31,7 +32,7 @@
         "expo-splash-screen",
         {
           "backgroundColor": "#0F1A16",
-          "image": "./assets/icon.png",
+          "image": "./assets/splash-icon.png",
           "imageWidth": 200
         }
       ],

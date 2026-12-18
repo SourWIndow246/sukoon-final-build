@@ -15,6 +15,8 @@ export type Palette = {
   onPrimary: string;
   /** Text and icons placed on `hero`. */
   onHero: string;
+  /** The warm light in the Sukoon mark. Decoration only: never text, never a lamp. */
+  glow: string;
   /** Traffic-light lamps. */
   green: string;
   yellow: string;
@@ -99,6 +101,7 @@ const dark: Palette = {
   primary: '#2E7D5F',
   onPrimary: '#FFFFFF',
   onHero: '#EEF5F0',
+  glow: '#F2A33A',
   green: '#4CC38A',
   yellow: '#E8B84A',
   red: '#E0625A',
@@ -112,10 +115,12 @@ const light: Palette = {
   line: '#E0E6DE',
   text: '#213D35',
   textMuted: '#596A60',
-  accent: '#0F6E56',
-  primary: '#0F6E56',
+  // Brand green, the same as the app icon's background. The green lamp below keeps its own value.
+  accent: '#0B5D4B',
+  primary: '#0B5D4B',
   onPrimary: '#FFFFFF',
   onHero: '#FFFFFF',
+  glow: '#F2A33A',
   green: '#0F6E56',
   yellow: '#B07A12',
   red: '#A32D2D',
