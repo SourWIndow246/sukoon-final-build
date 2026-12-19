@@ -113,7 +113,7 @@ describe('TrafficLight with a result', () => {
   it.each([
     ['red', 'Go to hospital now', 'Traffic light: red, go to hospital now'],
     ['yellow', 'Watch closely', 'Traffic light: yellow, watch closely'],
-    ['green', 'Stay at home and care', 'Traffic light: green, stay at home and care'],
+    ['green', 'No danger sign in your answers. Keep watching.', 'Traffic light: green, no danger sign in your answers. keep watching.'],
   ] as const)('names the %s light for a screen reader', async (light, headline, spoken) => {
     await renderLight({ light, label: headline, sub: 'Practice result' });
 

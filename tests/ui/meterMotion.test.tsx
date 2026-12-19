@@ -83,7 +83,7 @@ describe('Meter dial', () => {
   });
 
   it.each([
-    ['green', 'Meter: stay at home and care'],
+    ['green', 'Meter: no danger sign in your answers. keep watching.'],
     ['yellow', 'Meter: watch closely'],
     ['red', 'Meter: go to hospital now'],
   ] as const)('reads as one thing to a screen reader for %s', async (light, spoken) => {

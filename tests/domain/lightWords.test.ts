@@ -31,7 +31,7 @@ describe('lightLabel', () => {
 
 describe('lightHeadline', () => {
   it('says what to do, in plain English', () => {
-    expect(lightHeadline('green', 'English')).toBe('Stay at home and care');
+    expect(lightHeadline('green', 'English')).toBe('No danger sign in your answers. Keep watching.');
     expect(lightHeadline('yellow', 'English')).toBe('Watch closely');
     expect(lightHeadline('red', 'English')).toBe('Go to hospital now');
   });

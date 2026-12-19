@@ -125,7 +125,7 @@ describe('Result: who and what', () => {
   it.each([
     ['red', 'Go to hospital now', 'Meter: go to hospital now'],
     ['yellow', 'Watch closely', 'Meter: watch closely'],
-    ['green', 'Stay at home and care', 'Meter: stay at home and care'],
+    ['green', 'No danger sign in your answers. Keep watching.', 'Meter: no danger sign in your answers. keep watching.'],
   ] as const)('lights the %s lamp and points the meter at it', async (light, headline, meter) => {
     await renderResult(light);
 
