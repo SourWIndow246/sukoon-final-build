@@ -535,8 +535,8 @@ describe('Care chat: finishing', () => {
     await openPapa();
     await runToGreen();
 
-    expect(screen.getByLabelText('Traffic light: green, stay at home and care')).toBeOnTheScreen();
-    expect(screen.getByText('Stay at home and care')).toBeOnTheScreen();
+    expect(screen.getByLabelText('Traffic light: green, no danger sign in your answers. keep watching.')).toBeOnTheScreen();
+    expect(screen.getByText('No danger sign in your answers. Keep watching.')).toBeOnTheScreen();
     expect(screen.getByText('Practice result')).toBeOnTheScreen();
     expect(screen.queryByTestId('composer-input')).not.toBeOnTheScreen();
     expect(screen.queryByRole('button', { name: 'Send' })).not.toBeOnTheScreen();

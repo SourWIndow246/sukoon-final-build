@@ -25,7 +25,13 @@ export function lightLabel(light: Light | null, lang: Lang): string {
 export function lightHeadline(light: Light, lang: Lang): string {
   switch (light) {
     case 'green':
-      return pick(lang, 'Stay at home and care', 'घर पर रहें और देखभाल करें', 'Ghar par rahein aur dekhbhal karein');
+      // Says what was found, not that the person is fine: green is never an all-clear.
+      return pick(
+        lang,
+        'No danger sign in your answers. Keep watching.',
+        'जवाबों में ख़तरे का कोई संकेत नहीं। तबीयत देखते रहें।',
+        'Jawabon mein khatre ka koi sanket nahi. Tabiyat dekhte rahein.',
+      );
     case 'yellow':
       return pick(lang, 'Watch closely', 'ध्यान से नज़र रखें', 'Dhyan se nazar rakhein');
     case 'red':

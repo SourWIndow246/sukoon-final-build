@@ -74,7 +74,7 @@ afterEach(async () => {
 
 describe('Result screen: a finished check-in', () => {
   it.each([
-    ['green', 'Stay at home and care'],
+    ['green', 'No danger sign in your answers. Keep watching.'],
     ['yellow', 'Watch closely'],
     ['red', 'Go to hospital now'],
   ] as const)('opens the %s result for Papa, with the lamp, the meter and the engine words', async (light, headline) => {
@@ -278,7 +278,7 @@ describe('Result screen: in the language of the chat', () => {
     await openResult(id);
 
     expect(await screen.findByRole('header', { name: 'Papa का नतीजा' })).toBeOnTheScreen();
-    expect(screen.getByLabelText('Traffic light: green, घर पर रहें और देखभाल करें')).toBeOnTheScreen();
+    expect(screen.getByLabelText('Traffic light: green, जवाबों में ख़तरे का कोई संकेत नहीं। तबीयत देखते रहें।')).toBeOnTheScreen();
     expect(screen.getByRole('header', { name: 'घर पर क्या करें' })).toBeOnTheScreen();
     expect(screen.getByRole('button', { name: 'डॉक्टर ने क्या कहा?' })).toBeOnTheScreen();
   });
