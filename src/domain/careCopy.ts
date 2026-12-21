@@ -185,6 +185,19 @@ export function pleaseTapBestLine(lang: Lang): string {
   );
 }
 
+/** Asked once when a baby under one has a fever: under 3 months it is an emergency. Yes is first, then No. */
+export function infantAgeQuestion(lang: Lang): { message: string; options: string[] } {
+  return {
+    message: pick(
+      lang,
+      'Is the baby less than 3 months old?',
+      'क्या बच्चा 3 महीने से छोटा है?',
+      'Kya bachcha 3 mahine se chhota hai?',
+    ),
+    options: pick(lang, ['Yes', 'No'], ['हाँ', 'नहीं'], ['Haan', 'Nahi']),
+  };
+}
+
 /** Asked after "I will describe them / it": the next reply is the description. */
 export function ownWordsLine(lang: Lang): string {
   return pick(lang, 'Please tell me in your own words.', 'कृपया अपने शब्दों में बताइए।', 'Kripya apne shabdon mein bataiye.');

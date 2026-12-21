@@ -82,7 +82,8 @@ describe('validateRequest', () => {
     };
     const out = validateRequest(body);
     expect(typeof out).not.toBe('string');
-    expect(out).toEqual(body);
+    // Everything but the doctor's name, which an older app still sends and nobody needs.
+    expect(out).toEqual({ ...body, prescription: { visitDate: '2026-10-20', medicines: ['Metformin'] } });
   });
 
   it('accepts a request with only the required parts', () => {
@@ -373,7 +374,7 @@ describe('geminiBody', () => {
     expect(context).toContain('feels like 41');
     expect(context).toContain('humidity 55%');
     expect(context).toContain('Latest prescription: 2026-10-20');
-    expect(context).toContain('Dr Rao');
+    expect(context).not.toContain('Dr Rao'); // the doctor's name is not needed to triage
     expect(context).toContain('Metformin, Amlodipine');
     expect(context).toContain('Last check-in: 2026-10-25');
     expect(context).toContain('Cough');
@@ -668,6 +669,9 @@ const HINDI_NUMBER_LINES = [
   'सांस फूले तो 108 पर कॉल करें',
 ];
 
+// A real medicine keeps its number even when the number is 112 or 108.
+const MEDICINE_NOT_EMERGENCY = ['Thyronorm 112 subah', 'Thyronorm 112', 'Crocin 108'];
+
 const MUST_KEEP = [
   ...HINDI_NUMBER_LINES,
   'Is she taking Crocin?',
@@ -682,6 +686,13 @@ const MUST_KEEP = [
   'आराम करें',
   '112 पर कॉल करें',
   'कॉल 112',
+  'Turant 112 par call karein',
+  'Abhi 108 par ambulance bulayein',
+  'Ambulance 108 bulayein',
+  'Emergency 112',
+  'Seedha 108 par phone karein',
+  'Bukhar 102 se upar ho',
+  'Oxygen 92 se kam ho',
   'एम्बुलेंस 108 बुलाएँ',
   'उम्र 62 साल',
   'बुखार 101',
@@ -690,6 +701,10 @@ const MUST_KEEP = [
 
 describe('DOSE_ANY (result lines)', () => {
   it.each(MUST_DROP)('matches %j', (line) => {
+    expect(DOSE_ANY.test(line)).toBe(true);
+  });
+
+  it.each(MEDICINE_NOT_EMERGENCY)('still matches %j', (line) => {
     expect(DOSE_ANY.test(line)).toBe(true);
   });
 

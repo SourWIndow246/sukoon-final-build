@@ -387,7 +387,7 @@ describe('smart (AI) check-ins', () => {
 
     expect(model.mock.calls[0][0].prescription).toEqual({
       visitDate: '2026-10-12',
-      doctor: 'Dr Sharma',
+      doctor: '', // the doctor's name stays on the phone
       medicines: ['Paracetamol', 'Cetirizine'],
     });
   });

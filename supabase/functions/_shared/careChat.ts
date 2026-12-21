@@ -21,7 +21,7 @@ export type ChatRequest = {
   lang: ChatLang;
   profile: ChatProfile;
   weather?: { tempC: number; feelsLikeC: number; humidity: number };
-  prescription?: { visitDate: string; doctor: string; medicines: string[] };
+  prescription?: { visitDate: string; doctor?: string; medicines: string[] };
   lastCheckin?: { complaint: string; light: Light; endedAt: string };
   transcript: { role: 'user' | 'assistant'; text: string }[];
 };
@@ -156,10 +156,11 @@ export function validateRequest(body: unknown): ChatRequest | string {
   if (body.prescription !== undefined) {
     const rx = body.prescription;
     const rxMedicines = isObj(rx) ? cleanList(rx.medicines) : null;
-    if (!isObj(rx) || typeof rx.visitDate !== 'string' || typeof rx.doctor !== 'string' || !rxMedicines) {
+    if (!isObj(rx) || typeof rx.visitDate !== 'string' || !rxMedicines) {
       return 'The prescription has the wrong shape.';
     }
-    req.prescription = { visitDate: clip(rx.visitDate), doctor: clip(rx.doctor), medicines: rxMedicines };
+    // An older app also sends the doctor's name. It is not needed to triage, so it goes no further.
+    req.prescription = { visitDate: clip(rx.visitDate), medicines: rxMedicines };
   }
 
   if (body.lastCheckin !== undefined) {
@@ -206,6 +207,7 @@ export function systemInstruction(lang: ChatLang): string {
     '- Ask ONE short question at a time, in at most two short sentences. The only exception: you may ask up to two short questions together, only to screen for emergencies (for example one about breathing and one about chest pain), with options that cover both, such as "None of these". Use plain, warm, everyday words. Do not use medical jargon.',
     '- With each question give at most 4 tap options, each a few words long. Include a "Not sure" style option when it fits. If a free answer suits better, give no options.',
     '- Use what you are told about the member (age, conditions, allergies, medicines they already take, family history, weather, latest prescription, last check-in) to ask better questions. Be extra careful with babies, young children, older people and anyone pregnant or with a long-term condition. In hot weather, weigh heat and drinking less water.',
+    '- If the person is a baby (age 0) with a fever and you do not know their age in months, ask first whether they are under 3 months old.',
     '- If a last check-in is given and it is relevant, you may briefly ask how that went.',
     '',
     'SAFETY ORDER',
@@ -260,9 +262,7 @@ function contextText(req: ChatRequest): string {
   }
   if (req.prescription) {
     const rx = req.prescription;
-    lines.push(
-      `Latest prescription: ${rx.visitDate}, doctor: ${rx.doctor}, medicines: ${listOrNone(rx.medicines)}`,
-    );
+    lines.push(`Latest prescription: ${rx.visitDate}, medicines: ${listOrNone(rx.medicines)}`);
   }
   if (req.lastCheckin) {
     const c = req.lastCheckin;
@@ -373,15 +373,21 @@ const EXTRA_PARTS = [
 ];
 
 // Case-sensitive: shorthand frequencies, and a capitalised medicine-like word followed by 2 to 4
-// digits ("Crocin 650"). The stop list keeps emergency numbers and ordinary measures ("Call 112").
+// digits ("Crocin 650"). The stop list keeps emergency numbers and ordinary measures ("Call 112",
+// "Turant 112 par call karein", "Bukhar 102"): losing one of those from a red result is dangerous.
 const SHORTHAND = String.raw`\b(?:BD|TDS|OD|QID|SOS|HS)\b`;
 const NOT_MEDICINE = [
   'Call', 'Dial', 'Ring', 'Phone', 'Page', 'Room', 'Ward', 'Bed', 'Gate', 'Floor', 'Age', 'Aged',
   'Day', 'Days', 'Week', 'Weeks', 'Month', 'Months', 'Year', 'Years', 'Temp', 'Temperature', 'Fever',
   'Pulse', 'Sugar', 'Pressure', 'Above', 'Below', 'Over', 'Under', 'Around', 'About', 'Near',
   'Nearly', 'Almost', 'Since', 'After', 'Before', 'Within', 'For', 'Until', 'Till', 'Rate', 'Level',
+  'Emergency', 'Ambulance', 'Helpline', 'Number', 'Police', 'Hospital', 'Please', 'Immediately', 'Now', 'Or', 'And',
+  'Oxygen', 'Heart', 'Turant', 'Turat', 'Abhi', 'Jaldi', 'Seedha', 'Seedhe', 'Kripya', 'Fauran', 'Phir', 'Aur', 'Ya',
+  'Unhe', 'Unko', 'Bukhar', 'Bukhaar', 'Taapmaan', 'Agar', 'Umar', 'Umr', 'Lagbhag', 'Kam', 'Zyada',
 ].join('|');
-const MEDICINE_NUMBER = String.raw`\b(?!(?:${NOT_MEDICINE})\b)[A-Z][a-z]+\s+\d{2,4}\b`;
+/** "112 par call", "108 ambulance": an emergency number being rung, whatever word comes before it. */
+const RINGING = String.raw`(?:112|108|102)\s+(?:(?:par|pe|ko)\s+)?(?:call|dial|phone|ring|ambulance|bula|mila|laga)`;
+const MEDICINE_NUMBER = String.raw`\b(?!(?:${NOT_MEDICINE})\b)[A-Z][a-z]+\s+(?!${RINGING})\d{2,4}\b`;
 
 const AMOUNT_CI = new RegExp(AMOUNT_PARTS.join('|'), 'i');
 const BROAD_CI = new RegExp([...AMOUNT_PARTS, ...EXTRA_PARTS].join('|'), 'i');

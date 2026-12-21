@@ -9,12 +9,14 @@ import {
   coldTip,
   emergencyResult,
   heatTip,
+  infantAgeQuestion,
   openingMessage,
   ownWordsLine,
   pleaseTapBestLine,
   pleaseTapLine,
   practiceResult,
 } from '../domain/careCopy';
+import { hasFeverWords, needsCaution } from '../domain/caution';
 import { detectLanguage } from '../domain/language';
 import { QUESTION_COUNT, findOptionIndex, questionBanks } from '../domain/questions';
 import type { Lang, Light, Member } from '../domain/types';
@@ -216,6 +218,29 @@ const DESCRIBE_OPTION: Record<number, number> = { 5: 1, 7: 1 };
 
 /** A baby under one year old can get unwell quickly, so it adds a point. */
 const INFANT_POINT = 1;
+/** From this age, a person with a long-term condition never gets a green practice result. */
+const OLDER_AGE = 60;
+
+/** Under this many months, a fever in a baby is an emergency. */
+const YOUNG_BABY_MONTHS = 3;
+
+/** How a typed or tapped reply to "Is the baby less than 3 months old?" reads. */
+function readInfantAge(reply: string): 'under' | 'over' | 'unclear' {
+  const text = normaliseForMatching(reply).replace(/[०-९]/g, (digit) => String(digit.charCodeAt(0) - 0x0966));
+  if (/\d\s*(?:days?|weeks?|din|haf?ta|hafte|दिन|हफ़?्त|सप्ताह)/.test(text)) {
+    const count = Number(/\d+/.exec(text)?.[0]);
+    const days = /\d\s*(?:days?|din|दिन)/.test(text) ? count : count * 7;
+    return days < YOUNG_BABY_MONTHS * 30 ? 'under' : 'over';
+  }
+  const months = /(\d+)\s*(?:months?|mahin|maheen|महीन|माह)/.exec(text);
+  if (months !== null) return Number(months[1]) < YOUNG_BABY_MONTHS ? 'under' : 'over';
+  const words = wordsOf(reply);
+  const yes = words.some((word) => YES_WORDS.has(word));
+  const no = words.some(isNo);
+  if (yes === no || words.some((word) => UNSURE_WORDS.has(word))) return 'unclear';
+  return yes ? 'under' : 'over';
+}
+
 const RED_AT = 3;
 const YELLOW_AT = 1;
 
@@ -241,12 +266,19 @@ type Session = {
   describing: boolean;
   /**
    * The result can never be green: "Not sure" (or unclear twice) at the emergency question, a
-   * leading no beside a sign it does not deny, or a description that names a sign.
+   * leading no beside a sign it does not deny, a description that names a sign, words a doctor should
+   * look at anywhere (see caution.ts), or an older person with a long-term condition.
    */
   neverGreen: boolean;
+  /** The baby's-age question: not asked, asked (with the turn it is holding back), or settled. */
+  infantAge: { state: 'unasked' | 'settled' } | { state: 'asked'; held: EngineTurn; again: boolean };
   /** The turn most recently returned. */
   turn: EngineTurn;
 };
+
+/** Whether the reply is a tap on one of the current question's options, whose words are the app's own. */
+const isTap = (session: Session, reply: string) =>
+  session.phase === 'questions' && !session.describing && findOptionIndex(session.answered, reply) !== -1;
 
 export class PracticeEngine implements CareEngine {
   private session: Session | undefined;
@@ -267,7 +299,8 @@ export class PracticeEngine implements CareEngine {
       score: 0,
       askedAgain: false,
       describing: false,
-      neverGreen: false,
+      neverGreen: ctx.member.age >= OLDER_AGE && ctx.member.conditions.length > 0,
+      infantAge: { state: ctx.member.age < 1 ? 'unasked' : 'settled' },
       turn,
     };
     return turn;
@@ -279,11 +312,52 @@ export class PracticeEngine implements CareEngine {
 
     const reply = text.trim();
     // A finished check-in stays finished, and a blank reply answers nothing.
-    if (session.phase === 'done' || reply === '') return session.turn;
+    const { infantAge } = session;
+    if ((session.phase === 'done' && infantAge.state !== 'asked') || reply === '') return session.turn;
 
     session.lang = detectLanguage(reply, session.lang);
-    session.turn = session.phase === 'complaint' ? this.takeComplaint(session, reply) : this.takeAnswer(session, reply);
+    if (infantAge.state === 'asked') {
+      session.turn = this.takeInfantAge(session, infantAge, reply);
+      return session.turn;
+    }
+    if (needsCaution(reply) && !isTap(session, reply)) session.neverGreen = true;
+    const turn = session.phase === 'complaint' ? this.takeComplaint(session, reply) : this.takeAnswer(session, reply);
+    session.turn = this.askInfantAge(session, reply, turn);
     return session.turn;
+  }
+
+  /**
+   * A fever in a baby under one, the first time it is mentioned: ask whether the baby is under 3
+   * months before anything else, holding back the turn that was due. A red result is never held.
+   */
+  private askInfantAge(session: Session, reply: string, due: EngineTurn): EngineTurn {
+    if (session.infantAge.state !== 'unasked' || due.result?.light === 'red' || !hasFeverWords(reply)) return due;
+    const { complaint, ...held } = due;
+    session.infantAge = { state: 'asked', held, again: false };
+    return {
+      ...infantAgeQuestion(session.lang),
+      answered: due.answered,
+      expected: QUESTION_COUNT,
+      ...(complaint === undefined ? {} : { complaint }),
+    };
+  }
+
+  /** Under 3 months, or unclear twice, is red. Otherwise the turn held back comes now. */
+  private takeInfantAge(session: Session, asked: { held: EngineTurn; again: boolean }, reply: string): EngineTurn {
+    if (hasUrgentWords(reply)) return this.finish(session, 'red', { selfHarm: hasSelfHarmWords(reply) });
+    const reading = readInfantAge(reply);
+    if (reading === 'unclear' && !asked.again) {
+      session.infantAge = { state: 'asked', held: asked.held, again: true };
+      const question = infantAgeQuestion(session.lang);
+      return {
+        ...question,
+        message: `${pleaseTapLine(session.lang)} ${question.message}`,
+        answered: asked.held.answered,
+        expected: QUESTION_COUNT,
+      };
+    }
+    session.infantAge = { state: 'settled' };
+    return reading === 'over' ? asked.held : this.finish(session, 'red');
   }
 
   private takeComplaint(session: Session, complaint: string): EngineTurn {
@@ -395,6 +469,7 @@ export class PracticeEngine implements CareEngine {
   /** The last turn: the closing line and the result. */
   private finish(session: Session, light: Light, extra: { complaint?: string; selfHarm?: boolean } = {}): EngineTurn {
     session.phase = 'done';
+    if (session.infantAge.state === 'asked') session.infantAge = { state: 'settled' };
     const turn: EngineTurn = {
       message: closingMessage(light, session.lang),
       options: [],
