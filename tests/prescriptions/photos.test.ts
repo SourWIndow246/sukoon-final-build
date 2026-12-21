@@ -14,7 +14,7 @@ jest.mock('expo-crypto', () => {
   return { randomUUID: () => `uuid-${++n}` };
 });
 
-const PICKED = 'file:///cache/ImagePicker/picked.jpg';
+const PICKED = 'file:///data/gallery/picked.jpg';
 const ACCOUNT = 'user-1';
 const FOLDER = 'file:///data/document/prescriptions/user-1';
 

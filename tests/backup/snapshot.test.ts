@@ -8,9 +8,10 @@ import { migrate } from '../../src/db/migrations';
 import { addPrescription, listPrescriptions } from '../../src/db/prescriptions';
 import { getSetting, setSetting } from '../../src/db/settings';
 import { restoreSnapshot, takeSnapshot } from '../../src/backup/snapshot';
+import { photoUri, sealPhoto, sealedPhoto } from '../../src/prescriptions/photos';
 import { member, suggestion } from '../db/fixtures';
 import { createTestDb } from '../db/testDb';
-import { contents, files, resetFiles, unwritable } from '../export/fakeFileSystem';
+import { contents, files, resetFiles } from '../export/fakeFileSystem';
 
 jest.mock('expo-file-system', () => jest.requireActual('../export/fakeFileSystem').fileSystemMock);
 
@@ -70,6 +71,14 @@ describe('takeSnapshot', () => {
 });
 
 describe('restoreSnapshot', () => {
+  /** Make the database refuse a statement, as a full disk does. */
+  function failOn(sql: RegExp, firstArg?: string) {
+    const run = db.run.bind(db);
+    jest.spyOn(db, 'run').mockImplementation((text, args) =>
+      sql.test(text) && (firstArg === undefined || args?.[0] === firstArg) ? Promise.reject(new Error('SQLITE_FULL')) : run(text, args),
+    );
+  }
+
   async function snapshotFromOldPhone() {
     const old = createTestDb();
     await migrate(old);
@@ -79,7 +88,7 @@ describe('restoreSnapshot', () => {
     return snapshot;
   }
 
-  it('puts everything back on the new phone, with the photo in its own folder', async () => {
+  it('puts everything back on the new phone, with the photo sealed in the database', async () => {
     const snapshot = await snapshotFromOldPhone();
     await restoreSnapshot(db, NEW_PHONE, JSON.parse(JSON.stringify(snapshot)));
 
@@ -90,7 +99,8 @@ describe('restoreSnapshot', () => {
     expect((await messagesFor(db, checkin.id)).map((m) => m.text)).toEqual(['Kya hua?', 'Chakkar']);
     const [rx] = await listPrescriptions(db, 'dadaji');
     expect(rx.photoPath).toBe(`file:///data/document/prescriptions/${NEW_PHONE}/rx-1.jpg`);
-    expect(contents.get(rx.photoPath as string)).toBe('UEhPVE8=');
+    expect(await photoUri(db, rx.photoPath as string)).toBe('data:image/jpeg;base64,UEhPVE8=');
+    expect(files.has(rx.photoPath as string)).toBe(false);
     expect(await getSetting(db, 'easyReading')).toBe('on');
   });
 
@@ -130,7 +140,7 @@ describe('restoreSnapshot', () => {
   it('leaves the old data as it was when a photo cannot be written', async () => {
     await saveMember(db, member({ id: 'keep', name: 'Keep' }));
     const snapshot = await snapshotFromOldPhone();
-    unwritable.add(`file:///data/document/prescriptions/${NEW_PHONE}/rx-1.jpg`);
+    failOn(/INSERT .*prescription_photos/);
 
     await expect(restoreSnapshot(db, NEW_PHONE, snapshot)).rejects.toThrow();
     expect((await listMembers(db)).map((m) => m.id)).toEqual(['keep']);
@@ -152,11 +162,12 @@ describe('restoreSnapshot', () => {
     const mine = `file:///data/document/prescriptions/${NEW_PHONE}/rx-1.jpg`;
     files.add(mine);
     contents.set(mine, 'TUlORQ==');
+    await sealPhoto(db, mine);
     const twoPhotos = { ...snapshot, photos: { ...snapshot.photos, 'rx-2.jpg': 'VFdP' } };
-    unwritable.add(`file:///data/document/prescriptions/${NEW_PHONE}/rx-2.jpg`);
+    failOn(/INSERT .*prescription_photos/, 'rx-2.jpg');
 
     await expect(restoreSnapshot(db, NEW_PHONE, twoPhotos)).rejects.toThrow();
-    expect(files.has(mine)).toBe(true);
+    expect(await sealedPhoto(db, mine)).toBe('TUlORQ==');
   });
 
   it('never points a restored prescription outside the photo folder', async () => {

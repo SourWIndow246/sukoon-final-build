@@ -1,16 +1,18 @@
-// The photos kept with prescriptions. A picked image is copied into Sukoon's own folder for the
-// signed-in account (prescriptions/<userId>/), so it stays even when the picker's cache is cleared
-// and so it is plain on disk whose it is. It is deleted again when the person removes it, leaves
-// the form without saving, or removes the family member it belonged to, and anything left over
-// is swept up when the account's database next opens.
+// The photos kept with prescriptions. They show names and medicines, so they are kept inside the
+// account's encrypted database (prescription_photos), as everything else about the family is.
 //
-// Photos saved before there was an account folder live loose in prescriptions/. They are not moved:
-// the rows that point at them keep working, and the sweep only ever looks inside an account folder.
+// A picked image is first copied into Sukoon's own folder for the signed-in account
+// (prescriptions/<userId>/), so it stays while the form is open even when the picker's cache is
+// cleared. Once the prescription is saved the photo is sealed: moved into the database, and the file
+// deleted. The row's photo_path keeps the file's address, whose last part names the sealed photo.
+// Files left by a form that was killed, a sealing that failed, or an older Sukoon (which kept plain
+// files, some loose in prescriptions/) are dealt with when the account's database next opens.
 
 import { randomUUID } from 'expo-crypto';
 import { Directory, File, Paths } from 'expo-file-system';
 
 import type { Db } from '../db/Db';
+import { smallerJpeg } from './jpeg';
 
 /** The same ids the account's database is named with (see openDb), so no id can reach outside its folder. */
 const SAFE_ACCOUNT_ID = /^[A-Za-z0-9-]+$/;
@@ -21,12 +23,14 @@ export function accountFolder(userId: string): Directory {
   return new Directory(Paths.document, 'prescriptions', userId);
 }
 
-/** Copy the picked image into this account's `prescriptions/<userId>/` under a fresh name and return where the copy is. */
+/** Copy the picked image into this account's `prescriptions/<userId>/` under a fresh name and return where the copy is. The picker's own copy in the cache is cleared. */
 export async function savePhoto(uri: string, userId: string): Promise<string> {
   const folder = accountFolder(userId);
   folder.create({ intermediates: true, idempotent: true });
   const copy = new File(folder, `${randomUUID()}.jpg`);
-  await new File(uri).copy(copy);
+  const picked = new File(uri);
+  await picked.copy(copy);
+  if (picked.uri.startsWith(Paths.cache.uri)) deletePhotos([picked.uri]);
   return copy.uri;
 }
 
@@ -48,22 +52,71 @@ export function deletePhotos(paths: string[]): void {
 /** The last part of a path, which is all that tells one of our photos from another (each name is a fresh id). */
 const fileName = (path: string) => path.slice(path.lastIndexOf('/') + 1);
 
+// Big enough to read handwriting when zoomed, small enough to load a list of them.
+const SEALED_LONG_SIDE = 2400;
+const SEALED_QUALITY = 0.8;
+
+/** The photo in the file, made smaller when the phone can, as it is when it cannot. */
+async function photoData(path: string): Promise<string> {
+  try {
+    return await smallerJpeg(path, SEALED_LONG_SIDE, SEALED_QUALITY);
+  } catch {
+    return new File(path).base64();
+  }
+}
+
 /**
- * Delete every file in this account's photo folder that no prescription points to: a copy made by
- * a form that was killed, or one a failed removal left behind. Only that one folder is looked at,
- * so another account's photos and the old shared folder are safe. Never throws, and does nothing
- * at all if the folder or the database cannot be read: a photo that is kept for nothing costs a
- * little space, but one deleted by mistake costs a prescription.
+ * Move the photo in the file at `path` into the encrypted database, then delete the file. Throws,
+ * and keeps the file, when the photo cannot be read or stored; the next sweep tries again.
+ */
+export async function sealPhoto(db: Db, path: string): Promise<void> {
+  const data = await photoData(path);
+  if (data === '') throw new Error('The photo is empty.');
+  await db.run('INSERT OR IGNORE INTO prescription_photos (name, data) VALUES (?, ?)', [fileName(path), data]);
+  deletePhotos([path]);
+}
+
+/** The sealed photo's base64 for a prescription's photo path, or null when it is not sealed. */
+export async function sealedPhoto(db: Db, path: string): Promise<string | null> {
+  const row = await db.first<{ data: string }>('SELECT data FROM prescription_photos WHERE name = ?', [fileName(path)]);
+  return row?.data ?? null;
+}
+
+/** What an Image can show for a prescription's photo path: the sealed photo, or the file while it is still one. */
+export async function photoUri(db: Db, path: string): Promise<string> {
+  const data = await sealedPhoto(db, path);
+  return data === null ? path : `data:image/jpeg;base64,${data}`;
+}
+
+/**
+ * Tidy this account's photos: seal every plain file a prescription still points to, delete every
+ * file in the account's folder that is sealed already or belongs to no prescription, and drop sealed
+ * photos no prescription points to. Only that one folder is listed, so another account's photos are
+ * safe. Never throws, and deletes nothing if the folder or the database cannot be read: a photo that
+ * is kept for nothing costs a little space, but one deleted by mistake costs a prescription.
  */
 export async function sweepPhotos(db: Db, userId: string): Promise<void> {
   try {
     const folder = accountFolder(userId);
     // List first, then ask the database: a photo copied in between is then never in the list.
-    const found = folder.list().filter((item): item is File => item instanceof File);
-    if (found.length === 0) return;
+    const found = folder.exists ? folder.list().filter((item): item is File => item instanceof File) : [];
     const rows = await db.all<{ photo_path: string }>('SELECT photo_path FROM prescriptions WHERE photo_path IS NOT NULL');
+    const names = await db.all<{ name: string }>('SELECT name FROM prescription_photos');
     const used = new Set(rows.map((row) => fileName(row.photo_path)));
-    deletePhotos(found.filter((file) => !used.has(fileName(file.uri))).map((file) => file.uri));
+    const sealed = new Set(names.map((row) => row.name));
+
+    deletePhotos(found.map((file) => file.uri).filter((uri) => sealed.has(fileName(uri)) || !used.has(fileName(uri))));
+    for (const { photo_path: path } of rows) {
+      if (sealed.has(fileName(path))) continue;
+      try {
+        if (new File(path).exists) await sealPhoto(db, path);
+      } catch {
+        // It stays a plain file for now; the rest are still sealed.
+      }
+    }
+    for (const { name } of names) {
+      if (!used.has(name)) await db.run('DELETE FROM prescription_photos WHERE name = ?', [name]);
+    }
   } catch {
     // Nothing more to do; the next time the database opens will try again.
   }

@@ -3,13 +3,13 @@
 // that describe the family. It is sealed by ./envelope before it leaves the app.
 //
 // Restoring replaces what is on the phone for this account. Everything is checked before anything
-// is written, the photos are written first, and the rows go in one transaction, so a bad file or a
-// full disk leaves the phone as it was.
+// is written, and the rows and photos go in one transaction, so a bad file or a full disk leaves the
+// phone as it was.
 
 import { File } from 'expo-file-system';
 
 import type { Db } from '../db/Db';
-import { accountFolder, sweepPhotos } from '../prescriptions/photos';
+import { accountFolder, sealedPhoto, sweepPhotos } from '../prescriptions/photos';
 import { BackupError } from './envelope';
 
 /** The tables a backup carries, in an order that keeps every reference pointing at a row already put back. */
@@ -57,8 +57,13 @@ export async function takeSnapshot(db: Db, userId: string): Promise<Snapshot> {
     const name = fileName(path);
     if (!PHOTO_NAME.test(name)) continue;
     try {
-      const file = new File(path);
-      if (file.exists) photos[name] = await file.base64();
+      const sealed = await sealedPhoto(db, path);
+      if (sealed !== null) {
+        photos[name] = sealed;
+      } else {
+        const file = new File(path); // not sealed yet
+        if (file.exists) photos[name] = await file.base64();
+      }
     } catch {
       // A photo that cannot be read is left out; its prescription still comes back, without it.
     }
@@ -103,30 +108,7 @@ async function checked(db: Db, value: unknown): Promise<Snapshot> {
 export async function restoreSnapshot(db: Db, userId: string, value: unknown): Promise<void> {
   const snapshot = await checked(db, value);
 
-  // The photos first, under this account's folder; if one will not go, the ones written are taken back.
-  // Names are fresh ids, so a photo already there under its name (a restore on the same phone) is the
-  // same photo: it is left as it is, and never deleted if the restore fails.
   const folder = accountFolder(userId);
-  folder.create({ intermediates: true, idempotent: true });
-  const written: File[] = [];
-  try {
-    for (const [name, data] of Object.entries(snapshot.photos)) {
-      const file = new File(folder, name);
-      if (file.exists) continue;
-      await file.write(data, { encoding: 'base64' });
-      written.push(file);
-    }
-  } catch (error) {
-    for (const file of written) {
-      try {
-        file.delete();
-      } catch {
-        // The sweep at the next open clears anything left.
-      }
-    }
-    throw error;
-  }
-
   await db.tx(async () => {
     for (const table of [...TABLES].reverse()) {
       // Only the family's own settings are replaced: the phone's bookkeeping (the PDFs it must clear
@@ -149,6 +131,11 @@ export async function restoreSnapshot(db: Db, userId: string, value: unknown): P
           keys.map((key) => restored[key]),
         );
       }
+    }
+    // Names are fresh ids, so a photo already there under its name (a restore on the same phone) is the
+    // same photo and is left as it is.
+    for (const [name, data] of Object.entries(snapshot.photos)) {
+      await db.run('INSERT OR IGNORE INTO prescription_photos (name, data) VALUES (?, ?)', [name, data]);
     }
   });
 

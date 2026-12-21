@@ -8,7 +8,7 @@ import { Button } from '../ui/Button';
 import { CLOSE_PHOTO, PHOTO_VIEWER } from './prescriptionCopy';
 
 type PhotoViewerProps = {
-  /** The photo to show, as a file address on the phone; null keeps the viewer closed. */
+  /** The photo to show, as an address an Image can show; null keeps the viewer closed. */
   uri: string | null;
   onClose: () => void;
 };

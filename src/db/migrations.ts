@@ -80,6 +80,14 @@ const MIGRATIONS: string[][] = [
     'ALTER TABLE checkins ADD COLUMN doctor_note TEXT',
     'ALTER TABLE checkins ADD COLUMN doctor_at TEXT',
   ],
+  // Version 5: the prescription photos themselves, as base64 JPEG, so they are encrypted with the
+  // rest. `name` is the last part of a prescription's photo_path, which stays as it was.
+  [
+    `CREATE TABLE prescription_photos (
+      name TEXT PRIMARY KEY NOT NULL,
+      data TEXT NOT NULL
+    )`,
+  ],
 ];
 
 /**

@@ -11,6 +11,7 @@ import PrescriptionNew from '../../app/prescription/new';
 import type { OpenDb } from '../../src/db/Db';
 import { saveMember } from '../../src/db/members';
 import { listPrescriptions } from '../../src/db/prescriptions';
+import { sealedPhoto } from '../../src/prescriptions/photos';
 import {
   BAD_DATE,
   CAMERA_REFUSED,
@@ -32,7 +33,7 @@ import {
 } from '../../src/prescriptions/prescriptionCopy';
 import { visitDateText } from '../../src/prescriptions/visitDate';
 import { member } from '../db/fixtures';
-import { copied, deleted, files, resetFiles, uncopyable } from '../export/fakeFileSystem';
+import { contents, copied, deleted, files, resetFiles, uncopyable } from '../export/fakeFileSystem';
 import { TEST_ACCOUNT_ID, closeDb, freshDb } from './../screens/currentDb';
 import { renderScreens } from './../screens/harness';
 
@@ -95,6 +96,7 @@ beforeEach(async () => {
   db = await freshDb();
   resetFiles();
   files.add(PICKED);
+  contents.set(PICKED, 'UEhPVE8=');
   files.add(OTHER_PICKED);
   mockPicker.requestCameraPermissionsAsync.mockReset().mockResolvedValue({ granted: true });
   mockPicker.launchCameraAsync.mockReset().mockResolvedValue(cancelled);
@@ -335,7 +337,9 @@ describe('Add a prescription: saving', () => {
     expect(screen.queryByText(SAVE_FAILED)).not.toBeOnTheScreen();
     const [saved] = await listPrescriptions(db, 'papa');
     expect(saved).toMatchObject({ doctor: 'Dr Rao', medicines: ['Cetirizine'], notes: 'After food', photoPath: photo });
-    expect(files.has(photo)).toBe(true);
+    // Sealed in the database, and no plain file left.
+    expect(await sealedPhoto(db, photo)).toBe('UEhPVE8=');
+    expect(files.has(photo)).toBe(false);
   });
 });
 
@@ -362,7 +366,7 @@ describe('Add a prescription: the photo', () => {
 
     expect(screen.queryByLabelText(PHOTO)).not.toBeOnTheScreen();
     expect(screen.queryByRole('button', { name: REMOVE_PHOTO })).not.toBeOnTheScreen();
-    expect(deleted).toEqual([to]); // the copy made for this form does not linger
+    expect(deleted).toEqual([PICKED, to]); // neither the picker's copy nor the form's lingers
     expect(screen.getByRole('button', { name: CHOOSE_PHOTO })).toBeOnTheScreen();
   });
 
@@ -394,8 +398,8 @@ describe('Add a prescription: the photo', () => {
 
     expect(await screen.findByText(SAVED)).toBeOnTheScreen();
     expect((await listPrescriptions(db, 'papa'))[0].photoPath).toBe(to);
-    expect(files.has(to)).toBe(true);
-    expect(deleted).toEqual([]);
+    expect(await sealedPhoto(db, to)).toBe('UEhPVE8=');
+    expect(deleted).toEqual([PICKED, to]); // sealed in the database, so no plain file is left
   });
 
   it('choosing another photo replaces the first and deletes its copy', async () => {
@@ -410,7 +414,7 @@ describe('Add a prescription: the photo', () => {
 
     await waitFor(() => expect(copied).toHaveLength(2));
     await waitFor(() => expect(screen.getByLabelText(PHOTO).props.source).toEqual({ uri: copied[1][1] }));
-    expect(deleted).toEqual([copied[0][1]]);
+    expect(deleted).toEqual([PICKED, OTHER_PICKED, copied[0][1]]);
   });
 
   it('cancelling the picker changes nothing', async () => {
@@ -495,7 +499,7 @@ describe('Add a prescription: the photo', () => {
     });
 
     await waitFor(() => expect(screen.getByText('Start stand-in')).toBeOnTheScreen());
-    expect(deleted).toEqual([to]);
+    expect(deleted).toEqual([PICKED, to]);
     expect(files.has(to)).toBe(false);
   });
 });
