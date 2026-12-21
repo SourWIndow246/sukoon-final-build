@@ -5,7 +5,7 @@
 // Privacy: never log the request, the model text or any key. Only short status reasons are logged.
 import { DAILY_LIMIT_ERROR, answeredCount, geminiBody, nextTurn, validateRequest } from '../_shared/careChat.ts';
 import type { AskOptions, AskResult } from '../_shared/careChat.ts';
-import { geminiModels, isBusyStatus, modelAsk } from '../_shared/gemini.ts';
+import { geminiKeyInUse, geminiModels, isBusyStatus, modelAsk } from '../_shared/gemini.ts';
 import type { ModelReply } from '../_shared/gemini.ts';
 import {
   DEFAULT_GROQ_CHAT_FALLBACK_MODELS,
@@ -175,7 +175,7 @@ Deno.serve(async (request: Request): Promise<Response> => {
 
     // Either key is enough; with both, Groq is asked first: its big model, then its small one when
     // the big one is busy or out of free replies, then Gemini.
-    const geminiKey = Deno.env.get('GEMINI_API_KEY') ?? '';
+    const geminiKey = geminiKeyInUse(Deno.env.get('GEMINI_ENABLED'), Deno.env.get('GEMINI_API_KEY'));
     const groqKey = Deno.env.get('GROQ_API_KEY') ?? '';
     const targets = modelTargets(
       groqKey

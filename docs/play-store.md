@@ -40,7 +40,7 @@ checked on 6 November 2026; Google changes them often, so read each form's own h
    before production. Create a closed testing track, add testers' Gmail addresses (or a Google Group),
    share the opt-in link, and ask them to keep the app installed and open it now and then.
 5. **Fill in the forms** below, then apply for production. Review usually takes a few days.
-6. **Before real users arrive** (see "Server" below): switch off Gemini's free tier, and set up an email
+6. **Before real users arrive** (see "Server" below): deploy the server functions that no longer ask Gemini, and set up an email
    sender for sign-in codes.
 
 ### Google sign-in setup
@@ -63,11 +63,9 @@ Google provider are both free.
 
 ## Server, before going public
 
-- **Gemini free tier**: Google's free terms do not allow personal or health data, and say Google may use
-  what is sent to improve its products. For a public release set the Supabase secret
-  `GEMINI_FALLBACK_MODELS=none` and remove `GEMINI_API_KEY` (or move to a paid Gemini key), so Groq
-  answers alone. Then update the privacy policy (section 3 and 4) and the in-app consent wording to
-  drop Gemini; ask me and I will.
+- **Gemini is off** unless the Supabase secret `GEMINI_ENABLED` is `on`. Google's free terms do not allow
+  health data, so turn it on only with a paid key, after adding Gemini back to the privacy policy
+  (sections 3 and 4) and the in-app consent. `GEMINI_API_KEY` can be removed; it is not used.
 - **Groq free tier**: each Groq model has its own free limit, shared by the whole app: 1,000 requests
   and 200,000 tokens a day, and 8,000 tokens a minute (console.groq.com/docs/rate-limits). The tokens
   run out first. The smart chat asks `openai/gpt-oss-120b`, then `openai/gpt-oss-20b` when the big
@@ -95,7 +93,7 @@ Google provider are both free.
   yellow or red go to the person, through the same safety checks (no doses, at least 4 answers before
   green or yellow). A red gets its second look only from the model that gave it. The logs show how
   much of the traffic it carries (`groq openai/gpt-oss-20b ok …`). Before real users arrive, try a
-  few sample-family check-ins on it: switch Gemini off first (otherwise Gemini quietly answers any
+  few sample-family check-ins on it: leave `GEMINI_ENABLED` unset (otherwise Gemini quietly answers any
   turn the small model cannot), set `GROQ_MODEL=openai/gpt-oss-20b` for the test, then remove it.
 - **Groq settings** (Supabase secrets, all optional): `GROQ_FALLBACK_MODELS=none` stops the chat
   asking the small model; a comma list names other ones. `GROQ_MODEL` changes the main chat model,
@@ -139,7 +137,7 @@ Google provider are both free.
 |---|---|---|---|
 | Personal info → Email address | Required | Account management | For sign-in (email code or Google). |
 | Personal info → Name | Optional | Account management | Only when signing in with Google; Google shares it at sign-in. |
-| Health and fitness → Health info | Optional | App functionality | Smart chat and prescription reading, only after consent; sent to Groq / Gemini as service providers. |
+| Health and fitness → Health info | Optional | App functionality | Smart chat and prescription reading, only after consent; sent to Groq as a service provider. |
 | Messages → Other in-app messages (or App activity → Other user-generated content) | Optional | App functionality | The chat conversation, for the smart chat. |
 | Photos and videos → Photos | Optional | App functionality | Prescription photos, only when the person asks Sukoon to read one. |
 | Location → Approximate location | Optional | App functionality | Only when local weather is on; sent to Open-Meteo, not stored. |

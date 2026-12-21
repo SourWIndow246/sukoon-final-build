@@ -5,7 +5,7 @@
 // Privacy: the photo is passed to Groq and Gemini and nowhere else. Never log the photo, the model
 // text or any key. Each read counts against the same daily limit as the smart chat, and is given
 // back when no reading came.
-import { askModels, geminiModels, isBusyStatus } from '../_shared/gemini.ts';
+import { askModels, geminiKeyInUse, geminiModels, isBusyStatus } from '../_shared/gemini.ts';
 import type { ModelReply } from '../_shared/gemini.ts';
 import {
   DEFAULT_GROQ_VISION_FALLBACK_MODELS,
@@ -177,7 +177,7 @@ Deno.serve(async (request: Request): Promise<Response> => {
     if (userId === null) return json(401, { error: 'not signed in' });
 
     // Either key is enough; with both, Groq is asked first.
-    const geminiKey = Deno.env.get('GEMINI_API_KEY') ?? '';
+    const geminiKey = geminiKeyInUse(Deno.env.get('GEMINI_ENABLED'), Deno.env.get('GEMINI_API_KEY'));
     const groqKey = Deno.env.get('GROQ_API_KEY') ?? '';
     const targets = modelTargets(
       groqKey
