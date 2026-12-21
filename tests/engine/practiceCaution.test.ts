@@ -56,13 +56,13 @@ describe('fever in a baby', () => {
     });
   });
 
-  it.each(['Yes', 'haan', 'हाँ', '2 months', '2 mahine', '10 days', '६ हफ्ते', '2 महीने'])('%j: red at once', async (answer) => {
+  it.each(['Yes', 'haan', 'हाँ', '2 months', '2 mahine', '10 days', '६ हफ्ते', '2 महीने', 'No, 2 months'])('%j: red at once', async (answer) => {
     const turn = await run(baby, 'fever since morning', [answer]);
     expect(turn.result?.light).toBe('red');
     expect(turn.result?.doNow).toHaveLength(emergencyResult('English').doNow.length);
   });
 
-  it.each(['No', 'nahi', 'नहीं', '3 months', '8 mahine'])('%j: carries on with question 1', async (answer) => {
+  it.each(['No', 'nahi', 'नहीं', '3 months', '8 mahine', '5 months 10 days', 'No, fever for 3 days', 'nahi, 3 din se bukhar hai'])('%j: carries on with question 1', async (answer) => {
     const turn = await run(baby, 'fever since morning', [answer]);
     expect(turn.result).toBeUndefined();
     expect(turn.answered).toBe(0);

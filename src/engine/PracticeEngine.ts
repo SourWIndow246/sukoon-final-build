@@ -227,16 +227,18 @@ const YOUNG_BABY_MONTHS = 3;
 /** How a typed or tapped reply to "Is the baby less than 3 months old?" reads. */
 function readInfantAge(reply: string): 'under' | 'over' | 'unclear' {
   const text = normaliseForMatching(reply).replace(/[०-९]/g, (digit) => String(digit.charCodeAt(0) - 0x0966));
-  if (/\d\s*(?:days?|weeks?|din|haf?ta|hafte|दिन|हफ़?्त|सप्ताह)/.test(text)) {
+  const words = wordsOf(reply);
+  const yes = words.some((word) => YES_WORDS.has(word));
+  const no = words.some(isNo);
+  // Months first, so "5 months 10 days" is not read as days.
+  const months = /(\d+)\s*(?:months?|mahin|maheen|महीन|माह)/.exec(text);
+  if (months !== null) return Number(months[1]) < YOUNG_BABY_MONTHS ? 'under' : 'over';
+  // With a no, days are how long the fever has lasted: "No, fever for 3 days".
+  if (!no && /\d\s*(?:days?|weeks?|din|haf?ta|hafte|दिन|हफ़?्त|सप्ताह)/.test(text)) {
     const count = Number(/\d+/.exec(text)?.[0]);
     const days = /\d\s*(?:days?|din|दिन)/.test(text) ? count : count * 7;
     return days < YOUNG_BABY_MONTHS * 30 ? 'under' : 'over';
   }
-  const months = /(\d+)\s*(?:months?|mahin|maheen|महीन|माह)/.exec(text);
-  if (months !== null) return Number(months[1]) < YOUNG_BABY_MONTHS ? 'under' : 'over';
-  const words = wordsOf(reply);
-  const yes = words.some((word) => YES_WORDS.has(word));
-  const no = words.some(isNo);
   if (yes === no || words.some((word) => UNSURE_WORDS.has(word))) return 'unclear';
   return yes ? 'under' : 'over';
 }
