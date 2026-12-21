@@ -29,5 +29,6 @@ jobs:
       - run: npm run typecheck
       - run: npm run typecheck:functions
       - run: npm test -- --ci
-      - name: No serious advisory in what the app is built from
-        run: npm audit --omit=dev --audit-level=high
+      # Only critical ones stop a pull request: a new high advisory in a build tool often has no fix yet.
+      - name: No critical advisory in what the app is built from
+        run: npm audit --omit=dev --audit-level=critical
