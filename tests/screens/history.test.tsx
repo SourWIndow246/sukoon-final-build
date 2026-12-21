@@ -4,7 +4,7 @@
 
 import { Text as NativeText } from 'react-native';
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react-native';
-import { useLocalSearchParams, useRouter } from 'expo-router';
+import { router, useLocalSearchParams, useRouter } from 'expo-router';
 import { testRouter } from 'expo-router/testing-library';
 import * as Print from 'expo-print';
 import * as Sharing from 'expo-sharing';
@@ -62,7 +62,7 @@ function ResultStandIn() {
     <>
       <NativeText>{`Result for ${checkinId}`}</NativeText>
       {/* The same link the real result screen's "Export for your doctor" follows (ResultView). */}
-      <NativeText accessibilityRole="button" onPress={() => router.push('/(tabs)/history?memberId=papa')}>
+      <NativeText accessibilityRole="button" onPress={() => router.push('/(tabs)/history?memberId=papa&at=2')}>
         Export for your doctor, from the result
       </NativeText>
     </>
@@ -227,7 +227,7 @@ describe('History: choosing a person', () => {
     await waitFor(() => expect(screen.getByRole('button', { name: 'Papa' })).not.toBeSelected());
     expect(screen.queryByRole('button', { name: 'Export for your doctor' })).not.toBeOnTheScreen();
 
-    await act(async () => testRouter.navigate('/history?memberId=papa'));
+    await act(async () => router.push('/(tabs)/history?memberId=papa&at=2'));
 
     await waitFor(() => expect(screen.getByRole('button', { name: 'Papa' })).toBeSelected());
     expect(screen.getByRole('button', { name: 'Everyone' })).not.toBeSelected();
@@ -241,7 +241,7 @@ describe('History: choosing a person', () => {
     await fireEvent.press(screen.getByRole('button', { name: 'Dadi' }));
     await waitFor(() => expect(screen.getByRole('button', { name: 'Dadi' })).toBeSelected());
 
-    await act(async () => testRouter.setParams({ memberId: 'papa' }));
+    await act(async () => testRouter.setParams({ memberId: 'papa', at: '2' }));
 
     await waitFor(() => expect(screen.getByRole('button', { name: 'Papa' })).toBeSelected());
     expect(await screen.findByRole('button', { name: 'Export for your doctor' })).toBeOnTheScreen();

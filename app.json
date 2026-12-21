@@ -3,14 +3,14 @@
     "name": "Sukoon",
     "slug": "sukoon-final-build",
     "scheme": "sukoon",
-    "version": "1.4.0",
+    "version": "1.5.0",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "automatic",
     "platforms": ["android"],
     "android": {
       "package": "in.sukoon.app",
-      "versionCode": 14,
+      "versionCode": 15,
       "allowBackup": false,
       "adaptiveIcon": {
         "backgroundColor": "#0B5D4B",

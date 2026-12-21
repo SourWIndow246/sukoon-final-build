@@ -8,7 +8,7 @@ checked on 6 November 2026; Google changes them often, so read each form's own h
 | Play requirement | Where |
 |---|---|
 | Permanent package name | `in.sukoon.app` (app.json). Preview installs (`in.sukoon.finalbuild`) become a separate app: move data with a backup and restore. |
-| Version | 1.4.0, versionCode 14. Raise `versionCode` by at least 1 for every upload. |
+| Version | 1.5.0, versionCode 15. Raise `versionCode` by at least 1 for every upload. |
 | Target Android 16 (API 36), needed from 31 Aug 2026 | Expo SDK 58 / React Native already target 36. |
 | Signed AAB, not APK | `scripts\build-apk.ps1 -Bundle -Prebuild` (needs your upload key, below). |
 | Delete account inside the app | Settings → Your account → Delete my account (server function `delete-account`). |
@@ -35,7 +35,7 @@ checked on 6 November 2026; Google changes them often, so read each form's own h
    ```
    powershell -ExecutionPolicy Bypass -File scripts\build-apk.ps1 -Bundle -Prebuild
    ```
-   Upload `releases\Sukoon-1.4.0.aab`. Afterwards run `git checkout -- package.json` (prebuild edits it).
+   Upload `releases\Sukoon-1.5.0.aab`. Afterwards run `git checkout -- package.json` (prebuild edits it).
 4. **Closed test**: new personal accounts need at least **12 testers opted in for 14 days in a row**
    before production. Create a closed testing track, add testers' Gmail addresses (or a Google Group),
    share the opt-in link, and ask them to keep the app installed and open it now and then.

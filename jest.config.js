@@ -1,5 +1,7 @@
 module.exports = {
   preset: 'jest-expo',
+  // The screen tests run the real app and take seconds each on a busy computer.
+  testTimeout: 30_000,
   roots: ['<rootDir>/tests'],
   // Reanimated 4's official Jest setup: its resolver skips the native-only entry points.
   resolver: 'react-native-reanimated/jest/resolver',

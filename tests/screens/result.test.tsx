@@ -148,7 +148,7 @@ describe('Result screen: a finished check-in', () => {
     await fireEvent.press(await screen.findByRole('button', { name: 'Export for your doctor' }));
 
     await waitFor(() => expect(screen).toHavePathname('/history'));
-    expect(screen).toHaveSearchParams({ memberId: 'papa' });
+    expect(screen).toHaveSearchParams({ memberId: 'papa', at: expect.stringMatching(/^\d+$/) });
   });
 
   it('keeps an odd id in a member id safe when sending it to history', async () => {
@@ -160,7 +160,7 @@ describe('Result screen: a finished check-in', () => {
     await fireEvent.press(await screen.findByRole('button', { name: 'Export for your doctor' }));
 
     await waitFor(() => expect(screen).toHavePathname('/history'));
-    expect(screen).toHaveSearchParams({ memberId: 'a b&c' });
+    expect(screen).toHaveSearchParams({ memberId: 'a b&c', at: expect.stringMatching(/^\d+$/) });
   });
 });
 
