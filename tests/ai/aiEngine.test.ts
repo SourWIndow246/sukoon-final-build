@@ -123,13 +123,14 @@ describe('the first reply (the complaint)', () => {
     });
     const req = send.mock.calls[0][0];
     expect(req.transcript).toEqual([
-      { role: 'assistant', text: nameless(opening.message) },
+      { role: 'assistant', text: nameless(opening.message).replace('Dr Rao', 'doctor') },
       { role: 'user', text: 'I have a fever' },
     ]);
     expect(req.lang).toBe('English');
     expect(req.profile).toEqual(toProfile(asha));
     expect(req.weather).toEqual({ tempC: 30, feelsLikeC: 33, humidity: 70 });
-    expect(req.prescription).toEqual({ visitDate: '2026-10-20', doctor: 'Dr Rao', medicines: ['paracetamol'] });
+    expect(req.prescription).toEqual({ visitDate: '2026-10-20', doctor: '', medicines: ['paracetamol'] });
+    expect(JSON.stringify(req)).not.toContain('Rao');
     expect(req.lastCheckin).toEqual({ complaint: 'cough', light: 'green', endedAt: '2026-10-30T09:00:00.000Z' });
     expect(JSON.stringify(req)).not.toContain('Asha');
   });
@@ -155,7 +156,7 @@ describe('the first reply (the complaint)', () => {
     const { engine, send } = setup([ask('Q1')]);
     await engine.start(ctx({ latestPrescription: { visitDate: '2026-10-20', doctor: 'Dr Rao' } }));
     await engine.reply('headache');
-    expect(send.mock.calls[0][0].prescription).toEqual({ visitDate: '2026-10-20', doctor: 'Dr Rao', medicines: [] });
+    expect(send.mock.calls[0][0].prescription).toEqual({ visitDate: '2026-10-20', doctor: '', medicines: [] });
   });
 
   it('sends the language of the reply', async () => {
@@ -467,6 +468,20 @@ describe('a result', () => {
     expect(turn.result).toMatchObject({ reasons: [], watchFor: [], howToWatch: [], doctor: '' });
   });
 
+  it('puts the 112 line first on a red whose steps do not start with a call for help', async () => {
+    const { turn } = await toResult(finish({ light: 'red', doNow: ['Keep her sitting up', 'Go to the hospital'] }));
+    expect(turn.result?.doNow).toEqual([
+      emergencyResult('English').doNow[0],
+      'Keep her sitting up',
+      'Go to the hospital',
+    ]);
+  });
+
+  it.each(['Call 112 now', 'Dial 108 for an ambulance', '११२ पर कॉल करें'])('does not repeat it after %j', async (line) => {
+    const { turn } = await toResult(finish({ light: 'red', doNow: [line, 'Keep her sitting up'] }));
+    expect(turn.result?.doNow).toEqual([line, 'Keep her sitting up']);
+  });
+
   it('fills an empty red heading, doNow and doctor from the emergency copy', async () => {
     const { turn } = await toResult(finish({ light: 'red', heading: '  ', doNow: [], doctor: '' }));
     const emergency = emergencyResult('English');
@@ -480,8 +495,9 @@ describe('a result', () => {
   });
 
   it('keeps a full red result as the model wrote it', async () => {
-    const { turn } = await toResult(finish({ light: 'red' }));
-    expect(turn.result).toEqual({ ...RESULT, light: 'red', practice: false });
+    const doNow = ['Call 112 now', ...RESULT.doNow];
+    const { turn } = await toResult(finish({ light: 'red', doNow }));
+    expect(turn.result).toEqual({ ...RESULT, light: 'red', doNow, practice: false });
   });
 
   it('allows a red result before the fourth answer', async () => {

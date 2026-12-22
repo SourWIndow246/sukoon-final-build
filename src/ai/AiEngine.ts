@@ -67,6 +67,15 @@ function textOf(value: unknown): string {
   return typeof value === 'string' ? value.trim() : '';
 }
 
+/** A step that says to ring for help: 112 or 108, in either kind of digits. */
+const RINGS_FOR_HELP = /112|108|११२|१०८/;
+
+/** The steps of a red result: always starting with ringing for help, in the app's words if the model's do not. */
+function redSteps(steps: string[], own: string[]): string[] {
+  if (steps.length === 0) return own;
+  return RINGS_FOR_HELP.test(steps[0]) ? steps : [own[0], ...steps];
+}
+
 /** The model's result as a suggestion, with gaps filled from the app's own copy. */
 function toSuggestion(raw: Record<string, unknown>, light: Light, lang: Lang, member: Member): TriageSuggestion {
   const suggestion: TriageSuggestion = {
@@ -84,7 +93,7 @@ function toSuggestion(raw: Record<string, unknown>, light: Light, lang: Lang, me
     return {
       ...suggestion,
       heading: suggestion.heading || emergency.heading,
-      doNow: suggestion.doNow.length > 0 ? suggestion.doNow : emergency.doNow,
+      doNow: redSteps(suggestion.doNow, emergency.doNow),
       doctor: suggestion.doctor || emergency.doctor,
     };
   }
@@ -159,6 +168,15 @@ export function relationOf(member: Member): string {
  */
 function withoutName(text: string, member: Member): string {
   return replaceName(text, member, relationOf(member));
+}
+
+/** Doctors' names shorter than this are left alone, for the same reason as MIN_NAME_CHARS. */
+const MIN_DOCTOR_CHARS = 3;
+
+/** The text without the prescribing doctor's name, which the opening line says and the AI does not need. */
+function withoutDoctor(text: string, doctor: string | undefined): string {
+  const name = doctor?.trim() ?? '';
+  return name.length < MIN_DOCTOR_CHARS ? text : text.split(name).join('doctor');
 }
 
 export class AiEngine implements CareEngine {
@@ -276,13 +294,13 @@ export class AiEngine implements CareEngine {
       // Each message is clipped last, after the name swap, which can make a line longer.
       transcript: transcript
         .slice(-MAX_MESSAGES)
-        .map((m) => ({ role: m.role, text: clip(withoutName(m.text, member)) })),
+        .map((m) => ({ role: m.role, text: clip(withoutName(withoutDoctor(m.text, latestPrescription?.doctor), member)) })),
     };
     if (weather) req.weather = pickWeather(weather);
     if (latestPrescription) {
       req.prescription = {
         visitDate: latestPrescription.visitDate,
-        doctor: latestPrescription.doctor,
+        doctor: '', // never sent; the empty field keeps servers that still expect one working
         medicines: latestPrescription.medicines ?? [],
       };
     }
