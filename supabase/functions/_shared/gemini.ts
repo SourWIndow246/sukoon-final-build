@@ -16,6 +16,15 @@ export const DEFAULT_FALLBACK_MODELS: readonly string[] = ['gemini-3.1-flash-lit
  */
 export type ModelReply = { text: string } | { retryable: boolean; busy?: boolean };
 
+/**
+ * The Gemini key, only when GEMINI_ENABLED is "on"; empty otherwise, which means Gemini is not asked.
+ * Google's free terms do not allow health data and the privacy policy names Groq alone, so a key left
+ * in the settings is not enough. Turn it on only for a paid key, after updating the policy and consent.
+ */
+export function geminiKeyInUse(enabled: string | undefined, key: string | undefined): string {
+  return enabled?.trim().toLowerCase() === 'on' ? (key ?? '') : '';
+}
+
 /** The models to ask, in order: the main one, then the fallbacks ("none" turns them off). */
 export function geminiModels(main: string | undefined, fallbacks: string | undefined): string[] {
   const first = main?.trim() || DEFAULT_MODEL;
