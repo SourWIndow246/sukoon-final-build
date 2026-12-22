@@ -128,7 +128,7 @@ export async function saveMember(db: Db, m: Member): Promise<void> {
 /**
  * Remove a member, their check-ins and the messages in them, their prescriptions, and every
  * parent link they are part of, as one step. Their children stay; they just lose the link to this
- * parent. Resolves to the photo files their prescriptions had, which the caller deletes once the
+ * parent. Resolves to the photo paths their prescriptions had: any plain file still there is the caller's to delete once the
  * removal has gone through (nothing is returned if it did not).
  */
 export async function removeMember(db: Db, id: string): Promise<string[]> {
@@ -139,6 +139,9 @@ export async function removeMember(db: Db, id: string): Promise<string[]> {
       [id],
     );
     photoPaths = photos.map((row) => row.photo_path);
+    for (const path of photoPaths) {
+      await db.run('DELETE FROM prescription_photos WHERE name = ?', [path.slice(path.lastIndexOf('/') + 1)]);
+    }
     await db.run('DELETE FROM prescriptions WHERE member_id = ?', [id]);
     await db.run(
       'DELETE FROM messages WHERE checkin_id IN (SELECT id FROM checkins WHERE member_id = ?)',

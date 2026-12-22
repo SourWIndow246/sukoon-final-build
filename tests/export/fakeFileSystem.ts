@@ -79,6 +79,7 @@ class FakeFile {
   async copy(destination: FakeFile): Promise<void> {
     if (!files.has(this.uri) || uncopyable.has(this.uri)) throw new Error(`copy: cannot read ${this.uri}`);
     files.add(destination.uri);
+    if (contents.has(this.uri)) contents.set(destination.uri, contents.get(this.uri) as string);
     copied.push([this.uri, destination.uri]);
   }
 

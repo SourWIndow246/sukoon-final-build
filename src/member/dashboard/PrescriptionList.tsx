@@ -5,6 +5,7 @@ import type { Prescription } from '../../db/prescriptions';
 import { formatDay } from '../../domain/dateText';
 import { PhotoViewer } from '../../prescriptions/PhotoViewer';
 import { PRESCRIPTIONS, openPhotoLabel } from '../../prescriptions/prescriptionCopy';
+import { usePhotoUri } from '../../prescriptions/usePhotoUri';
 import { useTheme } from '../../theme/ThemeProvider';
 import { tokens } from '../../theme/tokens';
 import { Card } from '../../ui/Card';
@@ -15,6 +16,7 @@ const THUMBNAIL = tokens.touch + tokens.space[4];
 function PrescriptionRow({ prescription, onOpenPhoto }: { prescription: Prescription; onOpenPhoto: (uri: string) => void }) {
   const { c } = useTheme();
   const { visitDate, doctor, medicines, photoPath } = prescription;
+  const photo = usePhotoUri(photoPath);
 
   return (
     <Card style={styles.row} testID="prescription-row">
@@ -23,18 +25,18 @@ function PrescriptionRow({ prescription, onOpenPhoto }: { prescription: Prescrip
         {doctor.trim() === '' ? null : <Text>{doctor}</Text>}
         {medicines.length === 0 ? null : <Text muted>{medicines.join(', ')}</Text>}
       </View>
-      {photoPath === null ? null : (
+      {photo === null ? null : (
         <Pressable
           accessibilityLabel={openPhotoLabel(formatDay(visitDate))}
           accessibilityRole="button"
-          onPress={() => onOpenPhoto(photoPath)}
+          onPress={() => onOpenPhoto(photo)}
           style={styles.thumbnailButton}
           testID="prescription-thumbnail"
         >
           <Image
             accessible={false}
             resizeMode="cover"
-            source={{ uri: photoPath }}
+            source={{ uri: photo }}
             style={[styles.thumbnail, { backgroundColor: c.raised }]}
           />
         </Pressable>

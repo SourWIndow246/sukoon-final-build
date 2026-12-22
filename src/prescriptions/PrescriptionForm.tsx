@@ -18,7 +18,7 @@ import { TagInput } from '../ui/TagInput';
 import { Text } from '../ui/Text';
 import { useToast } from '../ui/Toast';
 import { RxReader } from './RxReader';
-import { deletePhotos, savePhoto } from './photos';
+import { deletePhotos, savePhoto, sealPhoto } from './photos';
 import {
   ADD_PRESCRIPTION,
   BAD_DATE,
@@ -194,6 +194,8 @@ export function PrescriptionForm({ members, initialMemberId, onClose }: Prescrip
       return;
     }
     saved.current = true;
+    // The photo goes into the encrypted database. If it will not, it is kept and tried at the next opening.
+    if (photoPath !== null) await sealPhoto(db, photoPath).catch(() => undefined);
     toast.show(SAVED);
     onClose();
   }

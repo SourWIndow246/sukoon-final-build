@@ -166,6 +166,7 @@ describe('Read this prescription', () => {
     await openFormWithPhoto();
     await fireEvent.press(await readButton());
 
+    files.add('file:///cache/ImagePicker/picked.jpg'); // the camera writes a new file each time
     await fireEvent.press(screen.getByRole('button', { name: TAKE_PHOTO }));
     await act(async () => finish({ doctor: 'Dr. Old', visitDate: '', medicines: ['Old'] }));
 

@@ -5,7 +5,7 @@ import { useEffect } from 'react';
 import { useAccountId, useDb } from '../db/DbProvider';
 import { sweepPhotos } from './photos';
 
-/** Renders nothing. Below the database provider, it deletes photos no prescription points to (see sweepPhotos). */
+/** Renders nothing. Below the database provider, it seals photos kept as plain files and deletes those no prescription points to (see sweepPhotos). */
 export function PhotoSweep() {
   const db = useDb();
   const accountId = useAccountId();
