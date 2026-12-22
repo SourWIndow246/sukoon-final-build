@@ -65,7 +65,9 @@ export function ResultView({
   const router = useRouter();
   const { light } = suggestion;
 
-  const exportForDoctor = () => router.push(`/(tabs)/history?memberId=${encodeURIComponent(member.id)}`);
+  // `at` makes each tap a new link: the router ignores a link to an open tab with nothing new in it.
+  const exportForDoctor = () =>
+    router.push(`/(tabs)/history?memberId=${encodeURIComponent(member.id)}&at=${Date.now()}`);
   const [asking, setAsking] = useState(false);
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);

@@ -172,8 +172,10 @@ expo-env.d.ts
 /ios
 /android
 
-# Release builds: keep the .sha256, never the APK
+# Release builds: keep a preview APK's .sha256, never the APK, and nothing of a store bundle
 releases/*.apk
+releases/*.aab
+releases/*.aab.sha256
 
 # Maestro screenshots (takeScreenshot writes them to the folder it is run from)
 /[0-9][0-9]-*.png
