@@ -24,6 +24,8 @@ type TagInputProps = {
   addLabel?: string;
   /** Said before the tag's name on its remove button, as in "Remove Peanuts". */
   removeLabel?: string;
+  /** What the field starts with, typed before but not added. Read once, when the field first shows. */
+  initialDraft?: string;
   /** Told whatever is typed in the field, and '' once it is added or cleared, so a screen can use text not yet added. */
   onDraftChange?: (draft: string) => void;
 };
@@ -42,11 +44,12 @@ export function TagInput({
   placeholder,
   addLabel,
   removeLabel,
+  initialDraft = '',
   onDraftChange,
 }: TagInputProps) {
   const { c, t, icon, easyReading, largeText } = useTheme();
   const lang = useLang();
-  const [draft, setDraftState] = useState('');
+  const [draft, setDraftState] = useState(initialDraft);
 
   function setDraft(next: string) {
     setDraftState(next);

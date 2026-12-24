@@ -1257,6 +1257,17 @@ describe('TagInput', () => {
     expect(onDraftChange).toHaveBeenLastCalledWith('');
   });
 
+  it('can start with a word that was typed before and not added, which Add then adds', async () => {
+    const onChange = jest.fn();
+    await renderUi(<TagInput label="Allergies" value={['Dust']} suggestions={[]} initialDraft="Peanuts" onChange={onChange} />);
+
+    expect(screen.getByLabelText('Allergies')).toHaveDisplayValue('Peanuts');
+    await fireEvent.press(screen.getByRole('button', { name: 'Add' }));
+
+    expect(onChange).toHaveBeenLastCalledWith(['Dust', 'Peanuts']);
+    expect(screen.getByLabelText('Allergies')).toHaveDisplayValue('');
+  });
+
   it('shows a tag and a quick pick by its label, finds one by either name, and keeps the stored word', async () => {
     const onChange = jest.fn();
     const labelOf = (stored: string) => (stored === 'Dust' ? 'धूल' : stored);
