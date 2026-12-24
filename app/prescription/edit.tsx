@@ -8,7 +8,7 @@ import { useLang } from '../../src/i18n';
 import { readDraft } from '../../src/prescriptions/draft';
 import { prescriptionCopy } from '../../src/prescriptions/prescriptionCopy';
 import { PrescriptionForm } from '../../src/prescriptions/PrescriptionForm';
-import { PrescriptionProblem } from '../../src/prescriptions/PrescriptionProblem';
+import { ProblemPage } from '../../src/member/ProblemPage';
 import { RetryIcon } from '../../src/ui/icons';
 import { useFocusLoad } from '../../src/ui/useFocusLoad';
 import { useOpenOnce } from '../../src/ui/useOpenOnce';
@@ -34,11 +34,11 @@ export default function EditPrescription() {
 
   if (data === null) {
     return error ? (
-      <PrescriptionProblem onBack={close} message={words.failed} action={{ label: words.retry, icon: RetryIcon, press: reload }} />
+      <ProblemPage onBack={close} message={words.failed} action={{ label: words.retry, icon: RetryIcon, press: reload }} />
     ) : (
-      <PrescriptionProblem onBack={close} />
+      <ProblemPage onBack={close} />
     );
   }
-  if (data.existing === null) return <PrescriptionProblem onBack={close} message={words.missing} />;
+  if (data.existing === null) return <ProblemPage onBack={close} message={words.missing} />;
   return <PrescriptionForm existing={data.existing} members={data.members} draft={data.draft} onClose={close} />;
 }

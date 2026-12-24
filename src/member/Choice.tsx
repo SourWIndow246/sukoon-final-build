@@ -1,10 +1,10 @@
 import type { ReactNode } from 'react';
-import { Pressable, StyleSheet, type StyleProp, type ViewStyle } from 'react-native';
-import Animated from 'react-native-reanimated';
+import { StyleSheet, type StyleProp, type ViewStyle } from 'react-native';
 
 import { useTheme } from '../theme/ThemeProvider';
-import { tokens } from '../theme/tokens';
-import { usePressScale } from '../ui/motion';
+import { leafCorner, tokens } from '../theme/tokens';
+import { tick } from '../ui/haptics';
+import { PressableScale } from '../ui/PressableScale';
 
 type ChoiceProps = {
   selected: boolean;
@@ -13,42 +13,38 @@ type ChoiceProps = {
   label: string;
   /** "button" for picking one of several, "checkbox" for picking any number. */
   role?: 'button' | 'checkbox';
+  disabled?: boolean;
   style?: StyleProp<ViewStyle>;
   children: ReactNode;
 };
 
-const AnimatedPressable = Animated.createAnimatedComponent(Pressable);
-
 /**
- * Something with a picture to pick, such as a face or a person. The one picked is ringed in the
- * accent colour and tinted. The ring is the same width either way, so nothing shifts when it is picked.
+ * Something with a picture to pick, such as a face or a person. The one picked is ringed in the accent
+ * colour and tinted. The ring is the same width either way, so nothing shifts when it is picked.
  */
-export function Choice({ selected, onPress, label, role = 'button', style, children }: ChoiceProps) {
+export function Choice({ selected, onPress, label, role = 'button', disabled = false, style, children }: ChoiceProps) {
   const { c } = useTheme();
-  const press = usePressScale(false);
-
   return (
-    <AnimatedPressable
+    <PressableScale
       accessibilityLabel={label}
       accessibilityRole={role}
-      accessibilityState={role === 'checkbox' ? { checked: selected } : { selected }}
-      onPress={onPress}
-      onPressIn={press.onPressIn}
-      onPressOut={press.onPressOut}
+      accessibilityState={role === 'checkbox' ? { checked: selected, disabled } : { selected, disabled }}
+      disabled={disabled}
+      onPress={() => {
+        tick();
+        onPress();
+      }}
       style={[
         styles.choice,
-        selected
-          ? { backgroundColor: c.raised, borderColor: c.accent }
-          : { backgroundColor: c.surface, borderColor: c.line },
+        selected ? { backgroundColor: c.raised, borderColor: c.accent } : { backgroundColor: 'transparent', borderColor: disabled ? 'transparent' : c.line },
         style,
-        press.style,
       ]}
     >
       {children}
-    </AnimatedPressable>
+    </PressableScale>
   );
 }
 
 const styles = StyleSheet.create({
-  choice: { borderWidth: tokens.border.strong },
+  choice: { borderWidth: tokens.border.strong, ...leafCorner('chip') },
 });

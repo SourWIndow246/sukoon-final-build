@@ -6,18 +6,18 @@ import { Button, type ButtonIcon } from '../ui/Button';
 import { BackIcon } from '../ui/icons';
 import { Screen } from '../ui/Screen';
 import { Text } from '../ui/Text';
-import { prescriptionCopy } from './prescriptionCopy';
+import { personCopy } from './dashboard/personCopy';
 
-type PrescriptionProblemProps = {
+type ProblemPageProps = {
   onBack: () => void;
   /** Nothing yet while it is still being read: only the way back is there. */
   message?: string;
   action?: { label: string; icon: ButtonIcon; press: () => void };
 };
 
-/** What the prescription screens show instead of a prescription: a way back, what is wrong, and what can be done. */
-export function PrescriptionProblem({ onBack, message, action }: PrescriptionProblemProps) {
-  const words = prescriptionCopy(useLang());
+/** What a page shows instead of the person or the prescription it is about: a way back, what is wrong, and what can be done. */
+export function ProblemPage({ onBack, message, action }: ProblemPageProps) {
+  const words = personCopy(useLang());
   return (
     <Screen scroll>
       <View style={styles.bar}>

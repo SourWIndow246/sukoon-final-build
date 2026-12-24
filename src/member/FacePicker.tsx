@@ -1,68 +1,99 @@
-import { ScrollView, StyleSheet, View } from 'react-native';
+import { useState } from 'react';
+import { StyleSheet, View } from 'react-native';
 
 import { useLang } from '../i18n';
-import { tokens } from '../theme/tokens';
-import { FaceAvatar } from '../ui/FaceAvatar';
-import { FACES, faceLabel } from '../ui/faces';
+import { useTheme } from '../theme/ThemeProvider';
+import { leafCorner, tokens } from '../theme/tokens';
+import { LeafAvatar } from '../ui/art';
+import { faceLabel } from '../ui/faces';
+import { EditIcon } from '../ui/icons';
+import { PressableScale } from '../ui/PressableScale';
+import { Sheet } from '../ui/Sheet';
+import { Text } from '../ui/Text';
 import { Choice } from './Choice';
+import { facesFor } from './faces';
+import { memberCopy } from './memberCopy';
 
 type FacePickerProps = {
-  /** The face picked: its place in FACES. */
+  /** The face as it stands: the one picked, or the one that fits their age and gender until then. */
   face: number;
+  /** How old they are, when that is known: it colours the leaf and puts the fitting faces first. */
+  age: number | undefined;
   onChange: (face: number) => void;
 };
 
-const PREVIEW_SIZE = tokens.touch * 2.5;
-const FACE_SIZE = tokens.touch * 1.25;
-// Room for the ring around a face: a gap, and the ring itself.
-const RING_PAD = tokens.space[0];
-const RING_SIZE = FACE_SIZE + (RING_PAD + tokens.border.strong) * 2;
-// The side padding of BasicsStep.
-const GUTTER = tokens.space[3];
+const PREVIEW = tokens.touch * 2;
+const FACE = tokens.touch * 1.5;
 
-/** The picked face large, and all of them in a row beneath it to swipe through and tap. */
-export function FacePicker({ face, onChange }: FacePickerProps) {
+/** Their leaf, which opens every face there is to choose from, the ones of their age first. */
+export function FacePicker({ face, age, onChange }: FacePickerProps) {
+  const { c, icon } = useTheme();
   const lang = useLang();
-  return (
-    <View style={styles.picker}>
-      <View style={styles.preview} testID="face-preview">
-        <FaceAvatar face={face} size={PREVIEW_SIZE} label={faceLabel(face, lang)} />
-      </View>
-      <ScrollView
-        contentContainerStyle={styles.strip}
-        horizontal
-        keyboardShouldPersistTaps="handled"
-        showsHorizontalScrollIndicator={false}
-        style={styles.bleed}
-      >
-        {FACES.map((_, index) => (
-          <Choice
-            key={index}
-            label={faceLabel(index, lang)}
-            onPress={() => onChange(index)}
-            selected={index === face}
-            style={styles.face}
-          >
-            <FaceAvatar face={index} size={FACE_SIZE} />
-          </Choice>
-        ))}
-      </ScrollView>
+  const words = memberCopy(lang);
+  // The age as the sheet opened: the faces do not change places while somebody is choosing.
+  const [open, setOpen] = useState<{ age: number | undefined } | null>(null);
+  const { fitting, others } = facesFor(open?.age ?? age);
+
+  const grid = (faces: number[]) => (
+    <View style={styles.grid}>
+      {faces.map((index) => (
+        <Choice
+          key={index}
+          label={faceLabel(index, lang)}
+          onPress={() => {
+            onChange(index);
+            setOpen(null);
+          }}
+          selected={index === face}
+          style={styles.face}
+        >
+          <LeafAvatar face={index} age={age} size={FACE} />
+        </Choice>
+      ))}
     </View>
+  );
+
+  return (
+    <>
+      <PressableScale
+        accessibilityRole="button"
+        accessibilityLabel={words.changeFace}
+        accessibilityValue={{ text: faceLabel(face, lang) }}
+        onPress={() => setOpen({ age })}
+        style={styles.preview}
+        testID="face-preview"
+      >
+        <LeafAvatar face={face} age={age} size={PREVIEW} />
+        <View style={[styles.pencil, { backgroundColor: c.raised }]}>
+          <EditIcon color={c.accent} size={icon.small} />
+        </View>
+      </PressableScale>
+      <Sheet visible={open !== null} onClose={() => setOpen(null)} title={words.chooseFace} testID="face-sheet">
+        <View style={styles.sheet}>
+          {others.length === 0 ? null : (
+            <Text variant="label" accessibilityRole="header">
+              {words.facesFit}
+            </Text>
+          )}
+          {grid(fitting)}
+          {others.length === 0 ? null : (
+            <>
+              <Text variant="label" accessibilityRole="header">
+                {words.facesOther}
+              </Text>
+              {grid(others)}
+            </>
+          )}
+        </View>
+      </Sheet>
+    </>
   );
 }
 
 const styles = StyleSheet.create({
-  picker: { gap: tokens.space[2] },
-  preview: { alignItems: 'center' },
-  // The step pads its content by one gutter; the strip pulls back out to the screen edges so faces
-  // slide off the glass rather than being cut short, then pads its own ends to line up again.
-  bleed: { marginHorizontal: -GUTTER },
-  strip: { gap: tokens.space[1], paddingHorizontal: GUTTER, paddingVertical: tokens.space[0] },
-  face: {
-    width: RING_SIZE,
-    height: RING_SIZE,
-    alignItems: 'center',
-    justifyContent: 'center',
-    borderRadius: RING_SIZE / 2,
-  },
+  preview: { alignSelf: 'flex-start' },
+  pencil: { position: 'absolute', right: 0, bottom: 0, padding: tokens.space[1], ...leafCorner('chip') },
+  sheet: { gap: tokens.space[3] },
+  grid: { flexDirection: 'row', flexWrap: 'wrap', gap: tokens.space[1] },
+  face: { padding: tokens.space[0] },
 });

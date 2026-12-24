@@ -6,7 +6,7 @@ const EARLIEST_YEAR = 1900;
 const DEVANAGARI_DIGITS = /[०-९]/g;
 
 /** "१२/१०/२०२६" as "12/10/2026": a Hindi keyboard types its own digits, and \d does not match them. */
-const withLatinDigits = (text: string) =>
+export const withLatinDigits = (text: string) =>
   text.replace(DEVANAGARI_DIGITS, (digit) => String(digit.charCodeAt(0) - '०'.charCodeAt(0)));
 
 const two = (n: number) => String(n).padStart(2, '0');

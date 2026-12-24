@@ -9,7 +9,7 @@ import type { Member } from '../domain/types';
 import { useLang } from '../i18n';
 import { withPending } from '../member/drafts';
 import { Chips, Field, Problem, TextField } from '../member/Field';
-import { FormPage, LeaveSheet } from '../member/FormPage';
+import { FormPage, FormScroll, LeaveSheet } from '../member/FormPage';
 import { formCopy } from '../member/formCopy';
 import { useLeaveGuard } from '../member/useLeaveGuard';
 import { useTheme } from '../theme/ThemeProvider';
@@ -276,7 +276,6 @@ export function PrescriptionForm({ members, initialMemberId, existing, draft, on
   return (
     <FormPage
       onClose={guard.tryLeave}
-      scrollRef={scroll}
       testID="prescription-keyboard"
       footer={
         <>
@@ -285,105 +284,107 @@ export function PrescriptionForm({ members, initialMemberId, existing, draft, on
         </>
       }
     >
-      <View style={styles.heading}>
-        <Text variant="display" accessibilityRole="header">
-          {existing === undefined ? words.add : words.correct}
-        </Text>
-        <Text>{draft ? words.photoBack : existing === undefined ? words.addHint : words.optional}</Text>
-      </View>
+      <FormScroll scrollRef={scroll}>
+        <View style={styles.heading}>
+          <Text variant="display" accessibilityRole="header">
+            {existing === undefined ? words.add : words.correct}
+          </Text>
+          <Text>{draft ? words.photoBack : existing === undefined ? words.addHint : words.optional}</Text>
+        </View>
 
-      <View onLayout={(event) => (tops.current.member = event.nativeEvent.layout.y)}>
-        <Field error={memberError} label={words.whoFor} testID="field-member">
-          <Chips>
-            {members.map((member) => (
-              <Chip key={member.id} label={member.name} onPress={() => setMemberId(member.id)} selected={memberId === member.id} />
-            ))}
-          </Chips>
-        </Field>
-      </View>
+        <View onLayout={(event) => (tops.current.member = event.nativeEvent.layout.y)}>
+          <Field error={memberError} label={words.whoFor} testID="field-member">
+            <Chips>
+              {members.map((member) => (
+                <Chip key={member.id} label={member.name} onPress={() => setMemberId(member.id)} selected={memberId === member.id} />
+              ))}
+            </Chips>
+          </Field>
+        </View>
 
-      <View style={[styles.panel, { backgroundColor: c.raised }]}>
-        <Field label={words.photo} testID="field-photo">
-          {photoPath !== null ? (
-            <>
-              <PressableScale
-                accessibilityRole="imagebutton"
-                accessibilityLabel={words.openPhoto}
-                onPress={() => setViewing(true)}
-                style={[styles.photo, { backgroundColor: c.surface }]}
-              >
-                {photo === null ? null : (
-                  <Image accessibilityLabel={words.photo} resizeMode="contain" source={{ uri: photo }} style={styles.image} />
-                )}
-                {reading ? <ScanLine height={PHOTO_HEIGHT} /> : null}
-              </PressableScale>
-              {photoPath === photoCopy.current ? <RxReader photoPath={photoPath} onRead={fillFrom} onReading={setReading} /> : null}
-              <Button icon={TrashIcon} label={words.removePhoto} onPress={() => replacePhoto(null)} variant="ghost" />
-            </>
-          ) : null}
-          <View style={largeText ? styles.stack : styles.pair}>
-            <Button icon={CameraIcon} label={words.takePhoto} onPress={() => void pick('camera')} variant="secondary" style={styles.grow} />
-            <Button icon={GalleryIcon} label={words.choosePhoto} onPress={() => void pick('gallery')} variant="secondary" style={styles.grow} />
-          </View>
-          {photoProblem === null ? null : <Problem>{photoProblem === 'refused' ? words.cameraRefused : words.photoFailed}</Problem>}
-          {photoProblem === 'refused' ? (
-            <Button label={words.phoneSettings} onPress={() => void Linking.openSettings().catch(() => undefined)} variant="ghost" />
-          ) : null}
-        </Field>
-      </View>
+        <View style={[styles.panel, { backgroundColor: c.raised }]}>
+          <Field label={words.photo} testID="field-photo">
+            {photoPath !== null ? (
+              <>
+                <PressableScale
+                  accessibilityRole="imagebutton"
+                  accessibilityLabel={words.openPhoto}
+                  onPress={() => setViewing(true)}
+                  style={[styles.photo, { backgroundColor: c.surface }]}
+                >
+                  {photo === null ? null : (
+                    <Image accessibilityLabel={words.photo} resizeMode="contain" source={{ uri: photo }} style={styles.image} />
+                  )}
+                  {reading ? <ScanLine height={PHOTO_HEIGHT} /> : null}
+                </PressableScale>
+                {photoPath === photoCopy.current ? <RxReader photoPath={photoPath} onRead={fillFrom} onReading={setReading} /> : null}
+                <Button icon={TrashIcon} label={words.removePhoto} onPress={() => replacePhoto(null)} variant="ghost" />
+              </>
+            ) : null}
+            <View style={largeText ? styles.stack : styles.pair}>
+              <Button icon={CameraIcon} label={words.takePhoto} onPress={() => void pick('camera')} variant="secondary" style={styles.grow} />
+              <Button icon={GalleryIcon} label={words.choosePhoto} onPress={() => void pick('gallery')} variant="secondary" style={styles.grow} />
+            </View>
+            {photoProblem === null ? null : <Problem>{photoProblem === 'refused' ? words.cameraRefused : words.photoFailed}</Problem>}
+            {photoProblem === 'refused' ? (
+              <Button label={words.phoneSettings} onPress={() => void Linking.openSettings().catch(() => undefined)} variant="ghost" />
+            ) : null}
+          </Field>
+        </View>
 
-      <ReadFromPhoto filled={read.has('doctor')}>
-        <Field label={words.doctor} testID="field-doctor">
-          <TextField
-            accessibilityLabel={words.doctor}
-            autoCapitalize="words"
-            onChangeText={(text) => {
-              touched('doctor');
-              setDoctor(text);
-            }}
-            value={doctor}
-          />
-        </Field>
-      </ReadFromPhoto>
-
-      <View onLayout={(event) => (tops.current.date = event.nativeEvent.layout.y)}>
-        <ReadFromPhoto filled={read.has('date')}>
-          <Field error={dateError} hint={words.dateHint} label={words.date} testID="field-date">
+        <ReadFromPhoto filled={read.has('doctor')}>
+          <Field label={words.doctor} testID="field-doctor">
             <TextField
-              accessibilityLabel={words.date}
-              accessibilityHint={dateError ?? words.dateHint}
-              invalid={dateError !== undefined}
-              keyboardType="number-pad"
-              maxLength={DATE_LENGTH}
+              accessibilityLabel={words.doctor}
+              autoCapitalize="words"
               onChangeText={(text) => {
-                dateTouched.current = true;
-                touched('date');
-                setDateText(withSlashes(dateText, text));
+                touched('doctor');
+                setDoctor(text);
               }}
-              value={dateText}
+              value={doctor}
             />
           </Field>
         </ReadFromPhoto>
-      </View>
 
-      <ReadFromPhoto filled={read.has('medicines')}>
-        <Field hint={words.medicinesHint} label={words.medicines} testID="field-medicines">
-          <TagInput
-            label={words.medicines}
-            onChange={(next) => {
-              touched('medicines');
-              setMedicines(next);
-            }}
-            onDraftChange={setMedicineDraft}
-            suggestions={NO_SUGGESTIONS}
-            value={medicines}
-          />
+        <View onLayout={(event) => (tops.current.date = event.nativeEvent.layout.y)}>
+          <ReadFromPhoto filled={read.has('date')}>
+            <Field error={dateError} hint={words.dateHint} label={words.date} testID="field-date">
+              <TextField
+                accessibilityLabel={words.date}
+                accessibilityHint={dateError ?? words.dateHint}
+                invalid={dateError !== undefined}
+                keyboardType="number-pad"
+                maxLength={DATE_LENGTH}
+                onChangeText={(text) => {
+                  dateTouched.current = true;
+                  touched('date');
+                  setDateText(withSlashes(dateText, text));
+                }}
+                value={dateText}
+              />
+            </Field>
+          </ReadFromPhoto>
+        </View>
+
+        <ReadFromPhoto filled={read.has('medicines')}>
+          <Field hint={words.medicinesHint} label={words.medicines} testID="field-medicines">
+            <TagInput
+              label={words.medicines}
+              onChange={(next) => {
+                touched('medicines');
+                setMedicines(next);
+              }}
+              onDraftChange={setMedicineDraft}
+              suggestions={NO_SUGGESTIONS}
+              value={medicines}
+            />
+          </Field>
+        </ReadFromPhoto>
+
+        <Field label={words.notes} testID="field-notes">
+          <TextField accessibilityLabel={words.notes} multiline onChangeText={setNotes} value={notes} />
         </Field>
-      </ReadFromPhoto>
-
-      <Field label={words.notes} testID="field-notes">
-        <TextField accessibilityLabel={words.notes} multiline onChangeText={setNotes} value={notes} />
-      </Field>
+      </FormScroll>
 
       <PhotoViewer uri={viewing ? photo : null} onClose={() => setViewing(false)} />
       <LeaveSheet visible={guard.asking} onStay={guard.stay} onLeave={leave} />

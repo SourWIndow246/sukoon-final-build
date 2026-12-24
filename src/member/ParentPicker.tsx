@@ -1,84 +1,79 @@
-import { StyleSheet, View } from 'react-native';
-import { Check } from 'lucide-react-native';
+import { useState } from 'react';
 
-import { PARENTS_MAX } from '../domain/memberForm';
-import type { Member } from '../domain/types';
-import { useTheme } from '../theme/ThemeProvider';
-import { tokens } from '../theme/tokens';
-import { FaceAvatar } from '../ui/FaceAvatar';
+import type { Member, ParentKind } from '../domain/types';
+import { useLang } from '../i18n';
+import { Chip } from '../ui/Chip';
 import { Text } from '../ui/Text';
-import { Choice } from './Choice';
-import { Field } from './Field';
+import { Chips, Field } from './Field';
+import { memberCopy, type MemberCopy } from './memberCopy';
+import { PeoplePicker } from './PeoplePicker';
+import { parentOfParent } from './people';
+import { openParentKinds } from './start';
+
+export type ParentLinks = Pick<Member, 'parentIds' | 'parentKinds'>;
+
+const KINDS: ParentKind[] = ['birth', 'step'];
+const kindName = (kind: ParentKind, words: MemberCopy) => (kind === 'birth' ? words.birth : words.stepKind);
+
+/** "By birth" or "Step or adoptive". One that there is no room for cannot be pressed. */
+export function ParentKindChips({ kind, open, onChange }: { kind: ParentKind; open: ParentKind[]; onChange: (kind: ParentKind) => void }) {
+  const words = memberCopy(useLang());
+  return (
+    <Chips>
+      {KINDS.map((option) => (
+        <Chip key={option} label={kindName(option, words)} selected={kind === option} disabled={!open.includes(option)} onPress={() => onChange(option)} />
+      ))}
+    </Chips>
+  );
+}
 
 type ParentPickerProps = {
   /** Who can be picked: already without the member themself and anyone who would make a loop. */
   options: Member[];
-  /** Ids of the parents picked so far. */
-  selected: string[];
-  onChange: (ids: string[]) => void;
+  alone: boolean;
+  links: ParentLinks;
+  age: number | undefined;
+  onChange: (links: ParentLinks) => void;
 };
 
-const FACE_SIZE = tokens.touch;
-const TICK_SIZE = tokens.space[4];
-
-/** Up to two people already in the app, to link as this person's biological parents. */
-export function ParentPicker({ options, selected, onChange }: ParentPickerProps) {
-  const { c } = useTheme();
-  const full = selected.length >= PARENTS_MAX;
+/** Up to two parents by birth, who pass on family history, and up to two step or adoptive ones, who do not. */
+export function ParentPicker({ options, alone, links, age, onChange }: ParentPickerProps) {
+  const words = memberCopy(useLang());
+  const [wanted, setWanted] = useState<ParentKind>('birth');
+  const room = openParentKinds(links);
+  const kind = room.includes(wanted) ? wanted : (room[0] ?? wanted);
+  const twice = parentOfParent(links.parentIds, links.parentKinds, options);
 
   function toggle(id: string) {
-    if (selected.includes(id)) onChange(selected.filter((parentId) => parentId !== id));
-    else if (!full) onChange([...selected, id]);
+    if (links.parentIds.includes(id)) {
+      const { [id]: _gone, ...parentKinds } = links.parentKinds;
+      onChange({ parentIds: links.parentIds.filter((parentId) => parentId !== id), parentKinds });
+    } else if (room.length > 0) {
+      onChange({ parentIds: [...links.parentIds, id], parentKinds: { ...links.parentKinds, [id]: kind } });
+    }
   }
 
   return (
-    <Field
-      hint={options.length > 0 ? 'Optional. Pick up to 2.' : undefined}
-      label="Parents in the app"
+    <PeoplePicker
+      label={words.parents}
+      hint={words.parentsHint}
       testID="field-parents"
+      addLabel={words.addParent}
+      options={options}
+      alone={alone}
+      picked={links.parentIds}
+      onToggle={toggle}
+      full={room.length === 0 ? words.parentsFull : undefined}
+      as="parent"
+      age={age}
+      noteOf={(id) => kindName(links.parentKinds[id] ?? 'birth', words)}
+      above={
+        <Field label={words.howRelated} testID="field-parentKind">
+          <ParentKindChips kind={kind} open={room} onChange={setWanted} />
+        </Field>
+      }
     >
-      {options.length === 0 ? (
-        <Text>No one else is in the app yet.</Text>
-      ) : (
-        <>
-          <View style={styles.list}>
-            {options.map((option) => {
-              const picked = selected.includes(option.id);
-              return (
-                <Choice
-                  key={option.id}
-                  label={option.name}
-                  onPress={() => toggle(option.id)}
-                  role="checkbox"
-                  selected={picked}
-                  style={styles.row}
-                >
-                  <FaceAvatar face={option.face} size={FACE_SIZE} />
-                  <Text numberOfLines={1} style={styles.name} variant="label">
-                    {option.name}
-                  </Text>
-                  {picked ? <Check color={c.accent} size={TICK_SIZE} /> : null}
-                </Choice>
-              );
-            })}
-          </View>
-          {full ? <Text accessibilityLiveRegion="polite">Two parents picked. Tap one to take it off.</Text> : null}
-        </>
-      )}
-    </Field>
+      {twice === null ? null : <Text accessibilityLiveRegion="polite">{words.elderToo(twice.elder.name, twice.younger.name)}</Text>}
+    </PeoplePicker>
   );
 }
-
-const styles = StyleSheet.create({
-  list: { gap: tokens.space[1] },
-  row: {
-    minHeight: tokens.touch + tokens.space[2],
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: tokens.space[2],
-    paddingHorizontal: tokens.space[2],
-    paddingVertical: tokens.space[0],
-    borderRadius: tokens.radius.md,
-  },
-  name: { flex: 1 },
-});

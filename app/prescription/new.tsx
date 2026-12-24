@@ -8,7 +8,7 @@ import { useLang } from '../../src/i18n';
 import { readDraft } from '../../src/prescriptions/draft';
 import { prescriptionCopy } from '../../src/prescriptions/prescriptionCopy';
 import { PrescriptionForm } from '../../src/prescriptions/PrescriptionForm';
-import { PrescriptionProblem } from '../../src/prescriptions/PrescriptionProblem';
+import { ProblemPage } from '../../src/member/ProblemPage';
 import { AddPersonIcon, RetryIcon } from '../../src/ui/icons';
 import { useFocusLoad } from '../../src/ui/useFocusLoad';
 import { useOpenOnce } from '../../src/ui/useOpenOnce';
@@ -31,14 +31,14 @@ export default function NewPrescription() {
 
   if (data === null) {
     return error ? (
-      <PrescriptionProblem onBack={close} message={words.failed} action={{ label: words.retry, icon: RetryIcon, press: reload }} />
+      <ProblemPage onBack={close} message={words.failed} action={{ label: words.retry, icon: RetryIcon, press: reload }} />
     ) : (
-      <PrescriptionProblem onBack={close} />
+      <ProblemPage onBack={close} />
     );
   }
   if (data.members.length === 0) {
     const add = () => once(() => router.push('/member/edit'));
-    return <PrescriptionProblem onBack={close} message={words.noMembers} action={{ label: words.addMember, icon: AddPersonIcon, press: add }} />;
+    return <ProblemPage onBack={close} message={words.noMembers} action={{ label: words.addMember, icon: AddPersonIcon, press: add }} />;
   }
   return <PrescriptionForm initialMemberId={params.memberId} members={data.members} draft={data.draft} onClose={close} />;
 }

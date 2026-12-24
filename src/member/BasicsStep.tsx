@@ -1,103 +1,267 @@
-import type { Ref } from 'react';
-import { ScrollView, StyleSheet, type ScrollViewInstance } from 'react-native';
+import { useRef, useState, type Ref } from 'react';
+import { StyleSheet, View, type ScrollViewInstance, type TextInputInstance } from 'react-native';
 
-import { GENDERS, KINDS, QUICK_RELATIONS, digitsOnly } from '../domain/memberForm';
-import type { Member, MemberKind } from '../domain/types';
-import { tokens } from '../theme/tokens';
+import { GENDERS, QUICK_RELATIONS, digitsOnly } from '../domain/memberForm';
+import type { Gender, Member, MemberKind, ParentKind } from '../domain/types';
+import { treeCopy } from '../family/treeCopy';
+import { genderLabel, kindLabel, relationLabel, useLang } from '../i18n';
+import { withLatinDigits } from '../prescriptions/visitDate';
+import { useTheme } from '../theme/ThemeProvider';
+import { leafCorner, tokens } from '../theme/tokens';
+import { Button } from '../ui/Button';
 import { Chip } from '../ui/Chip';
+import { Text } from '../ui/Text';
+import { AGE_MODES, type AgeEntry } from './age';
 import { FacePicker } from './FacePicker';
 import { Chips, Field, TextField } from './Field';
+import { FormScroll } from './FormPage';
+import { memberCopy } from './memberCopy';
+import { ParentKindChips, ParentPicker } from './ParentPicker';
+import { PeoplePicker } from './PeoplePicker';
+import { MORE_RELATIONS } from './relations';
+import type { PersonForm } from './personForm';
 
 type BasicsStepProps = {
-  /** The face, name, gender, relation and (if the user chose one) kind typed so far. */
-  values: Partial<Member>;
-  ageText: string;
-  /** Adult or child as it stands: the user's choice, or the one the age suggests. */
-  kind: MemberKind;
-  /** What is wrong, by field (`name`, `age`). Empty until the user has tried to go on. */
+  form: PersonForm;
+  onChange: (patch: Partial<PersonForm>) => void;
+  /** The heading, and under it a line about whom they are being added beside. */
+  title: string;
+  lead: string | null;
+  /** What is wrong, by field (`name`, `age`, `ageMonths`, `bornOn`). Empty until the person has tried to go on. */
   errors: Record<string, string>;
-  onChange: (patch: Partial<Member>) => void;
-  onAgeText: (text: string) => void;
-  /** Lets the editor scroll back to the top so an error under the name is in view. */
+  /** Worked out from the rest until it is chosen by hand. */
+  face: number;
+  gender: Gender | undefined;
+  relation: string;
+  kind: MemberKind;
+  /** How old they are, once it has been typed: it waits for the last digit, so 72 is never a child for a moment. */
+  age: number | undefined;
+  onAgeSettled: () => void;
+  /** The relations to offer first. */
+  likely: string[];
+  /** Somebody else is already "Me". */
+  meTaken: boolean;
+  parentOptions: Member[];
+  partnerOptions: Member[];
+  /** Nobody else is in the app. */
+  alone: boolean;
+  /** When they are being added as a parent: which kinds there is room for. */
+  asParent: ParentKind[] | null;
   scrollRef: Ref<ScrollViewInstance>;
+  /** Where the age field is, so a problem with it can be brought into view. */
+  onAgeTop: (y: number) => void;
 };
 
 const sameWords = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase();
+const digits = (text: string) => digitsOnly(withLatinDigits(text));
 
-/** Step 1: who they are. Only the name and the age are needed; everything else has an answer ready. */
-export function BasicsStep({ values, ageText, kind, errors, onChange, onAgeText, scrollRef }: BasicsStepProps) {
-  const relation = values.relation ?? '';
+/** A number box with its name over it, for a part of a birth date. */
+function DatePart({ label, value, length, onChange, onBlur, invalid }: { label: string; value: string; length: number; onChange: (text: string) => void; onBlur: () => void; invalid: boolean }) {
+  return (
+    <View style={length === 4 ? styles.year : styles.part}>
+      <Text variant="caption">{label}</Text>
+      <TextField accessibilityLabel={label} invalid={invalid} keyboardType="number-pad" maxLength={length} onBlur={onBlur} onChangeText={(text) => onChange(digits(text))} value={value} />
+    </View>
+  );
+}
+
+/** Step 1: who they are and who they belong with. Only the name and the age are needed. */
+export function BasicsStep(props: BasicsStepProps) {
+  const { form, onChange, title, lead, errors, face, gender, relation, kind, age, onAgeSettled, likely, meTaken } = props;
+  const { c, largeText } = useTheme();
+  const lang = useLang();
+  const words = memberCopy(lang);
+  const firstAge = useRef<TextInputInstance>(null);
+
+  const quick = [...new Set([...likely, ...QUICK_RELATIONS])].filter((word) => word !== 'Self' || !meTaken || relation === 'Self');
+  const rest = MORE_RELATIONS.filter((word) => !quick.includes(word));
+  // Somebody whose relation is behind "More" opens with it in view.
+  const [more, setMore] = useState(() => rest.some((word) => sameWords(word, relation)));
+
+  const ageError = errors.age ?? errors.ageMonths ?? errors.bornOn;
+  const setAge = (patch: Partial<AgeEntry>) => onChange({ age: { ...form.age, ...patch } });
+  const { mode } = form.age;
+  const asYears = mode === 'years' || (mode === 'birth' && form.passedAway);
+  const other: MemberKind = kind === 'Adult' ? 'Child' : 'Adult';
+
+  const relationChip = (word: string) => (
+    <Chip key={word} label={relationLabel(word, lang)} onPress={() => onChange({ relation: word })} selected={sameWords(relation, word)} />
+  );
 
   return (
-    <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled" ref={scrollRef}>
-      <FacePicker face={values.face ?? 0} onChange={(face) => onChange({ face })} />
+    <FormScroll scrollRef={props.scrollRef} testID="basics-scroll">
+      <View style={styles.heading}>
+        <Text accessibilityRole="header" variant="display">
+          {title}
+        </Text>
+        {lead === null ? null : (
+          <>
+            <Text>{lead}</Text>
+            <Text variant="caption" muted>
+              {words.needed}
+            </Text>
+          </>
+        )}
+      </View>
 
-      <Field error={errors.name} label="Name" testID="field-name">
-        <TextField
-          accessibilityLabel="Name"
-          autoCapitalize="words"
-          autoCorrect={false}
-          invalid={errors.name !== undefined}
-          onChangeText={(name) => onChange({ name })}
-          value={values.name ?? ''}
-        />
-      </Field>
+      <View style={largeText ? styles.stack : styles.who}>
+        <FacePicker face={face} age={age} onChange={(picked) => onChange({ face: picked })} />
+        <Field error={errors.name} label={words.name} style={largeText ? null : styles.fill} testID="field-name">
+          <TextField
+            accessibilityLabel={words.name}
+            autoCapitalize="words"
+            autoCorrect={false}
+            invalid={errors.name !== undefined}
+            onChangeText={(name) => onChange({ name })}
+            onSubmitEditing={() => firstAge.current?.focus()}
+            returnKeyType="next"
+            submitBehavior="submit"
+            value={form.name}
+          />
+        </Field>
+      </View>
 
-      <Field error={errors.age} label="Age" testID="field-age">
-        <TextField
-          accessibilityLabel="Age"
-          invalid={errors.age !== undefined}
-          keyboardType="number-pad"
-          maxLength={3}
-          onChangeText={(text) => onAgeText(digitsOnly(text))}
-          placeholder="In years"
-          value={ageText}
-        />
-      </Field>
+      <View onLayout={(event) => props.onAgeTop(event.nativeEvent.layout.y)}>
+        <Field error={ageError} label={form.passedAway ? words.livedTo : words.age} testID="field-age">
+          <Chips>
+            {AGE_MODES.map((option) => (
+              <Chip
+                key={option}
+                label={words.ageMode[option]}
+                onPress={() => {
+                  setAge({ mode: option });
+                  onAgeSettled();
+                }}
+                selected={mode === option}
+              />
+            ))}
+          </Chips>
+          {asYears ? (
+            <TextField
+              ref={firstAge}
+              accessibilityLabel={form.passedAway ? words.livedTo : words.age}
+              invalid={ageError !== undefined}
+              keyboardType="number-pad"
+              maxLength={3}
+              onBlur={onAgeSettled}
+              onChangeText={(text) => setAge({ years: digits(text) })}
+              placeholder={words.inYears}
+              value={form.age.years}
+            />
+          ) : null}
+          {mode === 'months' ? (
+            <TextField
+              ref={firstAge}
+              accessibilityLabel={words.age}
+              invalid={ageError !== undefined}
+              keyboardType="number-pad"
+              maxLength={2}
+              onBlur={onAgeSettled}
+              onChangeText={(text) => setAge({ months: digits(text) })}
+              placeholder={words.inMonths}
+              value={form.age.months}
+            />
+          ) : null}
+          {mode === 'birth' ? (
+            <>
+              <View style={largeText ? styles.stack : styles.date}>
+                <DatePart label={words.day} length={2} value={form.age.day} onChange={(day) => setAge({ day })} onBlur={onAgeSettled} invalid={errors.bornOn !== undefined} />
+                <DatePart label={words.month} length={2} value={form.age.month} onChange={(month) => setAge({ month })} onBlur={onAgeSettled} invalid={errors.bornOn !== undefined} />
+                <DatePart label={words.year} length={4} value={form.age.year} onChange={(year) => setAge({ year })} onBlur={onAgeSettled} invalid={errors.bornOn !== undefined} />
+              </View>
+              <Text variant="caption" muted>
+                {words.birthHint}
+              </Text>
+            </>
+          ) : null}
+        </Field>
+      </View>
 
-      <Field label="Gender" testID="field-gender">
+      <Field hint={words.memoryHint} label={words.memory} testID="field-memory">
         <Chips>
-          {GENDERS.map((gender) => (
-            <Chip key={gender} label={gender} onPress={() => onChange({ gender })} selected={values.gender === gender} />
-          ))}
+          <Chip label={treeCopy(lang).inMemory} onPress={() => onChange({ passedAway: !form.passedAway })} selected={form.passedAway} />
         </Chips>
       </Field>
 
-      <Field label="Relation" testID="field-relation">
-        <TextField
-          accessibilityLabel="Relation"
-          onChangeText={(text) => onChange({ relation: text })}
-          placeholder="Or type your own"
-          value={relation}
-        />
+      <Field label={words.relation} testID="field-relation">
         <Chips>
-          {QUICK_RELATIONS.map((quick) => (
+          {quick.map(relationChip)}
+          {more ? rest.map(relationChip) : null}
+        </Chips>
+        {more ? null : <Button label={words.moreRelations} onPress={() => setMore(true)} variant="ghost" />}
+        <TextField accessibilityLabel={words.relation} onChangeText={(text) => onChange({ relation: text })} placeholder={words.relationOwn} value={relation} />
+      </Field>
+
+      <Field label={words.gender} testID="field-gender">
+        <Chips>
+          {GENDERS.map((option) => (
             <Chip
-              key={quick}
-              label={quick}
-              onPress={() => onChange({ relation: quick })}
-              selected={sameWords(relation, quick)}
+              key={option}
+              label={genderLabel(option, lang)}
+              onPress={() => {
+                onChange({ gender: option });
+                onAgeSettled();
+              }}
+              selected={gender === option}
             />
           ))}
         </Chips>
       </Field>
 
-      <Field label="Adult or child" testID="field-kind">
-        <Chips>
-          {KINDS.map((option) => (
-            <Chip key={option} label={option} onPress={() => onChange({ kind: option })} selected={kind === option} />
-          ))}
-        </Chips>
-      </Field>
-    </ScrollView>
+      <View style={[styles.family, { backgroundColor: c.surface }]}>
+        {props.asParent === null ? null : (
+          <Field label={words.howRelated} testID="field-asParent">
+            <ParentKindChips kind={form.asParent} open={props.asParent} onChange={(asParent) => onChange({ asParent })} />
+          </Field>
+        )}
+        <ParentPicker
+          options={props.parentOptions}
+          alone={props.alone}
+          links={form}
+          age={age}
+          onChange={(links) => onChange(links)}
+        />
+        {kind === 'Child' ? null : (
+          <PeoplePicker
+            label={words.partner}
+            testID="field-partners"
+            addLabel={words.addPartner}
+            options={props.partnerOptions}
+            alone={props.alone}
+            picked={form.partnerIds}
+            onToggle={(id) =>
+              onChange({ partnerIds: form.partnerIds.includes(id) ? form.partnerIds.filter((p) => p !== id) : [...form.partnerIds, id] })
+            }
+            as="partner"
+            age={age}
+          />
+        )}
+      </View>
+
+      {form.passedAway ? null : (
+        <View style={styles.kind} testID="field-kind">
+          <Text variant="caption" muted>
+            {words.kind}
+          </Text>
+          <View style={styles.kindRow}>
+            <Text variant="label">{kindLabel(kind, lang)}</Text>
+            <Button label={other === 'Adult' ? words.toAdult : words.toChild} onPress={() => onChange({ kind: other })} variant="ghost" />
+          </View>
+        </View>
+      )}
+    </FormScroll>
   );
 }
 
 const styles = StyleSheet.create({
-  content: {
-    gap: tokens.space[4],
-    paddingHorizontal: tokens.space[3],
-    paddingTop: tokens.space[2],
-    paddingBottom: tokens.space[4],
-  },
+  heading: { gap: tokens.space[0] },
+  who: { flexDirection: 'row', alignItems: 'flex-start', gap: tokens.space[3] },
+  stack: { gap: tokens.space[2] },
+  fill: { flex: 1 },
+  date: { flexDirection: 'row', gap: tokens.space[1] },
+  part: { flex: 1 },
+  year: { flex: 1.5 },
+  family: { gap: tokens.space[4], padding: tokens.space[3], ...leafCorner('card') },
+  kind: { gap: tokens.space[0] },
+  kindRow: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: tokens.space[1] },
 });

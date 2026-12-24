@@ -21,18 +21,27 @@ type FormPageProps = {
   onClose: () => void;
   /** Beside Close, such as which step this is. */
   bar?: ReactNode;
+  /** One FormScroll, or several side by side. */
   children: ReactNode;
   /** Stays in view under the form, above the keyboard. */
   footer: ReactNode;
-  scrollRef?: Ref<ScrollViewInstance>;
   testID: string;
 };
+
+/** The part that scrolls. */
+export function FormScroll({ children, scrollRef, testID }: { children: ReactNode; scrollRef?: Ref<ScrollViewInstance>; testID?: string }) {
+  return (
+    <ScrollView ref={scrollRef} keyboardShouldPersistTaps="handled" contentContainerStyle={styles.content} testID={testID}>
+      {children}
+    </ScrollView>
+  );
+}
 
 /**
  * The frame of both forms: a way out at the top, the form scrolling under it, and Save always in
  * reach at the bottom, however long the form and whether or not the keyboard is up.
  */
-export function FormPage({ onClose, bar, children, footer, scrollRef, testID }: FormPageProps) {
+export function FormPage({ onClose, bar, children, footer, testID }: FormPageProps) {
   const { c } = useTheme();
   const { width } = useWindowDimensions();
   return (
@@ -42,15 +51,7 @@ export function FormPage({ onClose, bar, children, footer, scrollRef, testID }: 
           <Button label={formCopy(useLang()).close} icon={CloseIcon} variant="ghost" onPress={onClose} style={styles.close} testID="form-close" />
           {bar}
         </View>
-        <ScrollView
-          ref={scrollRef}
-          keyboardShouldPersistTaps="handled"
-          style={styles.scroll}
-          contentContainerStyle={styles.content}
-          testID="form-scroll"
-        >
-          {children}
-        </ScrollView>
+        <View style={styles.body}>{children}</View>
         <View style={[styles.footer, { backgroundColor: c.bg, borderColor: c.line }]}>{footer}</View>
       </Screen>
     </KeyboardAware>
@@ -75,7 +76,7 @@ const styles = StyleSheet.create({
   bar: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: tokens.space[1] },
   close: { paddingHorizontal: tokens.space[1], marginLeft: -tokens.space[1] },
   // Out to the edges of the screen, so nothing is cut off at the side as it scrolls.
-  scroll: { flex: 1, marginHorizontal: -GUTTER },
+  body: { flex: 1, marginHorizontal: -GUTTER },
   content: { gap: tokens.space[4], paddingHorizontal: GUTTER, paddingTop: tokens.space[1], paddingBottom: tokens.space[4] },
   footer: {
     gap: tokens.space[1],
