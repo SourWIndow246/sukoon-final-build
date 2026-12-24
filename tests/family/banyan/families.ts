@@ -188,5 +188,17 @@ export const CASES: Record<string, TreePerson[]> = {
     P('gg0', ['eldest']),
     P('ggUncle', ['gg0']),
   ],
+  // The free way for the longest limb is the last thing on the right.
+  longLimbAtTheEdge: [P('p0'), P('p1', ['p0']), P('p2', ['p0', 'p1']), P('p3', ['p1', 'p2']), P('p4', ['p0', 'p3'])],
+  eldestMarriedIn: [
+    P('dada'),
+    P('dadi'),
+    P('a', ['dada', 'dadi'], { bornOrder: 1 }),
+    P('b', ['dada', 'dadi'], { bornOrder: 2 }),
+    P('c', ['dada', 'dadi'], { bornOrder: 3 }),
+    P('nana'),
+    P('nani'),
+    P('s', ['nana', 'nani'], { partnerIds: ['a'] }),
+  ],
   manyChildren: [P('pa'), P('ma'), ...Array.from({ length: 12 }, (_, i) => P(`k${i}`, ['pa', 'ma']))],
 };

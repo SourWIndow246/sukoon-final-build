@@ -1,5 +1,5 @@
 import { banyanLayout, trace, type TreePerson } from '../../../src/family/banyan';
-import { apart, crossings, problems, SIZE } from './checks';
+import { apart, crossings, notFinite, outOfBirthOrder, problems, SIZE } from './checks';
 import { CASES, ELEVEN, family, P } from './families';
 
 const at = (people: TreePerson[], size = SIZE) => {
@@ -107,6 +107,24 @@ describe('banyanLayout', () => {
     expect(x).toEqual([...x].sort((p, q) => p - q));
   });
 
+  test('an eldest child who married into another family here stands at the left, still before the others', () => {
+    const { layout, node } = at(CASES.eldestMarriedIn);
+    const row = ['s', 'a', 'b', 'c'].map((id) => node.get(id)!.x);
+    expect(row).toEqual([...row].sort((p, q) => p - q));
+    expect(crossings(layout)).toBe(0);
+  });
+
+  test('of two orders that cross as little, the one in order of birth wins', () => {
+    const counts = Array.from({ length: 30 }, (_, seed) => {
+      const people = family(11, seed + 1);
+      const layout = banyanLayout(people, SIZE);
+      return { crossed: crossings(layout), late: outOfBirthOrder(people, layout).length };
+    });
+    expect(counts.reduce((sum, c) => sum + c.crossed, 0)).toBe(0);
+    // 36 when the order of birth is only where the search starts, 18 when it only counts in the score.
+    expect(counts.reduce((sum, c) => sum + c.late, 0)).toBeLessThanOrEqual(4);
+  });
+
   test('a side of the family that goes back fewer generations sits beside its own generation', () => {
     const { layout } = at(CASES.oneSideGoesBackFurther);
     const row = (id: string) => layout.nodes.find((n) => n.id === id)!.generation;
@@ -208,6 +226,16 @@ describe('banyanLayout', () => {
     }
   });
 
+  test('the checks see a number that is not finite', () => {
+    const { layout } = at(ELEVEN);
+    expect(layout.shelf).toBeNull();
+    expect(notFinite(layout)).toEqual([]);
+    const [first, ...rest] = layout.nodes;
+    expect(problems(ELEVEN, { ...layout, nodes: [{ ...first, x: NaN }, ...rest] })).toContain('layout.nodes.0.x is NaN');
+    const limb = { ...layout.limbs[0], path: layout.limbs[0].path.map((p, i) => (i === 2 ? { ...p, y: Infinity } : p)) };
+    expect(problems(ELEVEN, { ...layout, limbs: [limb, ...layout.limbs.slice(1)] })).toContain('layout.limbs.0.path.2.y is Infinity');
+  });
+
   test('is fast enough to run while a screen opens', () => {
     const best = (n: number) => {
       const people = family(n, 3, { secondMarriage: 0.1 });
@@ -217,7 +245,7 @@ describe('banyanLayout', () => {
         return performance.now() - start;
       }));
     };
-    expect(best(120)).toBeLessThan(150);
-    expect(best(300)).toBeLessThan(600);
+    expect(best(120)).toBeLessThan(80);
+    expect(best(300)).toBeLessThan(300);
   });
 });

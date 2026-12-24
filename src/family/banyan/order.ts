@@ -2,7 +2,7 @@
 // of the blocks is chosen so that limbs cross as little as possible, then each row is spread out so
 // parents stand under the middle of their children.
 
-import type { Family, Union } from './family';
+import type { Union } from './family';
 
 export type Block = {
   /** Left to right before any mirroring. Empty for a channel, which keeps a way free for a long limb. */
@@ -19,23 +19,27 @@ export type Block = {
 
 /** A place in a block, measured from its left edge before mirroring. */
 export type Spot = { block: Block; offset: number };
-export type Edge = { union: Union; from: Spot; to: Spot };
+/** `nth` is the child's place among the brothers and sisters, 0 for the eldest. A limb into a channel has none. */
+export type Edge = { union: Union; from: Spot; to: Spot; nth?: number };
 
 export const spotX = ({ block, offset }: Spot) => block.x + (block.mirrored ? block.width - offset : offset);
 
 export type Spacing = { siblings: number; others: number; channel: number };
 
-/** Orders and spreads the rows in place. `rows[0]` is the eldest. */
-export function arrange(rows: Block[][], family: Family, spacing: Spacing, cell: number): void {
+/**
+ * Orders and spreads the rows in place. `rows[0]` is the eldest. `broods` are the places of the
+ * children of each family, eldest first.
+ */
+export function arrange(rows: Block[][], broods: Spot[][], spacing: Spacing, cell: number): void {
   if (rows.length === 0) return;
   const start = rows.map((r) => [...r]);
   let best: { score: number; state: State } | null = null;
   const keep = () => {
-    const score = scoreOf(rows, family, cell);
+    const score = scoreOf(rows, broods, cell);
     if (best === null || score < best.score - 1e-6) best = { score, state: save(rows) };
   };
 
-  for (const way of ['plain', 'right', 'both'] as const) {
+  for (const way of ['right', 'both', 'eldest'] as const) {
     load(rows, { order: walk(start, way), mirrored: new Map(), x: new Map() });
     for (const row of rows) pack(row, spacing);
     settle(rows, spacing, 3);
@@ -63,12 +67,13 @@ export function arrange(rows: Block[][], family: Family, spacing: Spacing, cell:
 
 // ---- the first order ----
 
-type Walk = 'plain' | 'right' | 'both';
+type Walk = 'right' | 'both' | 'eldest';
 
 /**
  * Walks the family from the eldest: a couple, then their children, then the other partner's side.
  * Someone who married into another family here should stand at the edge of their brothers and
- * sisters, with that family beyond them: all on the right ('right'), or in turn on both sides.
+ * sisters, with that family beyond them: all on the right ('right'), in turn on both sides ('both'),
+ * or in turn with an eldest child always on the left, where the eldest belongs ('eldest').
  */
 function walk(start: Block[][], way: Walk): Block[][] {
   const rows: Block[][] = start.map(() => []);
@@ -84,11 +89,10 @@ function walk(start: Block[][], way: Walk): Block[][] {
     const otherSide = (child: Block) => child.below.map((e) => e.from.block).filter((b) => !seen.has(b));
     const left: Block[] = [];
     const right: Block[] = [];
-    if (way !== 'plain') {
-      for (const child of children) {
-        if (seen.has(child) || otherSide(child).length === 0) continue;
-        (way === 'both' && left.length < right.length ? left : right).push(child);
-      }
+    for (const child of children) {
+      if (seen.has(child) || otherSide(child).length === 0) continue;
+      const toLeft = way !== 'right' && (left.length < right.length || (way === 'eldest' && child === children[0]));
+      (toLeft ? left : right).push(child);
     }
     // The families on the left have to stand before this one, but the child they share comes after.
     for (const child of left) {
@@ -140,7 +144,16 @@ function inside(block: Block, mirrored: boolean): number {
   return count;
 }
 
-/** Swaps neighbours and mirrors couples while that lowers the crossings of this row. */
+/** Whether `a` is a younger brother or sister of `b`. */
+function younger(a: Block, b: Block): boolean {
+  let count = 0;
+  for (const p of a.below) {
+    for (const q of b.below) if (p.union === q.union && p.nth !== undefined && q.nth !== undefined) count += Math.sign(p.nth - q.nth);
+  }
+  return count > 0;
+}
+
+/** Swaps neighbours and mirrors couples while that lowers the crossings of this row, or puts an elder child first at no cost. */
 function uncross(row: Block[], spacing: Spacing): void {
   for (let round = 0, changed = true; changed && round < 12; round++) {
     changed = false;
@@ -152,7 +165,8 @@ function uncross(row: Block[], spacing: Spacing): void {
     }
     for (let i = 0; i + 1 < row.length; i++) {
       const [a, b] = [row[i], row[i + 1]];
-      if (between(b, a) < between(a, b)) {
+      const gain = between(a, b) - between(b, a);
+      if (gain > 0 || (gain === 0 && younger(a, b))) {
         row[i] = b;
         row[i + 1] = a;
         changed = true;
@@ -183,24 +197,15 @@ function crossingsIn(rows: Block[][]): number {
 }
 
 /** Fewer crossings first; then brothers and sisters in order of birth; then shorter limbs. */
-function scoreOf(rows: Block[][], family: Family, cell: number): number {
+function scoreOf(rows: Block[][], broods: Spot[][], cell: number): number {
   let length = 0;
   for (const row of rows) for (const b of row) for (const e of b.above) length += Math.abs(spotX(e.from) - spotX(e.to));
   let outOfOrder = 0;
-  const childX = new Map<Union, number[]>();
-  for (const row of rows) {
-    for (const b of row) {
-      for (const e of b.below) {
-        if (e.to.block.members.length === 0) continue;
-        childX.set(e.union, [...(childX.get(e.union) ?? []), spotX(e.to)]);
-      }
-    }
-  }
-  for (const union of family.unions) {
-    const xs = [...(childX.get(union) ?? [])];
+  for (const brood of broods) {
+    const xs = brood.map(spotX);
     for (let i = 1; i < xs.length; i++) if (xs[i] < xs[i - 1]) outOfOrder++;
   }
-  return crossingsIn(rows) * 1000 + outOfOrder * 2 + length / cell;
+  return crossingsIn(rows) * 1000 + outOfOrder * 20 + length / cell;
 }
 
 // ---- places ----

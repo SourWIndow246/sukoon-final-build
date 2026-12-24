@@ -125,17 +125,43 @@ export function crossings(layout: TreeLayout): number {
   return count;
 }
 
+/** Numbers that are NaN or endless, by where they are. Every other check compares, and a comparison with NaN is never true. */
+export function notFinite(value: unknown, where = 'layout'): string[] {
+  if (typeof value === 'number') return Number.isFinite(value) ? [] : [`${where} is ${value}`];
+  if (value === null || typeof value !== 'object') return [];
+  return Object.entries(value).flatMap(([key, inner]) => notFinite(inner, `${where}.${key}`));
+}
+
+/** Pairs of brothers and sisters, next to each other by birth, where the younger one stands further left. */
+export function outOfBirthOrder(people: TreePerson[], layout: TreeLayout): string[] {
+  const at = new Map(layout.nodes.map((n) => [n.id, n]));
+  const born = new Map(people.map((p, i) => [p.id, (p.bornOrder ?? 1e6) * 1e6 + i]));
+  const families = new Map<string, string[]>();
+  for (const l of layout.limbs) families.set(l.family, [...(families.get(l.family) ?? []), l.childId]);
+  return [...families.values()].flatMap((ids) => {
+    const eldestFirst = [...ids].sort((a, b) => born.get(a)! - born.get(b)!);
+    return eldestFirst.flatMap((id, i) => (i > 0 && at.get(id)!.x < at.get(eldestFirst[i - 1])!.x ? [`${id} left of ${eldestFirst[i - 1]}`] : []));
+  });
+}
+
 /** Everything that must hold, for one family. */
 export function problems(people: TreePerson[], layout: TreeLayout): string[] {
-  const bad = [...overlaps(layout), ...behindSomeone(layout), ...sharedLines(layout), ...looseEnds(layout)];
+  const bad = [...notFinite(layout), ...overlaps(layout), ...behindSomeone(layout), ...sharedLines(layout), ...looseEnds(layout)];
   const ids = new Set(people.map((p) => p.id));
   if (layout.nodes.length !== ids.size || new Set(layout.nodes.map((n) => n.id)).size !== ids.size) bad.push('someone is missing or drawn twice');
-  const numbers = JSON.stringify(layout);
-  if (numbers.includes('null') && layout.shelf !== null) bad.push('a number is not finite');
   const right = layout.width + 0.01;
   const foot = layout.height + 0.01;
   for (const n of layout.nodes) if (n.x < -0.01 || n.y < -0.01 || n.x + layout.cell.width > right || n.y + layout.cell.height > foot) bad.push(`${n.id} is outside`);
-  for (const l of layout.limbs) if (l.box.x < -0.01 || l.box.y < -0.01 || l.box.x + l.box.width > right || l.box.y + l.box.height > foot) bad.push(`${l.key} is outside`);
+  const { bounds } = layout;
+  const wood = [
+    ...layout.limbs.map((l) => ({ name: l.key, box: l.box })),
+    ...layout.couples.flatMap((c) => c.arms.map((a) => ({ name: `arm ${a.id} of ${c.key}`, box: a.box }))),
+    ...layout.trunks.map((t) => ({ name: `trunk ${t.key}`, box: { x: t.x - t.width / 2, y: t.topY, width: t.width, height: t.bottomY - t.topY } })),
+  ];
+  for (const { name, box } of wood) {
+    if (box.x < -0.01 || box.y < -0.01 || box.x + box.width > right || box.y + box.height > foot) bad.push(`${name} is outside`);
+    if (box.x < bounds.x - 0.01 || box.x + box.width > bounds.x + bounds.width + 0.01) bad.push(`${name} is outside the bounds`);
+  }
   if (layout.generations.reduce((sum, g) => sum + g.size, 0) + layout.unlinked.length !== ids.size) bad.push('the generations do not add up');
   return bad;
 }

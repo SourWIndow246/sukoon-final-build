@@ -98,7 +98,7 @@ export function banyanLayout(people: readonly TreePerson[], size: TreeSize, opti
       for (let row = generation[a] + 1; row <= top; row++) {
         for (const child of union.children) {
           if (generation[child] !== row) continue;
-          connect(union, from, spotOf[child]);
+          connect(union, from, spotOf[child], union.children.indexOf(child));
           blockOf[child].bornTo.push(union);
         }
         if (row < top) {
@@ -114,7 +114,7 @@ export function banyanLayout(people: readonly TreePerson[], size: TreeSize, opti
       channelOf.set(union, ways);
     }
 
-    arrange(rows, family, spacing, cellWidth);
+    arrange(rows, unions.map((u) => u.children.map((c) => spotOf[c])), spacing, cellWidth);
 
     const all = rows.flat();
     const left = Math.min(...all.map((b) => b.x));
@@ -232,7 +232,9 @@ export function banyanLayout(people: readonly TreePerson[], size: TreeSize, opti
     });
 
   const generations = rowTop.map((top, index) => ({ index, y: top, size: nodes.filter((n) => n.generation === index).length }));
-  const treeRight = Math.max(...nodes.map((n) => n.x + cellWidth), ...couples.flatMap((c) => c.arms.map((a) => a.box.x + a.box.width)));
+  // Limbs count too: the free way of a long one can be the last thing on the right.
+  const woodBoxes = [...limbs, ...couples.flatMap((c) => c.arms)].map((w) => w.box);
+  const treeRight = Math.max(...nodes.map((n) => n.x + cellWidth), ...woodBoxes.map((b) => b.x + b.width));
   const bounds: Box = { x: 0, y: ground - treeHeight, width: treeRight, height: treeHeight };
   const waiting = unlinked.map((i) => ids[i]);
   const shelf = shelfFor(waiting);
@@ -253,8 +255,8 @@ export function banyanLayout(people: readonly TreePerson[], size: TreeSize, opti
 
   // ---- helpers that need the sizes above ----
 
-  function connect(union: Union, from: Spot, to: Spot): void {
-    const edge: Edge = { union, from, to };
+  function connect(union: Union, from: Spot, to: Spot, nth?: number): void {
+    const edge: Edge = { union, from, to, nth };
     from.block.above.push(edge);
     to.block.below.push(edge);
   }
