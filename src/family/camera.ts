@@ -15,6 +15,8 @@ export type Insets = { top: number; bottom: number; side: number };
 export const MAX_SCALE = 2;
 /** Names are easy to read from here: 17 sp at a scale of 1. */
 export const READABLE = 0.9;
+/** In a very low window names may be this small, so that a whole person fits. Only large text needs it. */
+const LEAST_READABLE = 0.75;
 /** What a double tap zooms to. */
 export const CLOSE_UP = 1.3;
 /** One press of "bigger" or "smaller". */
@@ -132,6 +134,11 @@ export function lookAt(point: { x: number; y: number }, scale: number, box: Box,
   return { x: x - box.x * scale, y: y - box.y * scale, scale };
 }
 
+/** The size at which names are read, or a little less where a whole person would not fit under the switch. */
+export function readable(cellHeight: number, view: Size, inset: Insets): number {
+  return clamp((view.height - inset.top - inset.bottom) / Math.max(cellHeight, 1), LEAST_READABLE, READABLE);
+}
+
 /** The whole family. */
 export function wholeTree(box: Box, view: Size, inset: Insets): Camera {
   const scale = Math.min(fitScale(box, view, inset), 1.1);
@@ -142,14 +149,18 @@ export function wholeTree(box: Box, view: Size, inset: Insets): Camera {
  * How the tree opens: the person in the middle, with their near family (`near`) around them if that
  * can be read. When everybody fits at a size that can be read, everybody is there.
  */
-export function opening(person: { x: number; y: number }, near: Box, box: Box, view: Size, inset: Insets): Camera {
-  if (fitScale(box, view, inset) >= READABLE) return wholeTree(box, view, inset);
-  return lookAt(person, clamp(fitScale(near, view, inset), READABLE, 1), box, view, inset);
+export function opening(person: { x: number; y: number }, near: Box, box: Box, view: Size, inset: Insets, least = READABLE): Camera {
+  if (fitScale(box, view, inset) >= least) return wholeTree(box, view, inset);
+  return lookAt(person, clamp(fitScale(near, view, inset), least, 1), box, view, inset);
 }
 
-/** Brings a face to the upper part of the window, clear of the sheet that opens below. */
-export function focusOn(face: { x: number; y: number }, scale: number, content: Size, view: Size): Camera {
-  return settle({ x: view.width / 2 - face.x * scale, y: view.height * 0.24 - face.y * scale, scale }, content, view);
+/**
+ * Brings a face to the upper part of the window, clear of the sheet that opens below. `top` is where the
+ * upper end of their leaf may be at the highest, and `faceY` how far the face is below that.
+ */
+export function focusOn(face: { x: number; y: number }, scale: number, content: Size, view: Size, top = 0, faceY = 0): Camera {
+  const y = Math.max(view.height * 0.24, top + faceY * scale);
+  return settle({ x: view.width / 2 - face.x * scale, y: y - face.y * scale, scale }, content, view);
 }
 
 /** What the window shows, in tree units. */

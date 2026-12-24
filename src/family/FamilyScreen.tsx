@@ -73,6 +73,8 @@ export function FamilyScreen({ inTabs = false }: { inTabs?: boolean }) {
   const words = useMemo(() => treeCopy(lang), [lang]);
   const { c, largeText, easyReading } = useTheme();
   const { width } = useWindowDimensions();
+  /** No room for a line of its own about who is lit: one chip among the conditions does it. */
+  const tight = largeText || width < NARROW;
   const params = useLocalSearchParams<{ focus?: string | string[]; trace?: string | string[] }>();
   const asked = one(params.focus);
   const traceAsked = one(params.trace);
@@ -174,8 +176,7 @@ export function FamilyScreen({ inTabs = false }: { inTabs?: boolean }) {
         chosen={condition}
         conditions={conditions}
         lang={lang}
-        // With large text every line counts: one chip instead of a row about who is lit.
-        lead={largeText && view === 'tree' && focused ? <Chip icon={TreeIcon} label={words.showAll} onPress={() => setFocus(null)} /> : undefined}
+        lead={tight && view === 'tree' && focused ? <Chip icon={TreeIcon} label={words.showAll} onPress={() => setFocus(null)} /> : undefined}
         onChoose={setChosen}
         sentence={sentence}
         words={words}
@@ -247,7 +248,7 @@ export function FamilyScreen({ inTabs = false }: { inTabs?: boolean }) {
       ) : (
         <>
           {heading}
-          <View style={styles.stage} testID="tree-stage">
+          <View style={[styles.stage, largeText && styles.stageTall]} testID="tree-stage">
             <TreeCanvas
               // A family of another shape is another tree: it opens and grows again.
               key={data.shape}
@@ -269,7 +270,7 @@ export function FamilyScreen({ inTabs = false }: { inTabs?: boolean }) {
           {hasPanel ? (
             <Panel foot={inTabs ? UNDER_TABS : tokens.space[3]}>
               {stale}
-              {focused && !(largeText && conditionStrip !== null) ? (
+              {focused && !(tight && conditionStrip !== null) ? (
                 <View style={styles.lit}>
                   <Text variant="label" style={styles.litText}>{words.lit(focused.name)}</Text>
                   <Button label={words.showAll} variant="ghost" onPress={showAll} />
@@ -397,8 +398,12 @@ function EmptyFamily({ words, width, onAdd }: { words: TreeCopy; width: number; 
   );
 }
 
-/** The least height of the tree with its buttons. */
+/** Narrower than this, a name and "Show everyone" do not fit on one line. */
+const NARROW = 360;
+
+/** The least height of the tree with its buttons, and with large text. */
 const STAGE = 280;
+const STAGE_TALL = 296;
 
 const styles = StyleSheet.create({
   root: { flex: 1 },
@@ -421,6 +426,7 @@ const styles = StyleSheet.create({
   taller: { minHeight: tokens.touch + tokens.space[1] },
   // The tree never gets less than this: what is under it scrolls instead.
   stage: { flexGrow: 1, flexShrink: 0, flexBasis: STAGE },
+  stageTall: { flexBasis: STAGE_TALL },
   overSwitch: { position: 'absolute', top: tokens.space[0], left: tokens.space[3] },
   listTop: { gap: tokens.space[2] },
   listPanel: { marginHorizontal: tokens.space[2], paddingVertical: tokens.space[2], overflow: 'hidden', ...leafCorner('card') },

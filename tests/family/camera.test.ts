@@ -1,5 +1,5 @@
 import {
-  focusOn, give, giveScale, isFlick, lookAt, MAX_SCALE, minScale, opening, rangeX, rangeY, READABLE, settle, ungive, wholeTree, zoomAt, type Camera,
+  focusOn, give, giveScale, isFlick, lookAt, MAX_SCALE, minScale, opening, rangeX, rangeY, readable, READABLE, settle, ungive, wholeTree, zoomAt, type Camera,
 } from '../../src/family/camera';
 
 const VIEW = { width: 360, height: 520 };
@@ -99,6 +99,19 @@ test('anybody can be brought clear of the sheet, whatever corner they stand in',
     expect(at(camera, face.x, face.y).y).toBeLessThan(VIEW.height * 0.36);
     expect(at(camera, face.x, face.y).y).toBeGreaterThan(40);
   }
+});
+
+test('somebody at the front of a low window is clear of the switch over it', () => {
+  const low = { width: 320, height: 232 };
+  const camera = focusOn({ x: 400, y: 500 }, 0.8, { width: 900, height: 900 }, low, 72, 55);
+  expect(at(camera, 400, 500 - 55).y).toBeCloseTo(72);
+});
+
+test('a whole person fits in a low window, never at a size that cannot be read', () => {
+  expect(readable(130, VIEW, INSET)).toBe(READABLE);
+  const low = readable(200, { width: 320, height: 292 }, INSET);
+  expect(low * 200).toBeCloseTo(292 - 60 - 64);
+  expect(readable(200, { width: 320, height: 150 }, INSET)).toBe(0.75);
 });
 
 test('looking at a point does not depend on where the box starts', () => {

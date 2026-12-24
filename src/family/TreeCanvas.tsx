@@ -14,7 +14,7 @@ import { PressableScale } from '../ui/PressableScale';
 import { Text } from '../ui/Text';
 import { useReduceMotion } from '../ui/useReduceMotion';
 import { banyanLayout, describe, relativesOf, visibleNodes, type Box, type TreeLayout } from './banyan';
-import { fitScale, focusOn, lookAt, minScale, opening, READABLE, seen, wholeTree, type Insets, type Size } from './camera';
+import { fitScale, focusOn, lookAt, minScale, opening, readable, seen, wholeTree, type Insets, type Size } from './camera';
 import { boxOfDrawn } from './drawn';
 import { aboutLine, healthSentences, linkSentences, treePeople, type Traced } from './facts';
 import { Hill } from './Hill';
@@ -109,18 +109,19 @@ export function TreeCanvas({
   /** You or the one asked for, with parents, partner, brothers, sisters and children round them if they fit. */
   const start = (view: Size) => {
     const box = layout.bounds;
+    const least = readable(layout.cell.height, view, insets);
     const id = [openAt, selfId].find((known) => known && byId.has(known));
     if (id) {
       const near = describe(people, id);
       const round = boxAround(layout, new Set([id, ...near.partners, ...[...near.parents, ...near.siblings, ...near.children].map((r) => r.id)])) as Box;
       const waiting = layout.unlinked.includes(id) && layout.shelf !== null;
-      return opening(faceOf(layout, size.faceY, id) as { x: number; y: number }, round, waiting ? (layout.shelf as { box: Box }).box : box, view, insets);
+      return opening(faceOf(layout, size.faceY, id) as { x: number; y: number }, round, waiting ? (layout.shelf as { box: Box }).box : box, view, insets, least);
     }
     // Nobody is "you" yet: whoever stands nearest the middle, never an empty place.
     const middle = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
     const nearest = [...layout.nodes].sort((a, b) => Math.hypot(a.x - middle.x, a.y - middle.y) - Math.hypot(b.x - middle.x, b.y - middle.y))[0];
     const at = faceOf(layout, size.faceY, nearest?.id) ?? middle;
-    return fitScale(box, view, insets) >= READABLE ? wholeTree(box, view, insets) : lookAt(at, READABLE, box, view, insets);
+    return fitScale(box, view, insets) >= least ? wholeTree(box, view, insets) : lookAt(at, least, box, view, insets);
   };
 
   const camera = useTreeCamera({ content, box: whole, area, insets, start });
@@ -167,8 +168,8 @@ export function TreeCanvas({
   useEffect(() => {
     const face = faceOf(layout, size.faceY, focusId);
     if (!face) return;
-    const near = Math.max(now().scale, READABLE);
-    flyTo((v) => focusOn(face, near, content, v));
+    const at = now().scale;
+    flyTo((v) => focusOn(face, Math.max(at, readable(layout.cell.height, v, insets)), content, v, insets.top, size.faceY));
     // Only a new choice moves it; a new layout must not.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [focus]);
@@ -259,9 +260,9 @@ export function TreeCanvas({
     const face = faceOf(layout, size.faceY, selfId);
     if (!face) onNoSelf();
     else {
-      const near = Math.max(now().scale, READABLE);
+      const at = now().scale;
       const box = layout.unlinked.includes(selfId as string) && layout.shelf ? layout.shelf.box : layout.bounds;
-      flyTo((v) => lookAt(face, near, box, v, insets));
+      flyTo((v) => lookAt(face, Math.max(at, readable(layout.cell.height, v, insets)), box, v, insets));
     }
   };
 
