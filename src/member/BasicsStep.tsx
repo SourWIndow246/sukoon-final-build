@@ -78,6 +78,13 @@ export function BasicsStep(props: BasicsStepProps) {
   // Somebody whose relation is behind "More" opens with it in view.
   const [more, setMore] = useState(() => rest.some((word) => sameWords(word, relation)));
 
+  // The box says the relation in the app's language, but never changes a word while it is being typed.
+  const [typedRelation, setTypedRelation] = useState<string | null>(null);
+  const setRelation = (word: string, typed: boolean) => {
+    setTypedRelation(typed ? word : null);
+    onChange({ relation: word });
+  };
+
   const ageError = errors.age ?? errors.ageMonths ?? errors.bornOn;
   const setAge = (patch: Partial<AgeEntry>) => onChange({ age: { ...form.age, ...patch } });
   const { mode } = form.age;
@@ -85,7 +92,7 @@ export function BasicsStep(props: BasicsStepProps) {
   const other: MemberKind = kind === 'Adult' ? 'Child' : 'Adult';
 
   const relationChip = (word: string) => (
-    <Chip key={word} label={relationLabel(word, lang)} onPress={() => onChange({ relation: word })} selected={sameWords(relation, word)} />
+    <Chip key={word} label={relationLabel(word, lang)} onPress={() => setRelation(word, false)} selected={sameWords(relation, word)} />
   );
 
   return (
@@ -177,11 +184,14 @@ export function BasicsStep(props: BasicsStepProps) {
         </Field>
       </View>
 
-      <Field hint={words.memoryHint} label={words.memory} testID="field-memory">
-        <Chips>
-          <Chip label={treeCopy(lang).inMemory} onPress={() => onChange({ passedAway: !form.passedAway })} selected={form.passedAway} />
-        </Chips>
-      </Field>
+      {/* Never asked of the person holding the phone. */}
+      {relation === 'Self' && !form.passedAway ? null : (
+        <Field hint={words.memoryHint} label={words.memory} testID="field-memory">
+          <Chips>
+            <Chip label={treeCopy(lang).inMemory} onPress={() => onChange({ passedAway: !form.passedAway })} selected={form.passedAway} />
+          </Chips>
+        </Field>
+      )}
 
       <Field label={words.relation} testID="field-relation">
         <Chips>
@@ -189,7 +199,7 @@ export function BasicsStep(props: BasicsStepProps) {
           {more ? rest.map(relationChip) : null}
         </Chips>
         {more ? null : <Button label={words.moreRelations} onPress={() => setMore(true)} variant="ghost" />}
-        <TextField accessibilityLabel={words.relation} onChangeText={(text) => onChange({ relation: text })} placeholder={words.relationOwn} value={relation} />
+        <TextField accessibilityLabel={words.relation} onChangeText={(text) => setRelation(text, true)} placeholder={words.relationOwn} value={typedRelation ?? relationLabel(relation, lang)} />
       </Field>
 
       <Field label={words.gender} testID="field-gender">

@@ -210,6 +210,13 @@ describe('Add a member: step 1, the basics', () => {
     expect(kind.getByText('Adult')).toBeOnTheScreen();
   });
 
+  it('never asks you whether you have died', async () => {
+    await openNew();
+    expect(screen.getByTestId('field-memory')).toBeOnTheScreen();
+    await press('Me');
+    expect(screen.queryByTestId('field-memory')).toBeNull();
+  });
+
   it('takes a baby’s months, or a birth date of which the year is enough', async () => {
     await openNew();
     await type('Name', 'Munni');
@@ -1019,6 +1026,23 @@ describe('For every reader', () => {
     expect(said.length).toBeGreaterThan(80);
     // Blood groups are written the same in every language.
     expect(said.filter((text) => /[A-Za-z]/.test(text) && !/^(A|B|AB|O)[+−]$/.test(text) && !text.includes('Papa'))).toEqual([]);
+  });
+
+  it('shows the relation in the box in the app’s language, and keeps exactly what is typed over it', async () => {
+    await saveMember(db, member({ id: 'me', name: 'Asha', age: 30, relation: 'Self' }));
+    await renderScreens({ ...routes, _layout: layoutIn('Hindi') }, '/member/edit?id=me');
+    const hindi = memberCopy('Hindi');
+    const box = await screen.findByLabelText(hindi.relation);
+    expect(box).toHaveDisplayValue('मैं');
+
+    await fireEvent.press(section('relation').getByRole('button', { name: 'पापा' }));
+    expect(box).toHaveDisplayValue('पापा');
+    // "Papa" on the way to "Papaji" is not turned into Devanagari under anybody's fingers.
+    await fireEvent.changeText(box, 'Papa');
+    expect(box).toHaveDisplayValue('Papa');
+    await fireEvent.changeText(box, 'Papaji');
+    await fireEvent.press(screen.getByRole('button', { name: hindi.save }));
+    await waitFor(async () => expect((await getMember(db, 'me'))?.relation).toBe('Papaji'));
   });
 
   it('stacks what stood side by side on a narrow phone with large text', async () => {
