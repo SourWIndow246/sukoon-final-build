@@ -27,7 +27,7 @@ export const MIND_WORDS = {
     no ~ answer|reply|response|reaction|movement, nothing ~ happen*|works|wakes, nothing $,
     not|isnt|doesnt|didnt|wont ~ respond*|react*|speaking|talking|getting ~ up, not ~ looking ~ at,
     koi|kuch asar|fark|farak|jawab|response|reaction|harkat ~ nahi, asar nahi, kuch nahi ho,
-    hil|hila|uth|bol bhi|tak nahi, uthane|uthaye ~ nahi uth*, hil nahi rah,
+    hil|hila|uth|bol bhi|tak nahi, uthane|uthaye ~ nahi uth*, hil nahi rah, still not ~ up|awake, not up,
     सुन नहीं रहा|सक*|पा, कुछ ~ नहीं बोल, जवाब नहीं, कोई|कुछ असर|फर्क|जवाब|हरकत ~ नहीं, असर नहीं, कुछ नहीं हो,
     हिल|उठ|बोल भी|तक नहीं, उठाने|उठाए ~ नहीं उठ*, हिल नहीं रहा`,
   TRIED_WAKING: `
@@ -49,7 +49,7 @@ export const MIND_WORDS = {
     गिर गया|पड़ा|पड़े|पड़ी, गिरा, गिरी, गिरे, गिरने, फिसल*`,
   COLLAPSE: `
     collaps*, dropped ~ down|ground|floor, crumpl*, fell ~ ground|down|flat|unconscious, keel*, passed out,
-    fainted, laid down ~ cant, gir pad*|ga|pada, dhadaam, behosh*, gash,
+    fainted, laid down ~ cant, gir pad*|ga|pada, dhadaam, behosh*, gash, dropped ~ ground|field|track,
     गिर पड़*|गया, बेहोश*, गश`,
   /** Clearly not making sense, or not knowing people or places. */
   CONFUSED_CLEAR: `
@@ -84,6 +84,8 @@ export const MIND_WORDS = {
     call* ~ me|us|her|him ~ by ~ name, not|isnt|doesnt|cant ~ understand* ~ we|us|anything|people|me,
     talk* ~ here and there, idhar udhar ki ~ baat*|bol*, not in ~ sense|senses|right_mind, out of ~ senses|mind,
     talk*|say*|speak*|answer* ~ wrongly|wrong, ek hi baat|sawaal|sawal ~ baar|bar|pooch*,
+    asking ~ where ~ dead|died|expired, speaking|saying|talking anything, mutter*,
+    pulling ~ drip|tubes|oxygen|needle,
     पहचान ~ नहीं, नहीं ~ पहचान*, बहकी, बहके, बहका, उल्टी|उल्टा सीधी|सीधा, उल्टी|उल्टा पुल्टी|पुल्टा,
     अजीब बात*|बोल*, अजीब अजीब, बड़बड़ा*, बिना मतलब, बेमतलब, अनाप शनाप, ऊटपटाँग, ऊट पटाँग, ऊलजलूल, ऊल जलूल,
     बेतुक*, बे सिर पैर, कुछ का कुछ, कुछ भी बोल*, पता ~ नहीं ~ खुद|वे|वो|उन्हें|उनको ~ कहाँ, पता ~ नहीं ~ कि कहाँ,
@@ -148,12 +150,13 @@ export const MIND_WORDS = {
     आज|अभी|फिर ~ पड़*|आया`,
   SHAKING: `
     shak*, shook, jerk*, trembl*, twitch* ~ body|all, convuls*, jhatk*, kaanp*, kanp*, kaamp*, kamp*, tharthar*,
-    kapkap*, kaampkaamp*,
+    kapkap*, kaampkaamp*, shivering|shivered ~ hard|badly|violently,
     काँप*, काप*, कपकप*, झटक*, थरथरा*`,
   JERKING: `jerking, jerks, jerked, jerky`,
   EYES_ROLLED: `
     eye|eyes ~ roll*|turned_up|upwards|upturned|went_up|gone_up, roll* ~ eyes,
     aankh|ankh|aankhe|aankhen|aankhein|ankhe|ankhen|ankhein ~ palat*|chadh*|chad*|ulat*|upar,
+    eyes ~ were|are|went|turned|only white,
     आँख|आँखें|आखे ~ पलट*|चढ़*|उलट*|ऊपर`,
   FOAM: `foam*, froth*, jhaag, jhag, jhaagg, jag nikal, झाग, फेन`,
   TEETH_CLENCHED: `
@@ -200,13 +203,15 @@ export const MIND_WORDS = {
     want*|try*|tried|going|plan* ~ drown|burn|poison|shoot|electrocute himself|herself|myself,
     end|finish everything $, end|finish everything tonight|now|today|soon|forever,
     decided|want*|going ~ end|finish ~ everything|it_all|my_life, jeene ka|ki ~ fayda|matlab|wajah ~ nahi,
+    standing|sitting ~ edge ~ terrace|roof|building|bridge|balcony|cliff, chhat ke kinare ~ khad*|baith*,
     नस|कलाई ~ काटने|काटना, अब|जब मैं नहीं रहूँगा|रहूँगी, जिंदा नहीं रह*, दुनिया छोड़*, मरने की ~ कोशिश|बात|सोच*,
     कूद* ~ छत, छत ~ कूद*, जानबूझ* ~ काट*, काट* ~ जानबूझ*, ब्लेड ~ हाथ|कलाई, फाँसी, फांसी, फंदा, फंदे,
     पंखे से ~ लटक*, लटकने की, मर जाऊँगा|जाऊँगी|जाऊंगा|जाऊंगी|जाऊँ|जाना, मरना है|चाह*, मरने जा,
     जान दे|देने|देना|दूँगा|दूँगी, अपनी जान ~ दे*|ले*, जीना|जीने ~ नहीं, नहीं जीना, नहीं जी सक*, अलविदा,
     खुद|अपने|आप को ~ खत्म|मार|नुकसान|घायल, खुद|अपने|आप को ~ चोट पहुँचा*, जिंदगी ~ खत्म|तंग|बोझ,
     जिंदगी नहीं चाहिए|जीनी, जिंदगी से ~ हार*|थक*, ट्रेन|गाड़ी के आगे|नीचे ~ कूद*|आ_जा*|लेट*|जान,
-    ट्रेन के आगे|नीचे $, पटरी पर ~ लेट*|बैठ*, सब|सबकुछ|सब_कुछ खत्म करना|करने|कर_दूँ*|कर_देना|कर_लूँ*`,
+    ट्रेन के आगे|नीचे $, पटरी पर ~ लेट*|बैठ*, सब|सबकुछ|सब_कुछ खत्म करना|करने|कर_दूँ*|कर_देना|कर_लूँ*,
+    छत के किनारे ~ खड़*|बैठ*`,
   /** Meant or not, by the words around it. */
   SELF_HURT: `
     khud|apne ko|aap_ko ~ jala|kaat|kat, nas|nase|naas|naso|kalai|wrist ~ kaat|kat li|liya|lee|le|raha|di|rah,
@@ -219,7 +224,7 @@ export const MIND_WORDS = {
     final message|call|wish, last wish, wrote|written ~ will,
     aakhri|akhri|aakhiri ~ baar|bar|message|baat|call|din|khwahish, mujhe ~ maaf ~ kar|karna|kar_dena,
     maaf kar dena, ab ~ nahi mil*|milenge, phir nahi mil*, my|this|his|her last message|call|goodbye,
-    last time ~ talk*|see|seeing|speak*|calling|texting|you|we,
+    last time ~ talk*|see|seeing|speak*|calling|texting|you|we, posted ~ goodbye,
     आखिरी|आख़िरी ~ बार|मैसेज|बात|दिन|इच्छा, मुझे ~ माफ ~ कर|करना, माफ कर देना, अब ~ नहीं मिल*, फिर नहीं मिल*`,
   GIVEN_AWAY: `
     gave|giving|given|gives away ~ his|her|my|all|things|belongings|everything,
@@ -229,6 +234,9 @@ export const MIND_WORDS = {
     wont|not be ~ here|around ~ tomorrow|long|anymore|longer|much|next,
     main ~ nahi ~ rahu*|rahoon*|rahung*|hounga|hungi,
     मैं ~ नहीं ~ रहूँ*|होऊँगा`,
+  CANT_GO_ON: `
+    cant take ~ anymore|any_more|longer, ab|aur ~ nahi seh*|sah*|jhel*|bardasht,
+    अब|और ~ नहीं सह*|झेल*`,
   AFTER_ME: `
     after|when|once ~ i ~ gone|die|go, after me, when|if|once im|i_am ~ gone|not_here|no_more|not_around,
     look after ~ kids|children|parents|family,
@@ -247,7 +255,8 @@ export const MIND_WORDS = {
     everyone|everybody|family ~ better ~ without, no one|nobody ~ miss ~ me|him|her,
     akela|akele|akeli ~ chhod* ~ dar|darr|nahi, dar|darr ~ akela|akele|akeli ~ chhod*,
     kuch ~ kar na|naa le|baith*|baithe, galat kadam|kadum, kuch galat ~ kar, bojh hu|hoon|ban, kamre me ~ band,
-    locked ~ himself|herself|myself|inside, locked ~ room,
+    locked ~ himself|herself|myself|inside, locked ~ room, cant find ~ him|her, not ~ traceable,
+    his|her phone ~ switched off,
     अकेला|अकेले|अकेली ~ छोड़* ~ डर|नहीं, डर ~ अकेला|अकेले|अकेली ~ छोड़*, कुछ ~ कर न ले|बैठे, गलत कदम, बोझ हूँ|बन,
     कमरे में ~ बंद`,
   DEATH_TALK: `

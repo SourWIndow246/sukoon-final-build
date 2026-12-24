@@ -46,6 +46,7 @@ export const BODY_WORDS = {
     सिरदर्द, सरदर्द, सिर|सर ~ दर्द|दुख*|फट*, दर्द ~ सिर|सर में`,
   FACE: `
     face, faces, mouth, smile, cheek, cheeks, chehra, chehre, chahra, muh, munh, mooh, muhn, moonh, gaal, shakal,
+    corner ~ lips|lip,
     चेहरा, चेहरे, मुँह, मुह, गाल`,
   EYES: `
     eye, eyes, eyelid*, aankh, aankhe, aankhen, aankhein, ankh, ankhe, ankhen, ankhein, aankho, aankhon, aakh,
@@ -60,8 +61,8 @@ export const BODY_WORDS = {
   TRUNK: `
     chest, stomach, belly, tummy, abdomen, back, waist, hip, hips, thigh*, groin, genital*, private part*,
     buttock*, body, seena, seene, chhati, chaati, pet, peeth, pith, kamar, jaangh, jangh, janghe, janghon, badan,
-    sharir, shareer, sarir,
-    सीना, सीने, छाती, पेट, पीठ, कमर, जाँघ, जांघों, बदन, शरीर, कूल्हे`,
+    sharir, shareer, sarir, shoulder*, kandha, kandhe,
+    सीना, सीने, छाती, पेट, पीठ, कमर, जाँघ, जांघों, बदन, शरीर, कूल्हे, कंधे`,
   LIMB: `
     arm, arms, hand, hands, leg, legs, limb, limbs, foot, haath, hath, haatho, hatho, haathon, hathon, pair,
     paer, pairo, pairon, per me|mein|ka|ki|ke|par, baazu, baju, bazu, baanh, baah, taang, tang, taange, tange,
@@ -91,7 +92,7 @@ export const BODY_WORDS = {
     bojh, bojha, vajan, wajan, kisi|koi ~ daba*|baith*, kisi|koi ne ~ daba*, heavy weight, holding ~ chest,
     band ~ around, vise, like ~ tight band, tight band, nichod*, bhinch*, bheench*, bhich*, kas rah,
     somebody|someone|something|cylinder|rock|stone|brick|elephant|weight ~ kept|put|placed|sat|sits|lying|sitting|on ~ my|his|her|the,
-    koi|kisi|kuch ~ rakh*|baith*|chadh*,
+    koi|kisi|kuch ~ rakh*|baith*|chadh*, belt|strap ~ tied|tight|around,
     पत्थर, बोझ, वजन, कस के, किसी|कोई ~ दबा*|बैठ*, निचोड़*, भिंच*, भींच*, कस रहा, कोई|किसी|कुछ ~ रख*|बैठ*|चढ़*`,
   SPREADS: `
     spread*, radiat*, jaw, shoulder*, left|right arm|hand, down ~ arm, to ~ arm|arms|back, to|into ~ neck,
@@ -104,7 +105,7 @@ export const BODY_WORDS = {
     फैल*, बाजू|बाँह|हाथ|पीठ|गले|जबड़े में ~ भी|जा|उतर*, बाजू|बाँह|गले तक, कोहनी`,
   SWEAT: `
     sweat*, clammy, paseena, pasina, paseene, pasine, paseeno, psina, pseena, pasena, shirt ~ wet,
-    kapde ~ bheeg*,
+    kapde ~ bheeg*, shirt|vest|clothes|bedsheet ~ drenched|soaked ~ sweat, vest|shirt|clothes is|are drenched,
     पसीना, पसीने, पसीनों`,
 
   // ---- Breathing ------------------------------------------------------------------------------------
@@ -132,7 +133,7 @@ export const BODY_WORDS = {
     too breathless, saans|sans|saas|dam ukhad*, grunt* ~ breath*, nostril* ~ flar*, cant get ~ air|breath,
     not getting ~ air|breath, gasp*, fight* for breath, struggl* ~ breath*, hardly|barely breath*,
     dam|dum|saans ~ ghut*, saans|sans|saas atak*, saans|sans|saas ruk ruk, dam|dum nahi aa|mil,
-    no longer breathing,
+    no longer breathing, using|uses ~ neck|stomach|shoulders|tummy ~ breath*,
     साँस|दम उखड़*, साँस ~ अटक रहा, साँस रुक रुक, दम|साँस ~ घुट*, साँस नहीं ले, दम नहीं आ`,
   /** Ways of saying there is not enough air, often without the word breath. */
   AIR_HUNGER: `
@@ -204,6 +205,7 @@ export const BODY_WORDS = {
     half|one_side|left_side|right_side ~ face|mouth|smile ~ not|isnt|doesnt|frozen|numb|dead|still,
     face|mouth ~ not|isnt|doesnt ~ mov*|even|equal ~ one|left|right|side,
     aadha|aadhe|adha|ek_taraf_ka ~ muh|munh|chehra ~ nahi|sunn|latak*|band,
+    corner ~ mouth|lips|lip ~ down|low|lower|fallen, eye ~ lips|mouth ~ come|coming|gone down,
     टेढ़ा, टेढ़ी, टेढ़े, तिरछा, लटक*, एक तरफ|ओर हो|गया|खिंच*|झुक*|मुड़*|गिर*, एक तरफ|ओर को|से हो|खिंच*|झुक*|गिर*,
     एक तरफ ~ झुक*|लटक*|खिंच*|टेढ़*, आधा|आधे|एक_तरफ_का ~ मुँह|चेहरा ~ नहीं|सुन्न|लटक*`,
   DROOLING: `
@@ -227,7 +229,7 @@ export const BODY_WORDS = {
     talk|talking|speech|words|voice|speaking ~ not ~ understand*|clear|making,
     cant|not ~ understand ~ talk|speech|words|speaking|saying|says,
     boli|bol|bolna|awaz|awaaz|baat ~ samajh ~ nahi aa, speech|talk*|voice|words|speak* ~ like ~ drunk*,
-    sharabi ~ jaisa|jaise|tarah|jaisi,
+    sharabi ~ jaisa|jaise|tarah|jaisi, only sounds|noises, sounds ~ not words,
     जुबान|जीभ ~ भारी, जुबान|जीभ|आवाज|बोली|बोल ~ लड़ख*|अटक*|साफ_नहीं|समझ_नहीं, बोलने में ~ दिक्कत|तकलीफ|परेशानी,
     बोल नहीं, बोल ~ नहीं पा|सक*, साफ नहीं बोल, आवाज नहीं निकल, तुतला*, जबान|ज़बान ~ भारी|लड़ख*|अटक*|लटपट*|फिसल*,
     जुबान|जीभ|आवाज|बोली|बोल ~ लटपट*|फिसल*|लड़खड़ा*, लड़खड़ा* ~ आवाज|जुबान|बोल*, लटपटा*, तोतल*, हकला*,

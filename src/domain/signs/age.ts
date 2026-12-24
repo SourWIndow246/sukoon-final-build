@@ -16,7 +16,7 @@ const AGES = [
   `${COUNT}[ -]?(?:old|(?=${BABY})|(?:ka|ki|ke|का|की|के)(?= (?:${BABY}|hai|h\\b|है)|$))`,
   // "baby 1 month, fever": not days, which would be how long the fever has lasted
   `(?:bab(?:y|e)|infant|bachch?[aei]|bacch?[aei]|बच्च[ाीे]|शिशु) ${NUMBER} (weeks?|haf?te|हफ़?्ते|months?|mahin[ae]|महीने|माह)(?! (?:ago|back|se|since|pehle|of|से|पहले))`,
-  `\\b(?:is|just|only|turn(?:s|ed|ing)?|complet(?:e|es|ed|ing)|reach(?:es|ed|ing)?|barely|hardly|abhi|sirf|bas) (?:just |only |about |almost |barely |nearly |hardly )?${COUNT}(?! (?:ago|back|se|since|pehle))`,
+  `\\b(?:is|just|only|turn(?:s|ed|ing)?|complet(?:e|es|ed|ing)|finish(?:es|ed|ing)?|reach(?:es|ed|ing)?|barely|hardly|abhi|sirf|bas) (?:just |only |about |almost |barely |nearly |hardly )?${COUNT}(?! (?:ago|back|se|since|pehle))`,
   `\\bborn (?:just |only |about )?${COUNT}`,
   `${COUNT} (?:ago|back|pehle|pahle|पहले) (?:born|paida|janm|janam|delivery|hua|hui|पैदा|जन्म)`,
   `(?:paida|janm|janam|पैदा|जन्म)(?: \\S+){0,3} ${COUNT}`,

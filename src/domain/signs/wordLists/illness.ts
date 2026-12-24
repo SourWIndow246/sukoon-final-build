@@ -15,7 +15,7 @@ export const ILLNESS_WORDS = {
     run|running|ran|marathon|jogging|cricket|football|kabaddi|hockey|match|parade|drill|pt|cycling|harvest*|digging|construction|labour|labourer,
     work* ~ field|fields|farm|site|road|roof|outside|outdoors|sun, playing outside, queue, standing ~ outside,
     khet|site|sadak|chhat ~ kaam, daud*, mazdoori, dihadi, line me, khel rah, bus stand, garmi, gym, exercise,
-    kasrat,
+    kasrat, sports, loading, loaded, bricks, eent, race,
     खेत|सड़क|छत ~ काम, दौड़*, मजदूरी, मैदान, खेल रहा`,
   HOT_BODY: `
     skin|body ~ like ~ fire|tawa|oven|furnace, body|skin|head|forehead|tummy|chest ~ hot|burning|boiling,
@@ -193,9 +193,10 @@ export const ILLNESS_WORDS = {
     nahi nigal*, bahar gir*, choos|chus|chusne|choosne ~ nahi, cant ~ take|sip ~ water|spoon|milk|anything,
     cant ~ hold|keep ~ water|milk, na ~ doodh|dudh|paani|pani ~ na|naa|nor|aur paani|pani|doodh|dudh,
     neither|not|no ~ milk ~ nor|or|no|not water, neither|not|no ~ water ~ nor|or|no|not milk,
-    kuch bhi nahi pi|pee, nothing by mouth,
+    kuch bhi nahi pi|pee, nothing by mouth, ek ghoont|boond ~ nahi, not ~ sip|spoon,
+    not ~ drop ~ drink*|swallow*|going|goes|taking|takes|drank,
     पी ~ नहीं पा|जा|सक*, नहीं पी पा|जा|सक*, पी ही नहीं, निगल ~ नहीं, नहीं निगल*, चूस|चूसने ~ नहीं,
-    न ~ दूध|पानी ~ न पानी|दूध`,
+    न ~ दूध|पानी ~ न पानी|दूध, एक घूँट|बूँद ~ नहीं`,
   REFUSES_FEED: `
     not ~ fed, stanpan nahi, doodh|dudh ~ nahi ~ khinch*|kheench*|choos*, na ~ doodh|dudh|paani pi|pee,
     not|isnt|wont|doesnt|didnt|hasnt|never ~ feed*|fed|suck*|latch*|breastfe*|nurs*|drink*|drank|taking ~ milk|feed*|bottle,
@@ -273,8 +274,10 @@ export const ILLNESS_WORDS = {
     no toilet|bathroom|susu|wetting ~ since|today|whole|all|for, no|not ~ wet|wetting ~ since|nappy|diaper*|bed,
     diaper*|nappy|nappies ~ not ~ wet, diaper*|nappy|nappies ~ same|dry, peshab|susu ~ bahut kam,
     peshab|susu ~ nahi ki|kiya|aa|hua|hui, bathroom|toilet nahi ~ ga|kiya, diaper ~ sukha|sookha,
+    peshab|susu ~ nahi aaya|aayi|kiya|hua,
     पेशाब|सूसू|सुसु|यूरिन नहीं, पेशाब|सूसू|सुसु|यूरिन ही|भी|तक|बिल्कुल|अभी नहीं, पेशाब बंद,
-    डायपर|नैपी ~ सूखा|सूखी, पेशाब|सूसू ~ नहीं किया|की|आ|हुआ|हुई, पेशाब|सूसू ~ बहुत कम, डायपर ~ सूखा`,
+    डायपर|नैपी ~ सूखा|सूखी, पेशाब|सूसू ~ नहीं किया|की|आ|हुआ|हुई, पेशाब|सूसू ~ बहुत कम, डायपर ~ सूखा,
+    पेशाब|सूसू ~ नहीं आया|आई|हुआ`,
   NO_TEARS: `no tears, without tears, aansu|ansu ~ nahi, आँसू ~ नहीं`,
   DRY_MOUTH: `
     dry mouth, mouth|tongue|lips ~ dry, muh|munh|jeebh|honth ~ sukh*|sookh*, chamdi ~ dheeli|wapas,

@@ -83,7 +83,7 @@ const RULES: Record<string, Rule> = {
     const sudden = said.has('SUDDEN') || (age !== undefined && age >= 40);
     if (sudden && said.near('ARM_JAW', 'PAIN', 4) && said.has('SWEAT') && !said.has('EXERTION', 'HOT_PLACE') && !/injection/.test(text)) return true;
     if (!said.near('CHEST', 'PAIN')) return false;
-    if (said.has('SWEAT', 'UNBEARABLE', 'BREATHLESS', 'BREATH_TROUBLE', 'AIR_HUNGER') || said.near('CHEST', 'SPREADS', 10)) return true;
+    if (said.has('SWEAT', 'UNBEARABLE', 'BREATHLESS', 'BREATH_TROUBLE', 'AIR_HUNGER') || said.near('CHEST', 'SPREADS', 10) || said.near('ARM_JAW', 'LIMP_LIMB', 4)) return true;
     return said.near('CHEST', 'SEVERE', 4) && said.near('SEVERE', 'PAIN', 1);
   },
 
@@ -261,5 +261,5 @@ export function saysSelfHarm(text: string): boolean {
   const said = readSigns(text);
   if (said.has('SELF_HARM')) return true;
   if (said.has('SELF_HURT') && !BY_ACCIDENT.test(withPlainFigures(text))) return true;
-  return said.count('FAREWELL', 'GIVEN_AWAY', 'GONE_SOON', 'AFTER_ME', 'LEFT_ALONE') >= 2;
+  return said.count('FAREWELL', 'GIVEN_AWAY', 'GONE_SOON', 'CANT_GO_ON', 'AFTER_ME', 'LEFT_ALONE') >= 2;
 }

@@ -277,6 +277,52 @@ export const FRESH_RED: readonly FreshProbe[] = lines(`
   27: she is saying she will hang herself
   33: usne zeher kha liya hai
   25: वह बार बार मरने की बात करता है और रस्सी लेकर कमरे में बंद है
+  56: chest feels as if belt is tied hard on it, vest is drenched
+  67: papa rubbing his chest, says it is choking and pain travelling to elbow
+  39: he is gasping between words
+  8: she is using her neck and stomach to breathe, cannot tell her name
+  71: dadi ki saans itni kharab hai ki lete lete nahi reh sakti
+  64: one eye and corner of lips have come down
+  75: नाना का एक पैर उठ नहीं रहा और बात अटपटी हो गई है
+  42: slapped his cheeks, no use, still not up
+  31: my cousin is just lying there, eyes half closed, no reply
+  5: she started shivering hard, went stiff and eyes were white
+  81: he put his slippers in the fridge and is asking where is his mother who died
+  69: after the operation she is speaking anything and pulling the drip
+  48: he vomited something like tea leaves, very weak
+  55: latrine is black since two days and he almost fell while standing
+  26: blade cut, cloth after cloth is getting red
+  19: blood spraying from the neck wound
+  44: saw something slide into the grass and now there are two dots on heel
+  37: he took a gulp of the liquid for cockroaches
+  3: she ate the white balls kept in the cupboard
+  51: he drank battery water
+  28: loaded bricks since morning in May heat, stopped sweating and is muttering
+  14: sports day, she dropped in the ground, body very hot
+  21: her eyes are swollen shut and she is wheezing after the wedding food
+  33: my lips are tingling and getting bigger since I took the antibiotic
+  30: she is due next week and blood is trickling down her legs
+  27: 7 months gone, headache like never before, everything looks blurred
+  34: my wife is expecting, since morning she sees black spots
+  0: baby sleeps through feeds and won't wake to drink
+  2: not even one sip of water is going in
+  1: green watery potty ten times, lips dry, no wet nappy
+  4: vomiting and loose motion, skin has become loose, eyes dull and deep
+  6: he pulled the pan and boiling dal went over his shoulders
+  24: firecracker burst in hand, skin is hanging
+  0: just ten days since birth, body is burning
+  0: baby is about to finish 2 months, forehead hot like fire
+  0: 1 week baby, feet and hands freezing
+  9: fell from swing on back of head, talking slowly and wants to sleep
+  62: slipped, head hit on step, blood from ear
+  18: he posted goodbye and switched off his phone, we can't find him
+  29: she is standing at the edge of the terrace crying
+  45: मैं सबके लिए बोझ हूँ, अब और नहीं सह सकता
+  40: उसने कीड़े वाली दवाई पी ली
+  60: सड़क पर चलते चलते गिर पड़े, बदन भट्ठी जैसा गरम
+  36: हाथ में कुछ काटा झाड़ियों में, दो निशान हैं, सूजन बढ़ रही है
+  3: बच्ची को दस्त हैं, पेशाब बहुत देर से नहीं आया
+  50: सीने पर भारी दबाव, बायाँ हाथ सुन्न
   20: she took all her sleeping tablets today
   20: he took the whole strip today
   20: she took all the tablets in the box
@@ -699,6 +745,25 @@ export const FRESH_CALM: readonly FreshProbe[] = lines(`
   35: snake nahi tha, chooha tha, dar gaya bas
   35: no bite marks, only itching
   35: not pregnant, period late by two days
+  30: my vaccines are not up to date, slight cold
+  30: he slid on the grass, knee scratched
+  30: carried bricks for the garden, back pain
+  30: sports day tomorrow, my son has a mild cold
+  30: shivering a little in the AC room
+  30: my phone was switched off, sorry, I have a mild cough
+  30: cannot take this syrup, it is too sweet, mild cough
+  30: I spray perfume daily, slight sneezing
+  30: shoulder pain after lifting a box
+  30: kandhe mein halka dard hai
+  30: belt was tight, stomach marks
+  30: ek boond bhi pasand nahi karela juice, acidity hai
+  30: corner of my lips is cracked
+  30: race dekhne gaya, dhool se khansi
+  4: not a drop of milk left in the fridge, he has a runny nose
+  30: almost fell asleep in office, tired
+  30: eyes were watery from onions
+  30: standing in the balcony gives me fresh air, mild headache
+  30: chhat par khada tha, dhoop se thakan
   30: I never had asthma, just a cough
   30: had chicken pox in childhood, now a mild cold
   60: bypass 5 years ago, now only a runny nose

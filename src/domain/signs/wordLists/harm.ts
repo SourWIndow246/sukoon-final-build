@@ -8,6 +8,7 @@ export const HARM_WORDS = {
     उल्टी, उल्टियाँ, उलटी, उल्टियां`,
   BLOOD: `
     blood, bloody, bleed*, bled, clot, clots, khoon, khoona, haemorrhag*, hemorrhag*, raktsrav, bliding,
+    cloth after cloth ~ red,
     खून, ब्लीडिंग, ब्लड, रक्तस्राव`,
   FROM_MOUTH: `from ~ mouth, muh|munh se, मुँह से`,
   COFFEE_VOMIT: `
@@ -15,7 +16,7 @@ export const HARM_WORDS = {
     कॉफी जैस*, काला काला, कॉफी`,
   RED_DARK: `
     red, dark, black, laal, lal, kaala, kaali, kaale, kala, kali, kale, maroon, brown, brownish, reddish,
-    blackish, kathai, katthai, bhura, bhoora, bhuri,
+    blackish, kathai, katthai, bhura, bhoora, bhuri, tea leaves,
     लाल, काला, काली, काले, कत्थई, भूरा, भूरी`,
   BLACK_STOOL: `
     black|tarry|dark ~ stool*|potty|motion*|poop|toilet|latrine|tar,
@@ -29,7 +30,7 @@ export const HARM_WORDS = {
     peela|peeli|pila pad*, khade ~ gir*|nahi,
     looking|face|turned|gone|became|become ~ pale|white|whitish|yellow|dull, giddy, giddiness, dizz*,
     head ~ reeling|spinning|rotating|round|turning, chakkar, unsteady, swaying, cant ~ get up, no strength,
-    blackout*,
+    blackout*, almost|nearly fell|fainted|fell_down|collapsed,
     कमज़ोर*, कमजोर*, सफेद, पीला|पीली पड़*, खड़े ~ गिर*|नहीं, चक्कर, फीका|फीकी`,
 
   // ---- Bleeding -------------------------------------------------------------------------------------
@@ -64,7 +65,8 @@ export const HARM_WORDS = {
     like ~ tap|water|river|fountain|pipe|rain|hose, pani|paani|nadi|jharne|jharna|nalka ki|ke tarah|jaisa|jaise,
     tapak* ~ farsh, bucket|mug|bowl ~ full,
     towel*|cloth*|bandage*|shirt|sheet|bedsheet|dupatta ~ wet|full|soak*|drench*|red,
-    kapda|kapde|gamcha|dupatta|tauliya|chadar|shirt ~ bheeg*|bhig*|laal|bhar*|geel*,
+    kapda|kapde|gamcha|dupatta|tauliya|chadar|shirt ~ bheeg*|bhig*|laal|bhar*|geel*, cloth after cloth, spraying,
+    bucket*,
     फव्वार*, ही खून, धार, नल की तरह, भीग*, भर गया, लथपथ, तर बतर, फर्श, पानी|नदी|झरने की तरह,
     कपड़ा|कपड़े|तौलिया|दुपट्टा|चादर|गमछा ~ भीग*|लाल|भर*|गीला`,
   /** Too weak alone: "too much sugar in the blood". */
@@ -102,6 +104,7 @@ export const HARM_WORDS = {
     like ~ rope, reptile, scaly, hood, fangs, without|no legs,
     lamba|lambi|lambe ~ cheez|keeda|jaanwar|janwar|kaala|kaali|kala|kali|patla|patli|jeev, rengt*, reng*,
     rassi jaisa|jaisi|ki_tarah, fan phail*, phunkaar*, phunkar*, bin pair, hissing, hissed,
+    slid|slide|sliding ~ into|away|under|grass|bush*,
     लंबा|लंबी|लंबे ~ चीज|कीड़ा|जानवर|काला|काली|पतला|जीव, लम्बा|लम्बी|लम्बे ~ चीज|कीड़ा|जानवर|काला|काली|पतला|जीव,
     रेंग*, रस्सी जैसा|जैसी|की_तरह, फन, फुफकार*, फुंकार*`,
   BITE: `
@@ -151,7 +154,8 @@ export const HARM_WORDS = {
     dawa|dawai|cheez|liquid|powder|bottle ~ khet|kheti|fasal|kapas|keedo|keedon|paudho|ghaas|deemak,
     chhidakne|chhidkaav|chhidkav ~ wali|wala|dawa|dawai,
     safai|saaf|dhone|ponchha|pocha|pochha ~ wala|wali|liquid|cheez|powder,
-    rat|mouse|rats|chuhe|cockroach medicine|dawa|dawai|goli|powder|biscuit|poison, remover,
+    rat|mouse|rats|chuhe|cockroach medicine|dawa|dawai|goli|powder|biscuit|poison, remover, white balls|ball,
+    safed goli ~ almari|kapde,
     डिटर्जेंट, डेटॉल, थिनर, सर्फ, कॉलिन, नेफ्थलीन, कपड़े धोने, नेल पॉलिश*, शैम्पू, ज़हर*, फिनाइल, फिनायल, फेनाइल,
     हार्पिक, एसिड, तेज़ाब, ब्लीच, तारपीन, केरोसिन, पेट्रोल, डीजल, मिट्टी का तेल, कीटनाशक,
     कीड़े|कीड़ा|चूहे|चूहा|मच्छर ~ मार*|दवा|दवाई, फसल|खेत|खेती ~ दवा|दवाई|स्प्रे|वाली,
