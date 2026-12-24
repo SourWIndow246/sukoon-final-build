@@ -132,6 +132,14 @@ describe('the lanterns and the twig', () => {
     expect(inside('chat-pinned').getByText('Practice conversation — not a medical assessment')).toBeOnTheScreen();
   });
 
+  it('take less height on a short phone, and are still read out in full', async () => {
+    await phone({ width: 320, height: 640 });
+    await render(thread(chatWith({})));
+    expect(screen.getByText('2 of 8')).toBeOnTheScreen();
+    expect(screen.getByTestId('twig', hidden)).toBeOnTheScreen();
+    expect(screen.getByLabelText('Still listening…. 2 of 8 questions answered')).toBeOnTheScreen();
+  });
+
   it('opens a new leaf for each answer', async () => {
     const view = await render(thread(chatWith({ answered: 0 })));
     expect(screen.queryByTestId('twig-new-leaf', hidden)).toBeNull();

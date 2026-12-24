@@ -7,7 +7,7 @@ import { useTheme } from '../theme/ThemeProvider';
 import { tokens } from '../theme/tokens';
 import { LanternRow, Twig } from '../ui/art';
 import { Text } from '../ui/Text';
-import { PRACTICE_RESULT, listeningLabel, progressLabel } from './chatCopy';
+import { PRACTICE_RESULT, listeningLabel, progressLabel, progressShort } from './chatCopy';
 
 type ChatStatusProps = {
   lang: Lang;
@@ -29,6 +29,7 @@ const ROOMY = 740;
 export function ChatStatus({ lang, result, answered, expected, play }: ChatStatusProps) {
   const { largeText } = useTheme();
   const { height } = useWindowDimensions();
+  const roomy = height >= ROOMY;
   const light = result?.light ?? null;
 
   const headline = light === null ? listeningLabel(lang) : lightHeadline(light, lang);
@@ -40,7 +41,6 @@ export function ChatStatus({ lang, result, answered, expected, play }: ChatStatu
 
   // The leaves are a picture of the count beside them: large text has the count alone.
   const twig = progress === null || largeText ? null : <Twig done={answered} total={expected} />;
-  const roomy = height >= ROOMY;
 
   return (
     <View
@@ -55,7 +55,7 @@ export function ChatStatus({ lang, result, answered, expected, play }: ChatStatu
           <Text variant="label">{headline}</Text>
           {under === null ? null : (
             <Text variant="caption" muted>
-              {under}
+              {twig === null || roomy ? under : progressShort(lang, answered, expected)}
             </Text>
           )}
           {roomy ? null : twig}

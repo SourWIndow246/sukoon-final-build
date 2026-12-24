@@ -63,6 +63,12 @@ export function progressLabel(lang: Lang, answered: number, expected: number): s
   );
 }
 
+/** The same beside the twig on a short phone, where a second line would cost the thread its room. */
+export function progressShort(lang: Lang, answered: number, expected: number): string {
+  const done = Math.min(answered, expected);
+  return pick(lang, `${done} of ${expected}`, `${expected} में से ${done}`, `${expected} mein se ${done}`);
+}
+
 /** The finished card's way to the full result. */
 export function seeFullResult(lang: Lang): string {
   return pick(lang, 'See the full result', 'पूरा नतीजा देखें', 'Poora nateeja dekhein');
