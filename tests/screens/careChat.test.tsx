@@ -548,8 +548,8 @@ describe('Care chat: in Hinglish', () => {
     // The finished card speaks the chat's language too, its buttons included.
     await screen.findByRole('button', { name: 'Poora nateeja dekhein' });
     expect(screen.getByRole('button', { name: 'Nayi baatcheet shuru karein' })).toBeOnTheScreen();
-    expect(screen.getByText('Abhi hospital jaayein')).toBeOnTheScreen();
-    expect(screen.getByLabelText('Turant madad ki zaroorat. Abhi hospital jaayein. Practice result')).toBeOnTheScreen();
+    expect(screen.getByText('Abhi hospital jayein')).toBeOnTheScreen();
+    expect(screen.getByLabelText('Turant madad ki zaroorat. Abhi hospital jayein. Practice result')).toBeOnTheScreen();
     expect(within(screen.getByTestId('finished-card')).getByText('Turant madad ki zaroorat')).toBeOnTheScreen();
   });
 });

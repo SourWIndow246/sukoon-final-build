@@ -45,22 +45,22 @@ function person({ id, parents = [], partner, ...over }: Sample, now: Date): Memb
 /**
  * Four generations, eldest first: Savitri (in our memory), her son Vinod with Kamla, their sons Rajesh
  * and Suresh with their own families, and Shanta, who is Meena's mother. Diabetes runs from Savitri
- * through Vinod to Rajesh, high BP is on both sides. Relations the app has a chip or a label for are
- * stored as that word; the others are written in the language chosen.
+ * through Vinod to Rajesh, high BP is on both sides. Relations are
+ * stored as the word the app has a label for, so they are read in whichever language it speaks.
  */
 function family(lang: Lang, now: Date): Member[] {
   const people: Sample[] = [
-    { id: 'pardadi', name: pick(lang, 'Savitri', 'सावित्री', 'Savitri'), age: 88, relation: pick(lang, 'Great-grandmother', 'परदादी', 'Pardadi'), gender: 'Female', face: 23, passedAway: true, conditions: ['Diabetes'] },
+    { id: 'pardadi', name: pick(lang, 'Savitri', 'सावित्री', 'Savitri'), age: 88, relation: 'Pardadi', gender: 'Female', face: 23, passedAway: true, conditions: ['Diabetes'] },
     { id: 'dadaji', name: pick(lang, 'Vinod', 'विनोद', 'Vinod'), age: 78, relation: 'Dada', gender: 'Male', face: 6, parents: ['pardadi'], partner: 'dadi', bloodGroup: 'B+', conditions: ['Diabetes', 'Hypertension'], medicines: ['Metformin'] },
     { id: 'dadi', name: pick(lang, 'Kamla', 'कमला', 'Kamla'), age: 74, relation: 'Dadi', gender: 'Female', face: 7, partner: 'dadaji', conditions: ['Thyroid'] },
     { id: 'nani', name: pick(lang, 'Shanta', 'शांता', 'Shanta'), age: 71, relation: 'Nani', gender: 'Female', face: 9, conditions: ['Hypertension'] },
     { id: 'papa', name: pick(lang, 'Rajesh', 'राजेश', 'Rajesh'), age: 52, relation: 'Papa', gender: 'Male', face: 2, parents: ['dadaji', 'dadi'], partner: 'mummy', bloodGroup: 'B+', conditions: ['Diabetes', 'Hypertension'] },
     { id: 'mummy', name: pick(lang, 'Meena', 'मीना', 'Meena'), age: 48, relation: 'Mummy', gender: 'Female', face: 5, parents: ['nani'], partner: 'papa', bloodGroup: 'O+', allergies: ['Penicillin'] },
-    { id: 'chacha', name: pick(lang, 'Suresh', 'सुरेश', 'Suresh'), age: 42, relation: pick(lang, 'Uncle', 'चाचा', 'Chacha'), gender: 'Male', face: 22, parents: ['dadaji', 'dadi'], partner: 'chachi' },
-    { id: 'chachi', name: pick(lang, 'Anita', 'अनीता', 'Anita'), age: 36, relation: pick(lang, 'Aunt', 'चाची', 'Chachi'), gender: 'Female', face: 15, partner: 'chacha' },
+    { id: 'chacha', name: pick(lang, 'Suresh', 'सुरेश', 'Suresh'), age: 42, relation: 'Chacha', gender: 'Male', face: 22, parents: ['dadaji', 'dadi'], partner: 'chachi' },
+    { id: 'chachi', name: pick(lang, 'Anita', 'अनीता', 'Anita'), age: 36, relation: 'Chachi', gender: 'Female', face: 15, partner: 'chacha' },
     { id: 'isha', name: pick(lang, 'Isha', 'ईशा', 'Isha'), age: 21, relation: 'Self', gender: 'Female', face: 3, parents: ['papa', 'mummy'], bloodGroup: 'O+', heightCm: 162, weightKg: 54 },
     { id: 'aarav', name: pick(lang, 'Aarav', 'आरव', 'Aarav'), age: 12, relation: 'Brother', gender: 'Male', kind: 'Child', face: 0, parents: ['papa', 'mummy'], bloodGroup: 'B+', heightCm: 148, weightKg: 39, allergies: ['Peanuts'] },
-    { id: 'tara', name: pick(lang, 'Tara', 'तारा', 'Tara'), age: 0, ageMonths: 8, relation: pick(lang, 'Cousin', 'चचेरी बहन', 'Chacheri behen'), gender: 'Female', kind: 'Child', face: 16, parents: ['chacha', 'chachi'] },
+    { id: 'tara', name: pick(lang, 'Tara', 'तारा', 'Tara'), age: 0, ageMonths: 8, relation: 'Cousin', gender: 'Female', kind: 'Child', face: 16, parents: ['chacha', 'chachi'] },
   ];
   return people.map((sample) => person(sample, now));
 }
@@ -175,7 +175,7 @@ async function addSampleFamily(db: Db, lang: Lang, now: Date): Promise<void> {
       visitDate: dayOf(new Date(now.getTime() - 20 * DAY_MS)),
       doctor: pick(lang, 'Dr. Sample', 'डॉ. नमूना', 'Dr. Sample'),
       medicines: ['Metformin', 'Telma'],
-      notes: pick(lang, 'Sample prescription for the demo.', 'यह दिखाने के लिए बनाया गया पर्चा है।', 'Yeh dikhane ke liye banaya gaya parcha hai.'),
+      notes: pick(lang, 'Sample prescription for the demo.', 'यह दिखाने के लिए बनाई गई पर्ची है।', 'Yeh dikhane ke liye banayi gayi parchi hai.'),
       photoPath: null,
     },
     { newId: () => sampleId('rx-dadaji'), now: () => now.toISOString() },

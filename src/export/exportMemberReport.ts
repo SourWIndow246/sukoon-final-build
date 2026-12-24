@@ -44,9 +44,7 @@ async function rename(uri: string, name: string, leftBehind: string[]): Promise<
 
 /** What the screen says when the PDF could not be made or shared. */
 export const exportFailed = (lang: Lang): string =>
-  pick(lang, "Couldn't make the PDF. Please try again.", 'PDF नहीं बन पाया। कृपया दोबारा कोशिश करें।', 'PDF nahi ban paya. Dobara koshish kijiye.');
-/** The same in English, for screens that do not pass a language yet. */
-export const EXPORT_FAILED = exportFailed('English');
+  pick(lang, "Couldn't make the PDF. Please try again.", 'PDF नहीं बन पाया। फिर से कोशिश करें।', 'PDF nahi ban paya. Phir se koshish karein.');
 
 /**
  * Build the PDF for this person, with every check-in they have, and open the share sheet for it. Resolves true once the

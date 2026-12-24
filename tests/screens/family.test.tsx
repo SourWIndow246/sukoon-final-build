@@ -78,7 +78,7 @@ describe('nobody added yet', () => {
   it('invites the first person, and opens the form', async () => {
     await renderFamily();
 
-    expect(await screen.findByRole('header', { name: 'Your family tree starts with one leaf' })).toBeOnTheScreen();
+    expect(await screen.findByRole('header', { name: 'Every family tree starts with one leaf' })).toBeOnTheScreen();
     expect(screen.queryByTestId('tree-window')).toBeNull();
     expect(screen.queryByRole('button', { name: 'Add a family member' })).toBeNull(); // one way in, not two
     await fireEvent.press(screen.getByRole('button', { name: 'Add your first family member' }));

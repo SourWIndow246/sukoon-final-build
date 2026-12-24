@@ -474,7 +474,7 @@ describe('Add a member: saving from step 1 alone', () => {
 
     await press('Save');
 
-    expect(await screen.findByText('We could not save. Please try again.')).toBeOnTheScreen();
+    expect(await screen.findByText("Couldn't save that. Please try again.")).toBeOnTheScreen();
     expect(screen).toHavePathname('/member/edit');
     expect(screen.getByLabelText('Name')).toHaveDisplayValue('Papa');
     expect(await listMembers(db)).toEqual([]);

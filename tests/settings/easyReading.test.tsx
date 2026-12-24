@@ -117,13 +117,13 @@ describe('Settings: Easy reading', () => {
     expect(screen.queryByText(couldNotRead('English'))).toBeNull();
   });
 
-  it('a failed save leaves it off and shows SAVE_FAILED', async () => {
+  it('a failed save leaves it off and says it was not saved', async () => {
     await openSettings();
     jest.spyOn(db, 'run').mockRejectedValue(new Error('disk full'));
 
     await fireEvent.press(easySwitch());
 
-    expect(await screen.findByText('Could not save your choice. Please try again.')).toBeOnTheScreen();
+    expect(await screen.findByText('Your choice was not saved. Please try again.')).toBeOnTheScreen();
     expect(easySwitch()).not.toBeChecked();
     expect(titleSize()).toHaveStyle({ fontSize: tokens.type.h1.fontSize });
   });

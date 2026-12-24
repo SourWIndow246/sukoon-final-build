@@ -32,7 +32,7 @@ describe('lightLabel', () => {
 describe('the red label', () => {
   // It stands beside check-ins from weeks ago, so it says how things were and tells nobody to act.
   it.each(LANGS)('gives no order in %s', (lang) => {
-    expect(lightLabel('red', lang)).not.toMatch(/\bnow\b|get help|जाएँ|लें$|jaayein|lein$/i);
+    expect(lightLabel('red', lang)).not.toMatch(/\bnow\b|get help|जाएँ|लें$|jayein|lein$/i);
   });
 });
 

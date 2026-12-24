@@ -283,7 +283,7 @@ describe('Add a prescription: saving', () => {
     expect(await listPrescriptions(db, 'papa')).toMatchObject([{ doctor: '', medicines: [], notes: '', photoPath: null }]);
   });
 
-  it('a failed save keeps everything typed and shows SAVE_FAILED', async () => {
+  it('a failed save keeps everything typed and says it was not saved', async () => {
     await seedFamily();
     await openForm();
     await fireEvent.press(chip('Papa'));

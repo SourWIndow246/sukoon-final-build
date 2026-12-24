@@ -303,9 +303,9 @@ describe('Result screen: in the language of the chat', () => {
     await openResult(id);
 
     expect(await screen.findByRole('header', { name: 'Papa ka nateeja' })).toBeOnTheScreen();
-    expect(screen.getByLabelText('Abhi hospital jaayein')).toBeOnTheScreen();
+    expect(screen.getByLabelText('Abhi hospital jayein')).toBeOnTheScreen();
     expect(screen.getByRole('button', { name: '112 par call karein' })).toBeOnTheScreen();
-    expect(screen.getByRole('header', { name: 'Saath kya le jaayein' })).toBeOnTheScreen();
+    expect(screen.getByRole('header', { name: 'Saath kya le jayein' })).toBeOnTheScreen();
     expect(screen.queryByText('Call 112')).not.toBeOnTheScreen();
   });
 

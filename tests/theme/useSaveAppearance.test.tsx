@@ -22,7 +22,7 @@ afterEach(async () => {
 });
 
 it.each<[Lang, string]>([
-  ['English', 'Could not save your choice. Please try again.'],
+  ['English', 'Your choice was not saved. Please try again.'],
   ['Hindi', 'आपकी पसंद सेव नहीं हुई। फिर से कोशिश करें।'],
   ['Hinglish', 'Aapki pasand save nahi hui. Phir se koshish karein.'],
 ])('says in %s that the look was not saved', async (lang, words) => {

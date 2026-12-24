@@ -153,7 +153,7 @@ describe('Settings: the look', () => {
 
     await fireEvent.press(screen.getByRole('button', { name: 'Light' }));
 
-    expect(await screen.findByText('Could not save your choice. Please try again.')).toBeOnTheScreen();
+    expect(await screen.findByText('Your choice was not saved. Please try again.')).toBeOnTheScreen();
     expect(screen.getByRole('button', { name: 'Dark' })).toBeSelected();
     expect(screen.getByRole('header', { name: 'Settings' })).toHaveStyle({ color: tokens.color.dark.text });
   });
@@ -182,7 +182,7 @@ describe('Settings: Language', () => {
 
   it.each([
     ['English', 'Hindi', 'English', 'Language', 'Settings'],
-    ['हिन्दी', 'English', 'Hindi', 'भाषा', 'सेटिंग'],
+    ['हिन्दी', 'English', 'Hindi', 'भाषा', 'सेटिंग्स'],
     ['Hinglish', 'English', 'Hinglish', 'Bhasha', 'Settings'],
   ] as const)('changes the whole app to %s at once and saves it, for chats too', async (name, before, after, heading, tab) => {
     await setSetting(db, 'language', before);

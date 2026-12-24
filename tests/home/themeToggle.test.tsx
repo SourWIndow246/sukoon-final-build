@@ -99,7 +99,7 @@ describe('Home theme switch', () => {
 
     await fireEvent.press(screen.getByRole('button', { name: 'Switch to light look' }));
 
-    expect(await screen.findByText('Could not save your choice. Please try again.')).toBeOnTheScreen();
+    expect(await screen.findByText('Your choice was not saved. Please try again.')).toBeOnTheScreen();
     expect(screen.getByTestId('probe')).toHaveTextContent('dark/dark');
   });
 

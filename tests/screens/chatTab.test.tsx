@@ -171,7 +171,7 @@ describe('Care chat tab: nobody added yet', () => {
     jest.spyOn(db, 'all').mockRejectedValueOnce(new Error('SQLITE_IOERR'));
     await renderChatTab();
 
-    expect(await screen.findByText('Your family list could not open.')).toBeOnTheScreen();
+    expect(await screen.findByText('We could not open your family list.')).toBeOnTheScreen();
     expect(screen.queryByText(/SQLITE/)).not.toBeOnTheScreen();
 
     await fireEvent.press(screen.getByRole('button', { name: 'Try again' }));
