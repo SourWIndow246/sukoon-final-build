@@ -20,7 +20,7 @@ export function useSaveAppearance(): (mode: ThemeMode) => Promise<boolean> {
       try {
         await setSetting(db, 'appearance', mode);
       } catch {
-        toast.show(SAVE_FAILED);
+        toast.show(SAVE_FAILED, 'error');
         return false;
       }
       setMode(mode);

@@ -12,6 +12,7 @@ import { createGestureController } from 'react-native-gesture-handler/jest-utils
 import { getAnimatedStyle } from 'react-native-reanimated';
 
 import { contrastRatio } from '../../src/domain/contrast';
+import { LanguageProvider } from '../../src/i18n';
 import { ThemeProvider, type ThemeMode } from '../../src/theme/ThemeProvider';
 import { leafCorner, tokens } from '../../src/theme/tokens';
 import { Button } from '../../src/ui/Button';
@@ -20,6 +21,8 @@ import { Chip } from '../../src/ui/Chip';
 import { FaceAvatar } from '../../src/ui/FaceAvatar';
 import { FACES, faceLabel } from '../../src/ui/faces';
 import { HomeIcon } from '../../src/ui/icons';
+import { project, rubberBand } from '../../src/ui/motion';
+import { PressableScale } from '../../src/ui/PressableScale';
 import { Screen } from '../../src/ui/Screen';
 import { Sheet } from '../../src/ui/Sheet';
 import { TagInput } from '../../src/ui/TagInput';
@@ -367,6 +370,44 @@ describe('Button', () => {
       await settle();
       expect(scaleOf(button)).toBe(1);
     });
+  });
+});
+
+describe('PressableScale', () => {
+  beforeEach(() => jest.useFakeTimers());
+  afterEach(() => jest.useRealTimers());
+
+  it('goes down like a button, a small one further, and passes the touches on', async () => {
+    const onPressIn = jest.fn();
+    await renderUi(
+      <>
+        <PressableScale testID="wide" onPressIn={onPressIn} />
+        <PressableScale testID="round" small />
+      </>,
+    );
+    await fireEvent(screen.getByTestId('wide'), 'pressIn');
+    await fireEvent(screen.getByTestId('round'), 'pressIn');
+    await settle();
+    expect(onPressIn).toHaveBeenCalledTimes(1);
+    expect(scaleOf(screen.getByTestId('wide'))).toBeCloseTo(tokens.motion.pressScale, 5);
+    expect(scaleOf(screen.getByTestId('round'))).toBeCloseTo(tokens.motion.pressScaleSmall, 5);
+  });
+});
+
+describe('where a pull is heading', () => {
+  it('counts a quick short flick for more than a slow one', () => {
+    expect(project(1000)).toBeGreaterThan(project(200));
+    expect(project(-1000)).toBe(-project(1000));
+    expect(project(0)).toBe(0);
+  });
+
+  it('gives less and less past the edge, and never more than the size it is given', () => {
+    const first = rubberBand(20, 100);
+    const next = rubberBand(40, 100) - first;
+    expect(first).toBeLessThan(20);
+    expect(next).toBeLessThan(first);
+    expect(rubberBand(10_000, 100)).toBeLessThan(100);
+    expect(rubberBand(-20, 100)).toBe(-first);
   });
 });
 
@@ -1205,6 +1246,27 @@ describe('TagInput', () => {
     expect(screen.getByRole('button', { name: 'Mustard' })).toBeOnTheScreen();
     expect(screen.queryByRole('button', { name: 'Milk' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Eggs' })).toBeNull();
+  });
+
+  it('puts the Add button under the field when text is large, so both have the whole width', async () => {
+    const before = Dimensions.get('window');
+    await act(async () => Dimensions.set({ window: { ...before, fontScale: 2 } }));
+    await renderUi(<Harness />);
+    const row = screen.getByLabelText('Allergies').parent!;
+    expect(StyleSheet.flatten(row.props.style).flexDirection).toBeUndefined();
+    await act(async () => Dimensions.set({ window: before }));
+  });
+
+  it('speaks the language of the app where a screen gives no words of its own', async () => {
+    await render(
+      <LanguageProvider initialLang="Hinglish">
+        <ThemeProvider>
+          <TagInput value={['Dhool']} suggestions={[]} onChange={jest.fn()} />
+        </ThemeProvider>
+      </LanguageProvider>,
+    );
+    expect(screen.getByRole('button', { name: 'Jodein' })).toBeOnTheScreen();
+    expect(screen.getByRole('button', { name: 'Dhool hataein' })).toBeOnTheScreen();
   });
 
   it('lays out the field and Add button at touch size', async () => {

@@ -1,20 +1,21 @@
 import type { ReactNode } from 'react';
-import { Pressable, StyleSheet, View } from 'react-native';
+import { StyleSheet, View } from 'react-native';
 import Animated from 'react-native-reanimated';
-import { UserPlus } from 'lucide-react-native';
 
-import type { Member } from '../domain/types';
+import type { Lang, Member } from '../domain/types';
+import { conditionLabel, say, useLang } from '../i18n';
 import { useTheme } from '../theme/ThemeProvider';
-import { tokens } from '../theme/tokens';
-import { FaceAvatar } from './FaceAvatar';
-import { usePressScale, useRiseIn } from './motion';
+import { leafCorner, tokens } from '../theme/tokens';
+import { LeafAvatar, leafHeight } from './art/LeafAvatar';
+import { AddPersonIcon } from './icons';
+import { useRiseIn } from './motion';
+import { PressableScale } from './PressableScale';
 import { Text } from './Text';
 
-const AnimatedPressable = Animated.createAnimatedComponent(Pressable);
-
-// The picture at the top of a tile is the biggest thing on the Family screen.
+// The picture is the biggest thing on a tile.
 const PICTURE_SIZE = tokens.touch * 2;
-const ADD_ICON_SIZE = tokens.space[5];
+/** Beside the words, when they need the width more than the picture does. */
+const SIDE_PICTURE_SIZE = tokens.touch + tokens.space[4];
 
 type FrameProps = {
   index: number;
@@ -24,10 +25,16 @@ type FrameProps = {
   dashed?: boolean;
   onPress: () => void;
   onLongPress?: () => void;
+  /** Handed the size to draw at. */
+  picture: (size: number) => ReactNode;
   children: ReactNode;
 };
 
-/** What every tile shares: rises in after the tile before it, presses down, and is one button. */
+/**
+ * What every tile shares: rises in after the tile before it, presses down, and is one button. The
+ * picture is above the words, or beside them when text is large; put the tiles in one column then
+ * (`useTheme().largeText`).
+ */
 function TileFrame({
   index,
   testID,
@@ -36,47 +43,49 @@ function TileFrame({
   dashed = false,
   onPress,
   onLongPress,
+  picture,
   children,
 }: FrameProps) {
-  const { c } = useTheme();
+  const { c, largeText } = useTheme();
   const rise = useRiseIn(index);
-  const press = usePressScale(false);
 
   return (
     <Animated.View style={[styles.slot, rise]} testID={testID}>
-      <AnimatedPressable
+      <PressableScale
         accessibilityRole="button"
         accessibilityLabel={accessibilityLabel}
         accessibilityHint={accessibilityHint}
         onPress={onPress}
         onLongPress={onLongPress}
-        onPressIn={press.onPressIn}
-        onPressOut={press.onPressOut}
         style={[
           styles.tile,
+          largeText && styles.wide,
           dashed
-            ? { backgroundColor: c.bg, borderColor: c.accent, borderStyle: 'dashed', borderWidth: tokens.border.strong }
-            : { backgroundColor: c.surface, borderColor: c.line },
-          press.style,
+            ? { backgroundColor: c.bg, borderColor: c.outline, borderStyle: 'dashed' }
+            : { backgroundColor: c.surface, borderColor: c.surface },
         ]}
       >
-        {children}
-      </AnimatedPressable>
+        {picture(largeText ? SIDE_PICTURE_SIZE : PICTURE_SIZE)}
+        <View style={largeText ? styles.beside : styles.beneath}>{children}</View>
+      </PressableScale>
     </Animated.View>
   );
 }
 
-/** "62 · Diabetes": the age and the first condition, or just the age when none is recorded. */
-function describe(member: Member): string {
-  const [condition] = member.conditions;
-  return condition === undefined ? `${member.age} years` : `${member.age} · ${condition}`;
-}
-
-/** What a screen reader says, in words: it would read the dot between age and condition aloud. */
-function spoken(member: Member): string {
-  const [condition] = member.conditions;
-  const age = `${member.age} years`;
-  return condition === undefined ? `${member.name}, ${age}` : `${member.name}, ${age}, ${condition}`;
+/** "62 years", or in months for a baby, or what the family says of someone who has died. */
+function ageWords(member: Member, lang: Lang): string {
+  if (member.passedAway) return say(lang, 'In our memory', 'हमारी यादों में', 'Hamari yaadon mein');
+  const { age, ageMonths } = member;
+  if (ageMonths !== undefined) {
+    const one = ageMonths === 1;
+    return say(
+      lang,
+      `${ageMonths} ${one ? 'month' : 'months'}`,
+      `${ageMonths} ${one ? 'महीना' : 'महीने'}`,
+      `${ageMonths} ${one ? 'mahina' : 'mahine'}`,
+    );
+  }
+  return say(lang, `${age} ${age === 1 ? 'year' : 'years'}`, `${age} साल`, `${age} saal`);
 }
 
 type FaceTileProps = {
@@ -91,35 +100,56 @@ type FaceTileProps = {
   hint?: string;
 };
 
-const DEFAULT_HINT = 'Opens their page. Press and hold to edit or remove.';
-
-/** A big illustrated tile for one family member. */
-export function FaceTile({ member, index, onPress, onLongPress, hint = DEFAULT_HINT }: FaceTileProps) {
-  const line = describe(member);
+/** A big illustrated tile for one family member: their face, name, age and first condition. */
+export function FaceTile({ member, index, onPress, onLongPress, hint }: FaceTileProps) {
+  const lang = useLang();
+  const age = ageWords(member, lang);
+  const [condition] = member.passedAway ? [] : member.conditions;
+  const facts = condition === undefined ? [age] : [age, conditionLabel(condition, lang)];
+  const opens =
+    hint ??
+    say(
+      lang,
+      'Opens their page. Press and hold to edit or remove.',
+      'इनका पेज खुलेगा। बदलने या हटाने के लिए दबाकर रखें।',
+      'Inka page khulega. Badalne ya hatane ke liye dabakar rakhein.',
+    );
 
   return (
     <TileFrame
       index={index}
       testID={`face-tile-${member.id}`}
-      accessibilityLabel={spoken(member)}
-      accessibilityHint={hint}
+      // In words: a screen reader would read the dot between age and condition aloud.
+      accessibilityLabel={[member.name, ...facts].join(', ')}
+      accessibilityHint={opens}
       onPress={onPress}
       onLongPress={onLongPress}
+      picture={(size) => <LeafAvatar face={member.face} age={member.age} size={size} />}
     >
-      <FaceAvatar face={member.face} size={PICTURE_SIZE} />
-      <Text variant="label" numberOfLines={1} style={styles.centred}>
-        {member.name}
+      <TileWords name={member.name} line={facts.join(' · ')} />
+    </TileFrame>
+  );
+}
+
+/** Two lines each, so relatives with long or similar names can be told apart. */
+function TileWords({ name, line }: { name: string; line: string }) {
+  const { largeText } = useTheme();
+  const place = largeText ? undefined : styles.centred;
+  return (
+    <>
+      <Text variant="label" numberOfLines={2} style={place}>
+        {name}
       </Text>
-      <Text variant="caption" muted numberOfLines={1} style={styles.centred}>
+      <Text variant="caption" muted numberOfLines={2} style={place}>
         {line}
       </Text>
-    </TileFrame>
+    </>
   );
 }
 
 type AddTileProps = {
   label: string;
-  /** How many places are left, or that there is no limit. */
+  /** What adding someone is for, or that there is no limit. */
   caption: string;
   index: number;
   onPress: () => void;
@@ -127,7 +157,7 @@ type AddTileProps = {
 
 /** The tile that adds the next family member. Dashed, so it reads as a place waiting to be filled. */
 export function AddTile({ label, caption, index, onPress }: AddTileProps) {
-  const { c } = useTheme();
+  const { c, icon } = useTheme();
 
   return (
     <TileFrame
@@ -136,16 +166,13 @@ export function AddTile({ label, caption, index, onPress }: AddTileProps) {
       accessibilityLabel={`${label}, ${caption}`}
       dashed
       onPress={onPress}
+      picture={(size) => (
+        <View style={[styles.addPicture, { backgroundColor: c.raised, width: size, height: leafHeight(size) }]}>
+          <AddPersonIcon color={c.accent} size={icon.large} />
+        </View>
+      )}
     >
-      <View style={[styles.addPicture, { backgroundColor: c.raised }]}>
-        <UserPlus color={c.accent} size={ADD_ICON_SIZE} />
-      </View>
-      <Text variant="label" style={styles.centred}>
-        {label}
-      </Text>
-      <Text variant="caption" muted style={styles.centred}>
-        {caption}
-      </Text>
+      <TileWords name={label} line={caption} />
     </TileFrame>
   );
 }
@@ -159,15 +186,12 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     gap: tokens.space[1],
     padding: tokens.space[3],
-    borderWidth: tokens.border.hair,
-    borderRadius: tokens.radius.lg,
+    borderWidth: tokens.border.strong,
+    ...leafCorner('card'),
   },
-  centred: { textAlign: 'center', alignSelf: 'stretch' },
-  addPicture: {
-    width: PICTURE_SIZE,
-    height: PICTURE_SIZE,
-    alignItems: 'center',
-    justifyContent: 'center',
-    borderRadius: PICTURE_SIZE / 2,
-  },
+  wide: { flexDirection: 'row', justifyContent: 'flex-start', gap: tokens.space[3] },
+  beneath: { alignSelf: 'stretch' },
+  beside: { flex: 1 },
+  centred: { textAlign: 'center' },
+  addPicture: { alignItems: 'center', justifyContent: 'center', ...leafCorner('card') },
 });

@@ -1,11 +1,14 @@
 import { useState } from 'react';
-import { Pressable, StyleSheet, TextInput, View } from 'react-native';
-import { Plus, X } from 'lucide-react-native';
+import { StyleSheet, TextInput, View } from 'react-native';
 
+import { say, useLang } from '../i18n';
 import { useTheme } from '../theme/ThemeProvider';
-import { tokens } from '../theme/tokens';
+import { leafCorner, tokens } from '../theme/tokens';
 import { Button } from './Button';
 import { Chip } from './Chip';
+import { tick } from './haptics';
+import { CloseIcon, PlusIcon } from './icons';
+import { PressableScale } from './PressableScale';
 import { Text } from './Text';
 
 type TagInputProps = {
@@ -13,7 +16,7 @@ type TagInputProps = {
   onChange: (next: string[]) => void;
   /** Quick picks. Ones already added are left out, and typing narrows the rest. */
   suggestions: string[];
-  /** What a screen reader calls the field, such as "Allergies". */
+  /** What a screen reader calls the field, such as "Allergies". The words left out below follow the app's language. */
   label?: string;
   placeholder?: string;
   addLabel?: string;
@@ -23,8 +26,6 @@ type TagInputProps = {
   onDraftChange?: (draft: string) => void;
 };
 
-const ICON_SIZE = tokens.space[4];
-
 const clean = (raw: string) => raw.trim().replace(/\s+/g, ' ');
 const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
 
@@ -33,13 +34,14 @@ export function TagInput({
   value,
   onChange,
   suggestions,
-  label = 'Type here to add',
+  label,
   placeholder,
-  addLabel = 'Add',
-  removeLabel = 'Remove',
+  addLabel,
+  removeLabel,
   onDraftChange,
 }: TagInputProps) {
-  const { c, t } = useTheme();
+  const { c, t, icon, easyReading, largeText } = useTheme();
+  const lang = useLang();
   const [draft, setDraftState] = useState('');
 
   function setDraft(next: string) {
@@ -65,23 +67,33 @@ export function TagInput({
       {value.length > 0 && (
         <View style={styles.wrap}>
           {value.map((tag) => (
-            <Pressable
+            <PressableScale
               key={tag}
-              accessibilityLabel={`${removeLabel} ${tag}`}
+              accessibilityLabel={
+                removeLabel === undefined
+                  ? say(lang, `Remove ${tag}`, `${tag} हटाएँ`, `${tag} hataein`)
+                  : `${removeLabel} ${tag}`
+              }
               accessibilityRole="button"
-              onPress={() => onChange(value.filter((existing) => existing !== tag))}
-              style={[styles.tag, { backgroundColor: c.raised, borderColor: c.line }]}
+              onPress={() => {
+                tick();
+                onChange(value.filter((existing) => existing !== tag));
+              }}
+              style={[styles.tag, easyReading && styles.tall, { backgroundColor: c.raised }]}
             >
-              <Text variant="label">{tag}</Text>
-              <X color={c.accent} size={ICON_SIZE} />
-            </Pressable>
+              <Text variant="label" style={styles.tagWords}>
+                {tag}
+              </Text>
+              <CloseIcon color={c.accent} size={icon.small} />
+            </PressableScale>
           ))}
         </View>
       )}
 
-      <View style={styles.row}>
+      {/* With large text the button goes below the field, so both have the whole width. */}
+      <View style={largeText ? styles.stack : styles.row}>
         <TextInput
-          accessibilityLabel={label}
+          accessibilityLabel={label ?? say(lang, 'Type here to add', 'जोड़ने के लिए यहाँ लिखें', 'Jodne ke liye yahan likhein')}
           autoCorrect={false}
           onChangeText={setDraft}
           onSubmitEditing={() => add(draft)}
@@ -92,15 +104,17 @@ export function TagInput({
           style={[
             t.body,
             styles.field,
-            { color: c.text, backgroundColor: c.surface, borderColor: c.textMuted },
+            easyReading && styles.tall,
+            !largeText && styles.grow,
+            { color: c.text, backgroundColor: c.surface, borderColor: c.outline },
           ]}
           submitBehavior="submit"
           value={draft}
         />
         <Button
           disabled={clean(draft) === ''}
-          icon={Plus}
-          label={addLabel}
+          icon={PlusIcon}
+          label={addLabel ?? say(lang, 'Add', 'जोड़ें', 'Jodein')}
           onPress={() => add(draft)}
           variant="secondary"
         />
@@ -121,21 +135,26 @@ const styles = StyleSheet.create({
   root: { gap: tokens.space[2] },
   wrap: { flexDirection: 'row', flexWrap: 'wrap', gap: tokens.space[1] },
   row: { flexDirection: 'row', alignItems: 'center', gap: tokens.space[1] },
+  stack: { gap: tokens.space[1] },
+  grow: { flex: 1 },
+  tall: { minHeight: tokens.touch + tokens.space[1] },
   field: {
-    flex: 1,
     minHeight: tokens.touch,
     paddingHorizontal: tokens.space[3],
+    paddingVertical: tokens.space[1],
     borderWidth: tokens.border.strong,
-    borderRadius: tokens.radius.md,
+    ...leafCorner('input'),
   },
   tag: {
     minHeight: tokens.touch,
+    maxWidth: '100%',
     flexDirection: 'row',
     alignItems: 'center',
     gap: tokens.space[1],
+    paddingVertical: tokens.space[1],
     paddingLeft: tokens.space[3],
     paddingRight: tokens.space[2],
-    borderWidth: tokens.border.hair,
-    borderRadius: tokens.radius.lg,
+    ...leafCorner('chip'),
   },
+  tagWords: { flexShrink: 1 },
 });

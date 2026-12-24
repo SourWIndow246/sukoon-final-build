@@ -2,10 +2,11 @@
 // Reanimated's real engine under fake timers, as in the kit tests: tiles rise and fade in one
 // after another, press down on touch, and snap into place with reduce motion on.
 
-import { StyleSheet } from 'react-native';
+import { Dimensions, StyleSheet } from 'react-native';
 import { act, fireEvent, render, screen } from '@testing-library/react-native';
 import { getAnimatedStyle } from 'react-native-reanimated';
 
+import { LanguageProvider } from '../../src/i18n';
 import { ThemeProvider } from '../../src/theme/ThemeProvider';
 import { tokens } from '../../src/theme/tokens';
 import { AddTile, FaceTile } from '../../src/ui/FaceTile';
@@ -62,9 +63,10 @@ describe('FaceTile', () => {
   it('shows the face, the name, and the age with the first condition', async () => {
     await renderTile(<FaceTile member={papa} index={0} onPress={jest.fn()} onLongPress={jest.fn()} />);
 
-    expect(screen.getByRole('image', { name: /^Face 3/ })).toBeOnTheScreen();
+    // Hidden from a screen reader, because the name is written right beneath it.
+    expect(screen.getByTestId('leaf-avatar', { includeHiddenElements: true })).toBeOnTheScreen();
     expect(screen.getByText('Papa')).toBeOnTheScreen();
-    expect(screen.getByText('62 · Diabetes')).toBeOnTheScreen();
+    expect(screen.getByText('62 years · Diabetes')).toBeOnTheScreen();
   });
 
   it('shows just the age, with its unit, when no condition is recorded', async () => {
@@ -83,12 +85,12 @@ describe('FaceTile', () => {
     expect(tile.props.accessibilityHint).toMatch(/press and hold/i);
   });
 
-  it('keeps the name and the line beneath it to one line each', async () => {
+  it('gives the name and the line beneath it two lines each, so they are not cut', async () => {
     const long = member({ id: 'x', name: 'N'.repeat(60), conditions: ['C'.repeat(60)] });
     await renderTile(<FaceTile member={long} index={0} onPress={jest.fn()} onLongPress={jest.fn()} />);
 
-    expect(screen.getByText('N'.repeat(60)).props.numberOfLines).toBe(1);
-    expect(screen.getByText(/^40 · C+$/).props.numberOfLines).toBe(1);
+    expect(screen.getByText('N'.repeat(60)).props.numberOfLines).toBe(2);
+    expect(screen.getByText(/^40 years · C+$/).props.numberOfLines).toBe(2);
   });
 
   it('calls onPress for a tap and onLongPress for a press and hold', async () => {
@@ -105,9 +107,41 @@ describe('FaceTile', () => {
     expect(onLongPress).toHaveBeenCalledTimes(1);
   });
 
+  it('puts the face beside the words when text is large, so they have the width', async () => {
+    const before = Dimensions.get('window');
+    await act(async () => Dimensions.set({ window: { ...before, fontScale: 1.3 } }));
+    await renderTile(<FaceTile member={papa} index={0} onPress={jest.fn()} onLongPress={jest.fn()} />);
+    expect(screen.getByRole('button')).toHaveStyle({ flexDirection: 'row' });
+    await act(async () => Dimensions.set({ window: before }));
+  });
+
+  it('gives a baby an age in months', async () => {
+    const baby = member({ id: 'b', name: 'Chhotu', age: 0, ageMonths: 8 });
+    await renderTile(<FaceTile member={baby} index={0} onPress={jest.fn()} />);
+    expect(screen.getByText('8 months')).toBeOnTheScreen();
+  });
+
+  it('says of someone who has died that they are remembered, and nothing about their health', async () => {
+    const nana = member({ id: 'n', name: 'Nana', age: 81, passedAway: true, conditions: ['Diabetes'] });
+    await renderTile(<FaceTile member={nana} index={0} onPress={jest.fn()} />);
+    expect(screen.getByRole('button', { name: 'Nana, In our memory' })).toBeOnTheScreen();
+    expect(screen.queryByText(/Diabetes/)).toBeNull();
+  });
+
+  it('speaks the language of the app', async () => {
+    await render(
+      <LanguageProvider initialLang="Hindi">
+        <ThemeProvider>
+          <FaceTile member={member({ id: 'p', name: 'Papa', age: 62 })} index={0} onPress={jest.fn()} />
+        </ThemeProvider>
+      </LanguageProvider>,
+    );
+    expect(screen.getByText('62 साल')).toBeOnTheScreen();
+  });
+
   it('is a large target, well over 48 dp', async () => {
     await renderTile(<FaceTile member={papa} index={0} onPress={jest.fn()} onLongPress={jest.fn()} />);
-    const face = screen.getByRole('image', { name: /^Face 3/ });
+    const face = screen.getByTestId('leaf-avatar', { includeHiddenElements: true });
 
     expect(StyleSheet.flatten(face.props.style).width).toBeGreaterThanOrEqual(tokens.touch * 2);
   });
@@ -125,7 +159,7 @@ describe('FaceTile', () => {
       expect(translateYOf(tile)).toBeCloseTo(0, 1);
     });
 
-    it('starts each tile 60 ms after the one before it', async () => {
+    it('starts each tile 45 ms after the one before it', async () => {
       await renderTile(
         <>
           <FaceTile member={member({ id: 'a', name: 'A' })} index={0} onPress={jest.fn()} onLongPress={jest.fn()} />
@@ -135,13 +169,13 @@ describe('FaceTile', () => {
       );
       const [a, b, c] = ['a', 'b', 'c'].map((id) => screen.getByTestId(`face-tile-${id}`));
 
-      // Half-way through the first 60 ms gap: the first tile is moving, the others have not begun.
+      // Half-way through the first gap: the first tile is moving, the others have not begun.
       await advance(tokens.motion.stagger / 2 + frameMs);
       expect(opacityOf(a)).toBeGreaterThan(0);
       expect(opacityOf(b)).toBe(0);
       expect(opacityOf(c)).toBe(0);
 
-      // Past 60 ms the second starts; the third waits for 120 ms.
+      // Past one gap the second starts; the third waits for two.
       await advance(tokens.motion.stagger);
       expect(opacityOf(b)).toBeGreaterThan(0);
       expect(opacityOf(c)).toBe(0);
