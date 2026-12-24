@@ -147,63 +147,66 @@ function agePair(m: Member, saved: MemberRow | null, today: string): { age: numb
 /** One couple's row: always the smaller id first. */
 const coupleKey = (a: string, b: string): [string, string] => (a < b ? [a, b] : [b, a]);
 
+/** What saveMember does, inside a transaction somebody else has open. */
+async function writeMember(db: Db, m: Member, now: Date): Promise<void> {
+  const saved = await db.first<MemberRow>('SELECT * FROM members WHERE id = ?', [m.id]);
+  const { age, ageMonths, notedOn } = agePair(m, saved, dayOf(now));
+  await db.run(
+    `INSERT INTO members (
+       id, name, age, gender, kind, face, relation, height_cm, weight_kg, blood_group,
+       conditions, allergies, medicines, vaccines, family_flags, created_at,
+       age_months, age_noted_on, born_on, passed_away
+     ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+     ON CONFLICT(id) DO UPDATE SET
+       name = excluded.name, age = excluded.age, gender = excluded.gender,
+       kind = excluded.kind, face = excluded.face, relation = excluded.relation,
+       height_cm = excluded.height_cm, weight_kg = excluded.weight_kg,
+       blood_group = excluded.blood_group, conditions = excluded.conditions,
+       allergies = excluded.allergies, medicines = excluded.medicines,
+       vaccines = excluded.vaccines, family_flags = excluded.family_flags,
+       created_at = excluded.created_at, age_months = excluded.age_months,
+       age_noted_on = excluded.age_noted_on, born_on = excluded.born_on,
+       passed_away = excluded.passed_away`,
+    [
+      m.id,
+      m.name,
+      age,
+      m.gender,
+      m.kind,
+      m.face,
+      m.relation,
+      m.heightCm ?? null,
+      m.weightKg ?? null,
+      m.bloodGroup ?? null,
+      JSON.stringify(m.conditions),
+      JSON.stringify(m.allergies),
+      JSON.stringify(m.medicines),
+      m.vaccines,
+      JSON.stringify(m.familyFlags),
+      m.createdAt,
+      ageMonths,
+      notedOn,
+      m.bornOn,
+      m.passedAway ? 1 : 0,
+    ],
+  );
+  await db.run('DELETE FROM member_parents WHERE child_id = ?', [m.id]);
+  for (const parentId of new Set(m.parentIds)) {
+    await db.run('INSERT INTO member_parents (child_id, parent_id, kind) VALUES (?, ?, ?)', [m.id, parentId, m.parentKinds[parentId] ?? 'birth']);
+  }
+  // Only what changed is written, so the order the partners were linked in stays.
+  const wanted = new Set(m.partnerIds.filter((id) => id !== m.id));
+  const linked = await partnersIn(db, m.id);
+  for (const id of linked) if (!wanted.has(id)) await db.run('DELETE FROM member_partners WHERE a_id = ? AND b_id = ?', coupleKey(m.id, id));
+  for (const id of wanted) if (!linked.includes(id)) await db.run('INSERT INTO member_partners (a_id, b_id) VALUES (?, ?)', coupleKey(m.id, id));
+}
+
 /**
  * Add the member, or update them if they are already saved. Their own parent and partner links become
  * the ones given; nobody else's links to other people are touched.
  */
 export async function saveMember(db: Db, m: Member, now: Date = new Date()): Promise<void> {
-  await db.tx(async () => {
-    const saved = await db.first<MemberRow>('SELECT * FROM members WHERE id = ?', [m.id]);
-    const { age, ageMonths, notedOn } = agePair(m, saved, dayOf(now));
-    await db.run(
-      `INSERT INTO members (
-         id, name, age, gender, kind, face, relation, height_cm, weight_kg, blood_group,
-         conditions, allergies, medicines, vaccines, family_flags, created_at,
-         age_months, age_noted_on, born_on, passed_away
-       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-       ON CONFLICT(id) DO UPDATE SET
-         name = excluded.name, age = excluded.age, gender = excluded.gender,
-         kind = excluded.kind, face = excluded.face, relation = excluded.relation,
-         height_cm = excluded.height_cm, weight_kg = excluded.weight_kg,
-         blood_group = excluded.blood_group, conditions = excluded.conditions,
-         allergies = excluded.allergies, medicines = excluded.medicines,
-         vaccines = excluded.vaccines, family_flags = excluded.family_flags,
-         created_at = excluded.created_at, age_months = excluded.age_months,
-         age_noted_on = excluded.age_noted_on, born_on = excluded.born_on,
-         passed_away = excluded.passed_away`,
-      [
-        m.id,
-        m.name,
-        age,
-        m.gender,
-        m.kind,
-        m.face,
-        m.relation,
-        m.heightCm ?? null,
-        m.weightKg ?? null,
-        m.bloodGroup ?? null,
-        JSON.stringify(m.conditions),
-        JSON.stringify(m.allergies),
-        JSON.stringify(m.medicines),
-        m.vaccines,
-        JSON.stringify(m.familyFlags),
-        m.createdAt,
-        ageMonths,
-        notedOn,
-        m.bornOn,
-        m.passedAway ? 1 : 0,
-      ],
-    );
-    await db.run('DELETE FROM member_parents WHERE child_id = ?', [m.id]);
-    for (const parentId of new Set(m.parentIds)) {
-      await db.run('INSERT INTO member_parents (child_id, parent_id, kind) VALUES (?, ?, ?)', [m.id, parentId, m.parentKinds[parentId] ?? 'birth']);
-    }
-    // Only what changed is written, so the order the partners were linked in stays.
-    const wanted = new Set(m.partnerIds.filter((id) => id !== m.id));
-    const linked = await partnersIn(db, m.id);
-    for (const id of linked) if (!wanted.has(id)) await db.run('DELETE FROM member_partners WHERE a_id = ? AND b_id = ?', coupleKey(m.id, id));
-    for (const id of wanted) if (!linked.includes(id)) await db.run('INSERT INTO member_partners (a_id, b_id) VALUES (?, ?)', coupleKey(m.id, id));
-  });
+  await db.tx(() => writeMember(db, m, now));
 }
 
 async function mustExist(db: Db, ids: string[]): Promise<void> {
@@ -231,27 +234,41 @@ export async function unlinkPartners(db: Db, a: string, b: string): Promise<void
   await db.run('DELETE FROM member_partners WHERE a_id = ? AND b_id = ?', coupleKey(a, b));
 }
 
+/** What linkParent does, inside a transaction somebody else has open. */
+async function writeParentLink(db: Db, childId: string, parentId: string, kind: ParentKind): Promise<void> {
+  await mustExist(db, [childId, parentId]);
+  const members = await listMembers(db);
+  if (createsCycle(childId, parentId, members)) throw new Error('Someone cannot be their own ancestor.');
+  const child = members.find((m) => m.id === childId) as Member;
+  if (child.partnerIds.includes(parentId)) throw new Error('A partner cannot also be a parent.');
+  const sameKind = child.parentIds.filter((id) => id !== parentId && child.parentKinds[id] === kind);
+  if (sameKind.length >= (kind === 'birth' ? PARENTS_MAX : STEP_PARENTS_MAX)) {
+    throw new Error(kind === 'birth' ? 'This person already has two parents by birth.' : 'This person already has two step parents.');
+  }
+  await db.run(
+    `INSERT INTO member_parents (child_id, parent_id, kind) VALUES (?, ?, ?)
+     ON CONFLICT(child_id, parent_id) DO UPDATE SET kind = excluded.kind`,
+    [childId, parentId, kind],
+  );
+}
+
 /**
  * Link one parent to a child, or change what kind of parent they are, leaving the child's other
  * parents as they are. Throws, and changes nothing, for a loop (someone their own ancestor), their
  * husband or wife, a third parent by birth, a third step parent, or a person who is not in the family.
  */
 export async function linkParent(db: Db, childId: string, parentId: string, kind: ParentKind = 'birth'): Promise<void> {
+  await db.tx(() => writeParentLink(db, childId, parentId, kind));
+}
+
+/**
+ * Save a person and make them a parent of `childId`, as one step: when the link cannot be made (see
+ * linkParent) the person is not saved either, so nobody is left in the family without their place in it.
+ */
+export async function saveParentOf(db: Db, childId: string, parent: Member, kind: ParentKind, now: Date = new Date()): Promise<void> {
   await db.tx(async () => {
-    await mustExist(db, [childId, parentId]);
-    const members = await listMembers(db);
-    if (createsCycle(childId, parentId, members)) throw new Error('Someone cannot be their own ancestor.');
-    const child = members.find((m) => m.id === childId) as Member;
-    if (child.partnerIds.includes(parentId)) throw new Error('A partner cannot also be a parent.');
-    const sameKind = child.parentIds.filter((id) => id !== parentId && child.parentKinds[id] === kind);
-    if (sameKind.length >= (kind === 'birth' ? PARENTS_MAX : STEP_PARENTS_MAX)) {
-      throw new Error(kind === 'birth' ? 'This person already has two parents by birth.' : 'This person already has two step parents.');
-    }
-    await db.run(
-      `INSERT INTO member_parents (child_id, parent_id, kind) VALUES (?, ?, ?)
-       ON CONFLICT(child_id, parent_id) DO UPDATE SET kind = excluded.kind`,
-      [childId, parentId, kind],
-    );
+    await writeMember(db, parent, now);
+    await writeParentLink(db, childId, parent.id, kind);
   });
 }
 

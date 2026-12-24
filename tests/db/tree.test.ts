@@ -3,7 +3,7 @@
 // have died, birth dates and ages that move on.
 
 import type { OpenDb } from '../../src/db/Db';
-import { getMember, linkParent, linkPartners, listMembers, removeMember, saveMember, removeParentLink, unlinkPartners } from '../../src/db/members';
+import { getMember, linkParent, linkPartners, listMembers, removeMember, saveMember, saveParentOf, removeParentLink, unlinkPartners } from '../../src/db/members';
 import { migrate } from '../../src/db/migrations';
 import { getSetting, setSetting } from '../../src/db/settings';
 import { toMember } from '../../src/domain/memberForm';
@@ -188,6 +188,27 @@ describe('parents by birth and step parents', () => {
     await saveMember(db, toMember({ ...kid!, weightKg: 20 }, kid!));
 
     expect(await getMember(db, 'kid')).toMatchObject({ weightKg: 20, parentIds: ['one', 'two'], parentKinds: { one: 'step', two: 'step' } });
+  });
+});
+
+describe('saveParentOf', () => {
+  it('saves a new person and their link to the child together', async () => {
+    await save('papa');
+    await saveParentOf(db, 'papa', member({ id: 'dadi' }), 'step');
+    expect(await getMember(db, 'papa')).toMatchObject({ parentIds: ['dadi'], parentKinds: { dadi: 'step' } });
+    expect(await getMember(db, 'dadi')).not.toBeNull();
+  });
+
+  it('saves nobody when the link cannot be made', async () => {
+    await save('a', 'b', 'papa');
+    await linkParent(db, 'papa', 'a');
+    await linkParent(db, 'papa', 'b');
+
+    await expect(saveParentOf(db, 'papa', member({ id: 'third' }), 'birth')).rejects.toThrow('two parents by birth');
+    await expect(saveParentOf(db, 'nobody', member({ id: 'third' }), 'birth')).rejects.toThrow('not in the family');
+
+    expect(await getMember(db, 'third')).toBeNull();
+    expect((await getMember(db, 'papa'))?.parentIds).toEqual(['a', 'b']);
   });
 });
 
