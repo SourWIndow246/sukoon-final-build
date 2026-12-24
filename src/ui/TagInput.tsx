@@ -16,6 +16,8 @@ type TagInputProps = {
   onChange: (next: string[]) => void;
   /** Quick picks. Ones already added are left out, and typing narrows the rest. */
   suggestions: string[];
+  /** What a tag or a quick pick is called on the screen. The stored word is what `value` holds. */
+  labelOf?: (stored: string) => string;
   /** What a screen reader calls the field, such as "Allergies". The words left out below follow the app's language. */
   label?: string;
   placeholder?: string;
@@ -27,6 +29,7 @@ type TagInputProps = {
 };
 
 const clean = (raw: string) => raw.trim().replace(/\s+/g, ' ');
+const asStored = (stored: string) => stored;
 const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
 
 /** A list of short words, such as allergies or medicines, typed in or picked from suggestions. */
@@ -34,6 +37,7 @@ export function TagInput({
   value,
   onChange,
   suggestions,
+  labelOf = asStored,
   label,
   placeholder,
   addLabel,
@@ -59,7 +63,8 @@ export function TagInput({
   const typed = clean(draft).toLowerCase();
   const picks = suggestions.filter(
     (suggestion) =>
-      !value.some((existing) => same(existing, suggestion)) && suggestion.toLowerCase().includes(typed),
+      !value.some((existing) => same(existing, suggestion)) &&
+      (suggestion.toLowerCase().includes(typed) || labelOf(suggestion).toLowerCase().includes(typed)),
   );
 
   return (
@@ -71,8 +76,8 @@ export function TagInput({
               key={tag}
               accessibilityLabel={
                 removeLabel === undefined
-                  ? say(lang, `Remove ${tag}`, `${tag} हटाएँ`, `${tag} hataein`)
-                  : `${removeLabel} ${tag}`
+                  ? say(lang, `Remove ${labelOf(tag)}`, `${labelOf(tag)} हटाएँ`, `${labelOf(tag)} hataein`)
+                  : `${removeLabel} ${labelOf(tag)}`
               }
               accessibilityRole="button"
               onPress={() => {
@@ -82,7 +87,7 @@ export function TagInput({
               style={[styles.tag, easyReading && styles.tall, { backgroundColor: c.raised }]}
             >
               <Text variant="label" style={styles.tagWords}>
-                {tag}
+                {labelOf(tag)}
               </Text>
               <CloseIcon color={c.accent} size={icon.small} />
             </PressableScale>
@@ -123,7 +128,7 @@ export function TagInput({
       {picks.length > 0 && (
         <View style={styles.wrap}>
           {picks.map((suggestion) => (
-            <Chip key={suggestion} label={suggestion} onPress={() => add(suggestion)} />
+            <Chip key={suggestion} label={labelOf(suggestion)} onPress={() => add(suggestion)} />
           ))}
         </View>
       )}

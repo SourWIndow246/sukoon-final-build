@@ -1257,6 +1257,25 @@ describe('TagInput', () => {
     expect(onDraftChange).toHaveBeenLastCalledWith('');
   });
 
+  it('shows a tag and a quick pick by its label, finds one by either name, and keeps the stored word', async () => {
+    const onChange = jest.fn();
+    const labelOf = (stored: string) => (stored === 'Dust' ? 'धूल' : stored);
+    const tags = (value: string[]) => (
+      <ThemeProvider>
+        <TagInput label="Allergies" value={value} suggestions={['Dust', 'Sulfa']} labelOf={labelOf} onChange={onChange} />
+      </ThemeProvider>
+    );
+    const view = await render(tags([]));
+
+    await fireEvent.changeText(screen.getByLabelText('Allergies'), 'धू');
+    expect(screen.queryByRole('button', { name: 'Sulfa' })).not.toBeOnTheScreen();
+    await fireEvent.press(screen.getByRole('button', { name: 'धूल' }));
+    expect(onChange).toHaveBeenLastCalledWith(['Dust']);
+
+    await view.rerender(tags(['Dust']));
+    expect(screen.getByRole('button', { name: 'Remove धूल' })).toBeOnTheScreen();
+  });
+
   it('works without onDraftChange', async () => {
     await renderUi(<Harness />);
 
