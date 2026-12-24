@@ -23,3 +23,7 @@ export function normaliseForMatching(text: string): string {
     .trim()
     .toLowerCase();
 }
+
+/** The same, with the figures of Hindi keyboards (१०१) as plain ones, for rules that read numbers. */
+export const withPlainFigures = (text: string): string =>
+  normaliseForMatching(text).replace(/[०-९]/g, (digit) => String(digit.charCodeAt(0) - 0x0966));

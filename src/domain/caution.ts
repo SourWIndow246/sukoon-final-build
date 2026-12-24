@@ -3,8 +3,10 @@
 // safety net, not a diagnosis: when in doubt it says yes, which costs a yellow instead of a green.
 
 import { saysColdBody, saysFever, type Person } from './signs/emergencies';
+import { withoutNeverBefore } from './signs/history';
 import { normaliseForMatching } from './signs/normalise';
 import { worriesIn } from './signs/worries';
+import { hasUrgentWords } from './urgent';
 
 const NAHI = String.raw`n(?:a|aa)?h?(?:i+|ee)n?`;
 const NAHI_HI = 'नही[ँं]?';
@@ -23,9 +25,7 @@ const SIGNS: RegExp[] = [
   /\bloss of (?:vision|sight)|\blost (?:\w+ )?(?:vision|sight)|\b(?:can't|cant|cannot|can not) see\b/,
   new RegExp(String.raw`\bdikh(?:na|ai|ayi)? (?:band|${NAHI})`),
   new RegExp(`दिख(?:ना|ाई)? (?:बंद|बन्द|${NAHI_HI})`),
-  // Head injury, stiff neck
-  /\b(?:hit|hurt|banged|injured) (?:his|her|my|their|the) head\b|\bhead injury\b/,
-  /\bsir\b.*\bchot\b|सिर.*चोट/,
+  // Stiff neck
   /\bstiff neck|\bneck (?:is |feels )?stiff|\bgardan\b.*\bak[ad]d?|गर्दन.*अकड़/,
   // Pregnancy
   /pregnan|\bgarbhvati|गर्भवती|प्रेग्न/,
@@ -62,6 +62,9 @@ function saysIt(sign: RegExp, clause: string): boolean {
 /** True when the text names something a doctor should look at, and does not deny it. */
 export function needsCaution(text: string, person: Person = {}): boolean {
   if (worriesIn(text, person)) return true;
+  // "Never had a fit before" may be how a first one is reported, so it is never green.
+  const firstTime = withoutNeverBefore(text, false);
+  if (firstTime !== undefined && (worriesIn(firstTime, person) || hasUrgentWords(firstTime, person))) return true;
   const clauses = clausesOf(text);
   if (clauses.some((clause) => SIGNS.some((sign) => saysIt(sign, clause)))) return true;
   return clauses.some((clause) => saysIt(BELLY, clause)) && clauses.some((clause) => saysIt(WITH_BELLY, clause));

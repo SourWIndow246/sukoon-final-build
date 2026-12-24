@@ -12,6 +12,7 @@
 // spelling for another.
 
 import { emergenciesIn, saysSelfHarm, type Person } from './signs/emergencies';
+import { pastSpans, withoutNeverBefore } from './signs/history';
 import { normaliseForMatching } from './signs/normalise';
 
 export { normaliseForMatching };
@@ -70,13 +71,6 @@ const SELF_HARM_FRAGMENTS: RegExp[] = [
 // Building blocks for the dangers added after the 10 Nov 2026 test.
 /** "a lot": bahut, bohot, bahot, with an optional "zyada" / "saari". */
 const BAHUT = String.raw`\b(?:bahut|bohot|bahot)(?: (?:zyada|jyada|saar[ai]|sar[ai]))?`;
-/** "drank / ate / swallowed it" (Hinglish): pi liya, pee li, kha liya, nigal gaya. */
-const PI_LIYA = String.raw`\b(?:pi|pee|kha|nigal) (?:li|lia|liya|lee|ga)`;
-/** The same in Hindi: पी लिया, खा ली, निगल गया. */
-const PI_LIYA_HI = '(?:पी|खा|निगल) (?:ली|लिय|गय|गई)';
-/** Things in a home that poison when swallowed. */
-const HOUSE_POISON = String.raw`\b(?:phenyl|phenol|kerosene|mitti ka tel|acid|tezaab|tejab|harpic|bleach|pesticide|keetnashak|toilet cleaner|floor cleaner)\b`;
-const HOUSE_POISON_HI = '(?:फिनाइल|केरोसिन|मिट्टी का तेल|तेज़?ाब|एसिड|कीटनाशक|हार्पिक)';
 /** Chest (Hinglish): seene, seena, chhati, chaati. */
 const SEENA = String.raw`\b(?:seen[ae]|chh?a+ti)\b`;
 /** Sweat (Hinglish): paseena, pasina. */
@@ -146,14 +140,9 @@ const MORE_URGENT_FRAGMENTS: RegExp[] = [
   // Overdose: the word, or many tablets at once
   /\boverdos/,
   /ओवरडोज/,
-  /\b(?:took|taken|swallowed|ate|eaten|had)\s+(?:too many|a lot of|lots of|all (?:the|his|her|my))\s+(?:sleeping\s+)?(?:tablets|pills|medicines)\b/,
+  /\b(?:took|taken|swallowed|ate|eaten|had)\s+(?:too many|a lot of|lots of)\s+(?:sleeping\s+)?(?:tablets|pills|medicines)\b/,
   new RegExp(String.raw`${BAHUT}\b[^.!?]*\bgoli(?:yan|ya|yaan|yon)?\b[^.!?]*\bkha (?:li|lia|liya|lee|ga)`),
   /बहुत (?:सारी |ज़?्यादा )?गोलिया[ँं]?[^.!?।]*खा (?:ली|लिय|गय|गई)/,
-
-  // Household poisons swallowed
-  new RegExp(String.raw`\b(?:drank|drunk|swallowed)\b[^.!?]*${HOUSE_POISON}`),
-  new RegExp(String.raw`${HOUSE_POISON}[^.!?]*${PI_LIYA}`),
-  new RegExp(`${HOUSE_POISON_HI}[^.!?।]*${PI_LIYA_HI}`),
 
   // Electric shock
   /\belectric (?:shock|current)\b/,
@@ -274,7 +263,12 @@ const URGENT_FRAGMENTS: RegExp[] = [
   ...MORE_URGENT_FRAGMENTS,
 ];
 
-const join = (fragments: RegExp[]) => new RegExp(fragments.map((fragment) => fragment.source).join('|'), 'i');
+/**
+ * One pattern from many. "Within one sentence" (`[^.!?]*`) reaches 200 characters at most, so a long
+ * message without a full stop is still read quickly.
+ */
+const join = (fragments: RegExp[]) =>
+  new RegExp(fragments.map((fragment) => fragment.source.replace(/(\[\^\.!\?[^\]]*\])\*/g, '$1{0,200}')).join('|'), 'i');
 const URGENT = join(URGENT_FRAGMENTS);
 const SELF_HARM = join(SELF_HARM_FRAGMENTS);
 
@@ -304,7 +298,7 @@ export function positiveSymptomText(text: string): string {
 // More denials, applied to normalised text.
 /** "not unconscious", "never had a seizure", "did not faint", "no fits", "not struggling to breathe", "not bleeding" */
 const NOT_SYMPTOM =
-  /\b(?:not|never|no|(?:did|was|is|has|had)n'?t)\s+(?:(?:had|having|been|any|an?|get|got)\s+){0,2}(?:unconscious(?:ness)?|faint(?:ed|ing)?|passed out|collapsed|(?:seizure|convulsion|fit)s?|struggling to breathe|chok(?:ed|ing)|bleeding)\b/g;
+  /\b(?:not|never|no|(?:did|was|is|has|had)n'?t)\s+(?:(?:had|having|been|become|any|an?|get|got)\s+){0,2}(?:unconscious(?:ness)?|faint(?:ed|ing)?|passed out|collapsed|(?:seizure|convulsion|fit)s?|struggling to breathe|chok(?:ed|ing)|bleeding)\b/g;
 /** "na behoshi na ulti", "न बेहोशी है न उल्टी": neither unconscious nor vomiting */
 const NEITHER = new RegExp(`(?:\\b(?:na|bina)|${HINDI_START}(?:न|ना|बिना)) (?:behoshi?|ulti|vomit(?:ing)?|बेहोशी?|उल्टी)`, 'g');
 /** "behosh nahi hai" (Hinglish): not unconscious */
@@ -330,17 +324,21 @@ const NOT_NAMED = /\b(?:no|not|never had)\s+(?:an?\s+)?(?:heart ?attack|stroke|o
 const NAMED_NAHI = new RegExp(String.raw`(?:${HEART_ATTACK}|\blakwa\b|\bstroke\b|\boverdose\b) ${NAHI}\b`, 'g');
 /** "हार्ट अटैक नहीं है", "लकवा नहीं" (Hindi) */
 const NAMED_NAHI_HI = new RegExp(`(?:हार्ट अटैक|दिल का दौरा|लकवा) ${NAHIN_HI}`, 'g');
-/** Words that put a heart attack in the past: "2 years ago", "2 saal pehle", "last year", "history of". */
-const LONG_AGO = /\b(?:saal|sal|mahine|mahina|hafte|hafta|years?|months?|weeks?) (?:pehle|pahle|ago|back)\b|\blast (?:year|month|week)\b|\bpichh?le (?:saal|sal|mahine|hafte)\b|\bhistory\b|\bbachpan\b|\bchildhood\b|साल पहले|बचपन/;
 const OLD_EVENTS = new RegExp(String.raw`${HEART_ATTACK}|\bsnake ?bite\b|\bsa+n?p ne ka+t|सा[ँं]?प ने काट|\b(?:seizure|convulsion|fit)s?\b`, 'g');
 
 /**
- * Takes a heart attack, a snake bite or a fit out of any clause that dates it in the past ("he had a
+ * Takes a heart attack, a snake bite or a fit out of a statement that dates it in the past ("he had a
  * heart attack 2 years ago"), so an old one is history and not today's emergency. Only those words
- * go: any other danger in the same clause is still read.
+ * go: any other danger beside them is still read.
  */
 function withoutOldEvents(text: string): string {
-  return text.replace(/[^.!?,;।]+/g, (clause) => (LONG_AGO.test(clause) ? clause.replace(OLD_EVENTS, ' ') : clause));
+  let read = 0;
+  let kept = '';
+  for (const { from, to } of pastSpans(text, true)) {
+    kept += text.slice(read, from) + text.slice(from, to).replace(OLD_EVENTS, ' ');
+    read = to;
+  }
+  return kept + text.slice(read);
 }
 
 /**
@@ -351,7 +349,12 @@ function withoutOldEvents(text: string): string {
  * `person` says how old they are, when that is known: a baby who will not feed is an emergency.
  */
 export function hasUrgentWords(text: string, person: Person = {}): boolean {
-  return matchesUrgentPattern(text) || hasSelfHarmWords(text) || emergenciesIn(text, person).length > 0;
+  if (hasSelfHarmWords(text)) return true;
+  // "Never had a fit before, had one now" is also read without its "never".
+  const firstTime = withoutNeverBefore(text, true);
+  return [text, ...(firstTime === undefined ? [] : [firstTime])].some(
+    (said) => matchesUrgentPattern(said) || emergenciesIn(said, person).length > 0,
+  );
 }
 
 function matchesUrgentPattern(text: string): boolean {
