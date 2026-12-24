@@ -94,7 +94,7 @@ describe('PracticeEngine opening', () => {
     );
     expect(turn.message).toContain('20 din pehle');
     expect(turn.message).toBe(
-      '20 din pehle aapne Papa ke baare mein bataya tha: "acidity". Woh ab kaisi hai, aur aaj kya takleef hai?',
+      '20 din pehle aapne Papa ke baare mein bataya tha: "acidity". Woh takleef ab kaisi hai, aur aaj kya pareshani hai?',
     );
     expect(turn.options).toEqual([]);
     expect(turn.answered).toBe(0);

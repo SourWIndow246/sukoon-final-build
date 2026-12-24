@@ -1,5 +1,6 @@
 import { conversationLanguage, detectLanguage, pick } from '../../src/domain/language';
 import { questionBanks } from '../../src/domain/questions';
+import type { Lang } from '../../src/domain/types';
 import { LANGS } from '../../src/i18n';
 
 describe('detectLanguage', () => {
@@ -35,6 +36,9 @@ describe('detectLanguage', () => {
   it.each([
     'fever', 'headache', 'loose motion ho rahe', 'gas aur acidity', 'sir mein bhaari', 'BP high', 'khoon aa gaya',
     'sugar badh gayi', 'neend na aana', 'thakan', 'chest pain', 'vomiting since morning',
+    // "is" (this) and "the" (were) are everyday Hindi words, and "and" is borrowed
+    'is hafte sugar high thi, doctor the', 'is baar bp high the', 'papa ko fever and vomiting is week',
+    'Is time pe fever and cold', 'is week doctor busy the', 'jet lag', 'My pet dog bit me',
   ])('does not switch a Hindi or Hinglish chat to English for %p', (text) => {
     expect(detectLanguage(text, 'Hinglish')).toBe('Hinglish');
     expect(detectLanguage(text, 'Hindi')).not.toBe('English');
@@ -46,7 +50,7 @@ describe('detectLanguage', () => {
     expect(detectLanguage('khoon aa gaya', 'Hindi')).toBe('Hinglish');
   });
 
-  it.each(['I feel better', 'It is getting worse', 'He has a cough', 'pain in my chest and left arm', 'My stomach hurts since the morning'])(
+  it.each(['I feel better', 'It is getting worse', 'The pain is bad', 'He has a cough', 'pain in my chest and left arm', 'My stomach hurts since the morning'])(
     'switches to English for a real English sentence: %p',
     (text) => {
       expect(detectLanguage(text, 'Hinglish')).toBe('English');
@@ -62,23 +66,40 @@ describe('detectLanguage', () => {
     for (const text of ['fever', 'BP high', 'headache since morning']) expect(detectLanguage(text, 'English')).toBe('English');
   });
 
-  it('reads "pet" and "lag" as English in an English chat, and as Hindi words otherwise', () => {
+  it.each(['subah se', 'raat ko', 'papa ka BP', 'doctor thi', 'do hafte', 'teen baar', 'pet kharab'])(
+    'recognises %p as Hinglish even in an English chat',
+    (text) => expect(detectLanguage(text, 'English')).toBe('Hinglish'),
+  );
+
+  it('lets "pet" and "lag" decide nothing by themselves', () => {
     expect(detectLanguage('My pet dog bit me', 'English')).toBe('English');
     expect(detectLanguage('jet lag', 'English')).toBe('English');
     expect(detectLanguage('pet dard', 'English')).toBe('Hinglish');
+    expect(detectLanguage('jet lag', 'Hindi')).toBe('Hindi');
+    expect(detectLanguage('My pet dog bit me', 'Hindi')).toBe('Hindi');
     expect(detectLanguage('pet kharab', 'Hindi')).toBe('Hinglish');
     expect(detectLanguage('My pet dog bit me and it is bleeding', 'Hinglish')).toBe('English');
   });
 
+  const optionsOf = (lang: Lang) => questionBanks[lang].flatMap(({ options }) => options);
+
   it("reads a tapped answer as its own question bank's language", () => {
     for (const lang of LANGS) {
-      for (const question of questionBanks[lang]) {
-        for (const option of question.options) {
-          for (const fallback of LANGS) expect({ option, lang: detectLanguage(option, fallback) }).toEqual({ option, lang });
-        }
+      for (const option of optionsOf(lang)) {
+        const short = lang === 'English' && option.split(' ').length <= 3;
+        const fallbacks = short ? (['English'] as const) : LANGS;
+        for (const fallback of fallbacks) expect({ option, lang: detectLanguage(option, fallback) }).toEqual({ option, lang });
       }
     }
   });
+
+  it.each(['Not sure', 'not sure', 'Improving', 'Staying the same', 'None of these'])(
+    'does not switch a Hindi or Hinglish chat for %p, which people type inside Hindi too',
+    (text) => {
+      expect(detectLanguage(text, 'Hindi')).toBe('Hindi');
+      expect(detectLanguage(text, 'Hinglish')).toBe('Hinglish');
+    },
+  );
 
   it('keeps the fallback for numbers, punctuation and short acknowledgements', () => {
     expect(detectLanguage('102', 'Hinglish')).toBe('Hinglish');
@@ -100,6 +121,10 @@ describe('conversationLanguage', () => {
   it('follows the latest message that establishes a language', () => {
     expect(conversationLanguage(['मुझे बुखार है', 'ab thoda theek hai'], 'English')).toBe('Hinglish');
     expect(conversationLanguage(['mujhe bukhar hai', 'I feel better'], 'English')).toBe('English');
+  });
+
+  it('knows an old English practice chat by its answers, whatever the app speaks now', () => {
+    expect(conversationLanguage(['fever', 'None of these', 'Mild · usual activities okay', 'Not sure'], 'Hindi')).toBe('English');
   });
 
   it('keeps the language through numeric answers', () => {

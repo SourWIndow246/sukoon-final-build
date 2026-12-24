@@ -46,7 +46,7 @@ describe('openingMessage', () => {
   it('mentions the last check-in with its time ago and complaint, in Hinglish', () => {
     const previous = { endedAt: endedDaysBefore(20), complaint: 'acidity' };
     expect(openingMessage('Papa', previous, NOW, 'Hinglish')).toBe(
-      '20 din pehle aapne Papa ke baare mein bataya tha: "acidity". Woh ab kaisi hai, aur aaj kya takleef hai?',
+      '20 din pehle aapne Papa ke baare mein bataya tha: "acidity". Woh takleef ab kaisi hai, aur aaj kya pareshani hai?',
     );
   });
 
@@ -56,8 +56,17 @@ describe('openingMessage', () => {
       '20 days ago you told me about Papa: "acidity". How is that now, and what is the trouble today?',
     );
     expect(openingMessage('Papa', previous, NOW, 'Hindi')).toBe(
-      '20 दिन पहले आपने Papa के बारे में बताया था: "acidity"। वह अब कैसी है, और आज क्या तकलीफ़ है?',
+      '20 दिन पहले आपने Papa के बारे में बताया था: "acidity"। वह तकलीफ़ अब कैसी है, और आज क्या परेशानी है?',
     );
+  });
+
+  it('asks after the trouble, not the person, so it fits a man and a woman', () => {
+    const previous = { endedAt: endedDaysBefore(1), complaint: 'पेट दर्द' };
+    for (const name of ['पापा', 'मम्मी']) {
+      expect(openingMessage(name, previous, NOW, 'Hindi')).toBe(
+        `कल आपने ${name} के बारे में बताया था: "पेट दर्द"। वह तकलीफ़ अब कैसी है, और आज क्या परेशानी है?`,
+      );
+    }
   });
 
   describe('context first, the question last', () => {
@@ -71,8 +80,8 @@ describe('openingMessage', () => {
     } as const;
     const RECALL = {
       English: ['20 days ago you told me about Papa: "acidity".', 'How is that now, and what is the trouble today?'],
-      Hinglish: ['20 din pehle aapne Papa ke baare mein bataya tha: "acidity".', 'Woh ab kaisi hai, aur aaj kya takleef hai?'],
-      Hindi: ['20 दिन पहले आपने Papa के बारे में बताया था: "acidity"।', 'वह अब कैसी है, और आज क्या तकलीफ़ है?'],
+      Hinglish: ['20 din pehle aapne Papa ke baare mein bataya tha: "acidity".', 'Woh takleef ab kaisi hai, aur aaj kya pareshani hai?'],
+      Hindi: ['20 दिन पहले आपने Papa के बारे में बताया था: "acidity"।', 'वह तकलीफ़ अब कैसी है, और आज क्या परेशानी है?'],
     } as const;
 
     it.each(['English', 'Hinglish', 'Hindi'] as const)(
@@ -206,6 +215,11 @@ describe('practiceResult', () => {
     expect(r.heading).toBe('Care at home');
     expect(r.howToWatch).toEqual([]);
     expect(r.watchFor.join(' ')).toMatch(/breathing/);
+  });
+
+  it('yellow: speaks of "this trouble", never the reader\'s own, since the check-in is often about a parent', () => {
+    expect(practiceResult('yellow', 'Hindi', adult).doNow[0]).toBe('इस तकलीफ़ के बारे में डॉक्टर से बात करें।');
+    expect(practiceResult('yellow', 'Hinglish', adult).doNow[0]).toBe('Is takleef ke baare mein doctor se baat karein.');
   });
 
   it('yellow: what to watch, how to watch, and a doctor within 24 hours', () => {

@@ -76,8 +76,8 @@ function openingParts(
       question: pick(
         lang,
         'How is that now, and what is the trouble today?',
-        'वह अब कैसी है, और आज क्या तकलीफ़ है?',
-        'Woh ab kaisi hai, aur aaj kya takleef hai?',
+        'वह तकलीफ़ अब कैसी है, और आज क्या परेशानी है?',
+        'Woh takleef ab kaisi hai, aur aaj kya pareshani hai?',
       ),
     };
   }
@@ -383,8 +383,8 @@ function yellowResult(lang: Lang, member: Pick<Member, 'kind'>): TriageSuggestio
       pick(
         lang,
         'Speak to a doctor about the symptoms.',
-        'अपनी परेशानी के बारे में डॉक्टर से बात करें।',
-        'Apni pareshani ke baare mein doctor se baat karein.',
+        'इस तकलीफ़ के बारे में डॉक्टर से बात करें।',
+        'Is takleef ke baare mein doctor se baat karein.',
       ),
       fluidsAdvice(lang),
       medicineAdvice(lang),

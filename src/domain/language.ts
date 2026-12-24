@@ -18,8 +18,9 @@ const HINGLISH_WORDS = [
   'mujhe', 'mujko', 'mere', 'mera', 'meri', 'hum', 'aap',
   // "is", "are", "am", "has happened", "is going on"
   'hai', 'hain', 'hoon', 'hua', 'hui', 'raha', 'rahi',
+  'tha', 'thi', 'ko', 'ka', 'ki',
   // Time words
-  'aaj', 'kal', 'din', 'pehle', 'se',
+  'aaj', 'kal', 'din', 'pehle', 'se', 'subah', 'raat', 'hafte', 'baar',
   // Yes / no
   'nahi', 'nahin', 'haan', 'han', 'ji',
   // Body and symptoms
@@ -31,30 +32,41 @@ const HINGLISH_WORDS = [
   // Everyday words
   'theek', 'thik', 'achha', 'accha', 'bahut', 'zyada', 'kuch', 'bilkul', 'sirf', 'samajh',
   'pata', 'kaam', 'aaram', 'sab', 'jaisa', 'aisi', 'waisi',
-  'aur', 'mein', 'ho', 'rahe', 'gaya', 'gayi', 'badh', 'thoda', 'thodi',
+  'aur', 'mein', 'ho', 'rahe', 'gaya', 'gayi', 'badh', 'thoda', 'thodi', 'kharab',
 ];
 const HINGLISH = new RegExp(`\\b(?:${HINGLISH_WORDS.join('|')})\\b`, 'i');
-
-/** Hindi words that are English words too ("pet dog", "jet lag"): Hindi only where the chat already is. */
-const EITHER = /\b(?:pet|lag)\b/i;
 
 /**
  * English words that hold a sentence together. Two different ones mean the person wrote English; a
  * symptom word such as "fever" or "BP high" does not, because Hindi borrows those every day. Words
- * that are also Roman-script Hindi ("me", "to", "the", "is", "in", "so", "us") are left out, except
- * for a few that only count beside another.
+ * that are also Roman-script Hindi ("me", "to", "in", "so", "us", "pet", "lag") are left out.
  */
 const ENGLISH_WORDS = new Set([
-  'i', 'my', 'have', 'has', 'had', 'is', 'are', 'am', 'was', 'were', 'the', 'a', 'an', 'and', 'with', 'for', 'since',
+  'i', 'my', 'have', 'has', 'had', 'are', 'am', 'was', 'were', 'a', 'an', 'with', 'for', 'since',
   'not', 'can', 'cannot', 'it', 'been', 'of', 'he', 'she', 'his', 'her', 'they', 'this', 'that', 'but', 'when',
   'feel', 'feels', 'feeling', 'better', 'worse', 'getting', 'very', 'from', 'after',
 ]);
 const ENGLISH_WORDS_NEEDED = 2;
 
+/** English words that Hindi has or borrows ("is hafte", "fever and cold"): they count only beside one of the words above. */
+const HELPING_WORDS = new Set(['is', 'and']);
+
+/** "the pain", but not "doctor the": the Hindi "the" (were) ends what is being said. */
+const ENGLISH_THE = /\bthe\s+[a-z]/i;
+
 function readsAsEnglish(text: string): boolean {
-  const found = (text.toLowerCase().match(/[a-z]+/g) ?? []).filter((word) => ENGLISH_WORDS.has(word));
-  return new Set(found).size >= ENGLISH_WORDS_NEEDED;
+  const words = new Set(text.toLowerCase().match(/[a-z]+/g) ?? []);
+  const count = (list: Set<string>) => [...words].filter((word) => list.has(word)).length;
+  const clear = count(ENGLISH_WORDS) + (ENGLISH_THE.test(text) ? 1 : 0);
+  return clear > 0 && clear + count(HELPING_WORDS) >= ENGLISH_WORDS_NEEDED;
 }
+
+/**
+ * An English option this short ("Not sure", "Improving") is also something people type inside Hindi, so
+ * on its own it does not turn a Hindi or Hinglish chat into English.
+ */
+const SHORT_OPTION_WORDS = 3;
+const isShort = (text: string) => text.trim().split(/\s+/).length <= SHORT_OPTION_WORDS;
 
 /**
  * A reply that is only digits, punctuation or a short acknowledgement
@@ -68,16 +80,17 @@ const LATIN_LETTERS = /[a-z]{2}/i;
 /**
  * Which language a single message is written in. `fallback` is the language of the chat so far; it is
  * returned when the message does not decide (numbers, "ok", symbols, and in a Hindi or Hinglish chat
- * a few English words that make no English sentence). A tapped answer is in its own bank's language.
+ * a few English words that make no English sentence). A tapped answer is in its own bank's language,
+ * except a short English one, which leaves the chat as it was.
  */
 export function detectLanguage(text: string, fallback: Lang): Lang {
   const tapped = optionLanguage(text);
-  if (tapped !== null) return tapped;
+  if (tapped !== null && !(tapped === 'English' && isShort(text))) return tapped;
   if (DEVANAGARI.test(text)) return 'Hindi';
   if (HINGLISH.test(text)) return 'Hinglish';
   if (LANGUAGE_NEUTRAL.test(text)) return fallback;
   if (readsAsEnglish(text)) return 'English';
-  if (fallback !== 'English') return EITHER.test(text) ? 'Hinglish' : fallback;
+  if (fallback !== 'English') return fallback;
   return LATIN_LETTERS.test(text) ? 'English' : fallback;
 }
 
