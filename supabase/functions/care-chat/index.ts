@@ -3,9 +3,9 @@
 // the logic, including the retry flow (nextTurn), lives in ../_shared/careChat.ts and is tested there.
 //
 // Privacy: never log the request, the model text or any key. Only short status reasons are logged.
-import { DAILY_LIMIT_ERROR, answeredCount, geminiBody, nextTurn, validateRequest } from '../_shared/careChat.ts';
+import { CONTINUE_LINE, DAILY_LIMIT_ERROR, answeredCount, geminiBody, nextTurn, validateRequest } from '../_shared/careChat.ts';
 import type { AskOptions, AskResult } from '../_shared/careChat.ts';
-import { geminiKeyInUse, geminiModels, isBusyStatus, modelAsk } from '../_shared/gemini.ts';
+import { geminiKeyInUse, geminiModels, isBusyStatus, modelAsk, withinBudget } from '../_shared/gemini.ts';
 import type { ModelReply } from '../_shared/gemini.ts';
 import {
   DEFAULT_GROQ_CHAT_FALLBACK_MODELS,
@@ -15,13 +15,16 @@ import {
   modelTargets,
 } from '../_shared/groq.ts';
 import type { ModelTarget } from '../_shared/groq.ts';
+import { withoutIllnessGuesses } from '../_shared/illness.ts';
 import { countedReply } from '../_shared/usage.ts';
 
 const MAX_BODY_BYTES = 200000;
 const AUTH_TIMEOUT_MS = 5000;
-// At most two asks (an early red's second look is shorter), inside the phone's wait. A busy model
-// answers at once, so moving on to a fallback model adds little to that. Used for Groq too.
+// How long one call to a model may take. Used for Groq too.
 const GEMINI_TIMEOUT_MS = 15000;
+// How long all the calls for one reply may take together, so that with the sign-in and usage checks
+// the answer, or the news that there is none, still reaches the phone inside its 40 seconds.
+const REPLY_BUDGET_MS = 25000;
 
 function json(status: number, body: unknown): Response {
   return new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
@@ -189,7 +192,7 @@ Deno.serve(async (request: Request): Promise<Response> => {
       geminiKey ? geminiModels(Deno.env.get('GEMINI_MODEL'), Deno.env.get('GEMINI_FALLBACK_MODELS')) : [],
     );
     if (targets.length === 0) return json(503, { error: 'not configured' });
-    const askTarget = (target: ModelTarget, b: object, timeoutMs: number = GEMINI_TIMEOUT_MS): Promise<ModelReply> =>
+    const askTarget = (target: ModelTarget, b: object, timeoutMs: number): Promise<ModelReply> =>
       target.provider === 'groq'
         ? askGroq(groqKey, target.model, b, timeoutMs)
         : askGemini(geminiKey, target.model, b, timeoutMs);
@@ -205,12 +208,21 @@ Deno.serve(async (request: Request): Promise<Response> => {
 
     // Counted only for a request that would reach the model, so a malformed one costs nothing, and
     // given back when no answer came. The ask (shared and tested) lets the early-red second look go
-    // to the model that gave the red alone.
-    const ask: (b: object, options?: AskOptions) => Promise<AskResult> = modelAsk(askTarget, targets);
+    // to the model that gave the red alone. Any guess at what the illness is comes out last.
     const body = geminiBody(req) as { contents: unknown[] };
     const outcome = await countedReply(
       () => withinDailyLimit(authorization as string),
-      () => nextTurn(ask, body, answeredCount(req.transcript), req.lang),
+      async () => {
+        const ask: (b: object, options?: AskOptions) => Promise<AskResult> = modelAsk(
+          withinBudget(askTarget, REPLY_BUDGET_MS, GEMINI_TIMEOUT_MS),
+          targets,
+        );
+        const turn = await nextTurn(ask, body, answeredCount(req.transcript), req.lang);
+        const safe = turn && withoutIllnessGuesses(turn, req, CONTINUE_LINE[req.lang]);
+        // Only that it happened is logged, never what was said.
+        if (JSON.stringify(safe) !== JSON.stringify(turn)) console.log('illness guess taken out');
+        return safe;
+      },
       () => refundReply(userId),
     );
     if (outcome.kind === 'limit') return json(429, { error: DAILY_LIMIT_ERROR });

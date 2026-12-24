@@ -205,17 +205,52 @@ async function errorOf(res: Response): Promise<{ code: string; type: string; rej
   }
 }
 
-// A turned-down answer that is still a JSON object, as text without its null fields; else null.
-function usableRejected(rejected: string | null): string | null {
-  if (rejected === null) return null;
-  try {
-    const value = JSON.parse(rejected);
-    return value !== null && typeof value === 'object' && !Array.isArray(value)
-      ? JSON.stringify(withoutNulls(value))
-      : null;
-  } catch {
-    return null;
+// The JSON object in a text, or null. The text may hold more than the object, such as a code fence.
+function objectIn(text: string): Record<string, unknown> | null {
+  for (const candidate of [text, text.slice(text.indexOf('{'), text.lastIndexOf('}') + 1)]) {
+    try {
+      const value = JSON.parse(candidate);
+      if (value !== null && typeof value === 'object' && !Array.isArray(value)) return value;
+    } catch {
+      // Not JSON as it stands: try the part between the outer brackets, then give up.
+    }
   }
+  return null;
+}
+
+// A turned-down answer that still holds a JSON object, as text without its null fields; else null.
+// The model sometimes hands its answer to a tool that does not exist ({"name":…,"arguments":{…}});
+// the answer is then in the arguments.
+function usableRejected(rejected: string | null): string | null {
+  let value = rejected === null ? null : objectIn(rejected);
+  if (value !== null && 'name' in value && 'arguments' in value) {
+    const inner = value.arguments;
+    value = typeof inner === 'string' ? objectIn(inner) : objectIn(JSON.stringify(inner) ?? '');
+  }
+  return value === null || Object.keys(value).length === 0 ? null : JSON.stringify(withoutNulls(value));
+}
+
+/**
+ * Groq's codes for an answer the model wrote badly: not the agreed shape, or handed to a tool. The
+ * request was fine, and asked again the same model usually writes it properly.
+ */
+const BADLY_WRITTEN: readonly string[] = ['json_validate_failed', 'tool_use_failed'];
+/** Too little time left for a second try to be worth starting. */
+const MIN_RETRY_MS = 2000;
+
+type GroqReply = { text: string } | { retryable: boolean; busy?: boolean };
+
+/**
+ * One Groq model's answer to a Gemini-shaped request. A badly written answer is asked for once more
+ * at once, inside the same time limit; if that fails too, the next model is asked.
+ */
+export async function askGroq(apiKey: string, model: string, gemini: object, timeoutMs: number): Promise<GroqReply> {
+  const deadline = Date.now() + timeoutMs;
+  const first = await callGroq(apiKey, model, gemini, timeoutMs);
+  if (!('badlyWritten' in first)) return first;
+  const left = deadline - Date.now();
+  const second = left >= MIN_RETRY_MS ? await callGroq(apiKey, model, gemini, left) : first;
+  return 'badlyWritten' in second ? { retryable: true, busy: true } : second;
 }
 
 /**
@@ -224,12 +259,12 @@ function usableRejected(rejected: string | null): string | null {
  * never the answer, Groq's error message or anything the person wrote. Anything but a timeout or a
  * cut-off answer moves on to the next model: those two have already used the time the phone waits.
  */
-export async function askGroq(
+async function callGroq(
   apiKey: string,
   model: string,
   gemini: object,
   timeoutMs: number,
-): Promise<{ text: string } | { retryable: boolean; busy?: boolean }> {
+): Promise<GroqReply | { badlyWritten: true }> {
   try {
     const res = await fetch(GROQ_URL, {
       method: 'POST',
@@ -241,14 +276,15 @@ export async function askGroq(
       const { code, type, rejected } = await errorOf(res);
       // Groq's shape check can turn down an answer the usual checks would accept (an extra field,
       // say). It is JSON from the model all the same, so it goes through those checks like any other.
-      const kept = code === 'json_validate_failed' ? usableRejected(rejected) : null;
+      const badlyWritten = res.status === 400 && BADLY_WRITTEN.includes(code);
+      const kept = badlyWritten ? usableRejected(rejected) : null;
       if (kept !== null) {
         console.log(`groq ${model} ok (shape not checked by Groq)`);
         return { text: kept };
       }
       const limit = res.status === 429 ? limitNote(type, res.headers) : '';
       console.error(`groq ${model} ${res.status}${code ? ` ${code}` : ''}${limit}`);
-      return groqHttpFailure(res.status);
+      return badlyWritten ? { badlyWritten: true } : groqHttpFailure(res.status);
     }
     const data = await res.json();
     const note = usageNote(data, res.headers);

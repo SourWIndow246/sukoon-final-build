@@ -240,7 +240,7 @@ describe('systemInstruction', () => {
     ['four questions before green or yellow', /at least 4 questions[^.]*(green|yellow)/i],
     ['never a dose', /never[^.]*\bdose/i],
     ['never a medicine to take', /never[^.]*medicine[^.]*(take|to take)/i],
-    ['never a diagnosis as fact', /never[^.]*diagnosis[^.]*fact/i],
+    ['never a diagnosis, not even as a guess', /never name[^.]*diagnosis[^.]*neither as fact nor as a guess/i],
     ['not a doctor', /not a doctor/i],
     ['Indian families', /Indian famil/i],
     ['no loans, ads or products', /loans?, ads?/i],

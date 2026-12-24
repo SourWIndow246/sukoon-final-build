@@ -79,3 +79,24 @@ export function modelAsk<M = string>(
 ): (body: object, options?: { timeoutMs?: number; only?: number }) => Promise<{ text: string; by: number } | { retryable: boolean }> {
   return (body, options) => askModels(call, models, body, options?.timeoutMs, options?.only);
 }
+
+/** Too little time left for another call to be worth starting. */
+const MIN_CALL_MS = 1500;
+
+/**
+ * The same call, held to one time limit for the whole reply, however many models and second tries it
+ * takes. Each call gets its own limit or what is left, whichever is shorter; with next to nothing left
+ * no call is made, so the phone hears "no answer" before it stops waiting.
+ */
+export function withinBudget<M>(
+  call: (model: M, body: object, timeoutMs: number) => Promise<ModelReply>,
+  budgetMs: number,
+  callMs: number,
+  now: () => number = Date.now,
+): (model: M, body: object, timeoutMs?: number) => Promise<ModelReply> {
+  const end = now() + budgetMs;
+  return async (model, body, timeoutMs = callMs) => {
+    const left = end - now();
+    return left < MIN_CALL_MS ? { retryable: false } : call(model, body, Math.min(timeoutMs, left));
+  };
+}
