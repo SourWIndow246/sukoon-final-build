@@ -1,5 +1,5 @@
 import { useRef, useState } from 'react';
-import { useRouter } from 'expo-router';
+import { useNavigation, useRouter } from 'expo-router';
 
 import { deleteCheckin, setDoctorFeedback } from '../db/checkins';
 import { useDb } from '../db/DbProvider';
@@ -16,6 +16,7 @@ import { ResultProblem } from './ResultProblem';
 import { ResultView } from './ResultView';
 import { doctorSaved } from './doctorCopy';
 import { firstLook } from './firstLook';
+import { screensAbout } from './leaveDeleted';
 import { loadResult } from './loadResult';
 import { finishChat, missingResult, resultLoadFailed, tryAgain, unfinishedResult } from './resultCopy';
 
@@ -32,6 +33,7 @@ type ResultScreenProps = {
 export function ResultScreen({ checkinId, fromHistory = false }: ResultScreenProps) {
   const db = useDb();
   const router = useRouter();
+  const navigation = useNavigation();
   const toast = useToast();
   const once = useOpenOnce();
   const appLang = useLang();
@@ -52,6 +54,13 @@ export function ResultScreen({ checkinId, fromHistory = false }: ResultScreenPro
   // Normally there is a screen underneath to return to; a link straight to a result has none.
   const leave = () => (router.canGoBack() ? router.back() : router.replace('/(tabs)/family'));
   const close = () => once(leave);
+  // The chat it came from would still show the check-in that is gone, so that goes with it.
+  const leaveDeleted = () => {
+    const state = navigation.getState();
+    const about = screensAbout(state?.routes.slice(0, state.index + 1).map((route) => route.name) ?? []);
+    if (about === null) router.replace('/(tabs)/family');
+    else router.dismiss(about);
+  };
 
   // Nothing to show yet: not the result, and not a message that might turn out wrong.
   if (data === null) {
@@ -75,6 +84,7 @@ export function ResultScreen({ checkinId, fromHistory = false }: ResultScreenPro
       <ResultProblem
         title={unfinishedResult(appLang)}
         lang={appLang}
+        maybeRed
         action={{ label: finishChat(appLang), onPress: () => once(() => router.push(chat)), icon: ChatIcon }}
         onBack={close}
       />
@@ -96,7 +106,7 @@ export function ResultScreen({ checkinId, fromHistory = false }: ResultScreenPro
     }
     setAskingToDelete(false);
     toast.show(deletedToast(lang), 'success');
-    leave();
+    leaveDeleted();
   }
 
   return (

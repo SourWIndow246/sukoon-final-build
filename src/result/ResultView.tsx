@@ -194,7 +194,11 @@ export function ResultView({
               icon={DoctorIcon}
               label={doctorFeedback ? doctorSaid(doctorFeedback.verdict, lang) : askDoctor(lang)}
               variant="secondary"
-              onPress={() => setAsking(true)}
+              onPress={() => {
+                // A failure from before is not about this try.
+                setSaveError(null);
+                setAsking(true);
+              }}
             />
           ) : null}
         </View>

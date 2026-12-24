@@ -9,6 +9,7 @@ import * as Sharing from 'expo-sharing';
 import { router, useLocalSearchParams } from 'expo-router';
 import { act, fireEvent, screen, waitFor } from '@testing-library/react-native';
 
+import CareChatRoute from '../../app/chat/[memberId]';
 import ResultRoute from '../../app/result/[checkinId]';
 import { finishCheckin, getCheckin, setComplaint, setDoctorFeedback, startCheckin } from '../../src/db/checkins';
 import type { OpenDb } from '../../src/db/Db';
@@ -17,6 +18,7 @@ import { setSetting } from '../../src/db/settings';
 import { addMessage } from '../../src/db/checkins';
 import type { TriageSuggestion } from '../../src/domain/types';
 import { emergencyResult } from '../../src/domain/careCopy';
+import { tokens } from '../../src/theme/tokens';
 import { member, suggestion } from '../db/fixtures';
 import { makeReportFile, resetFiles } from '../export/fakeFileSystem';
 import { closeDb, freshDb } from './currentDb';
@@ -199,6 +201,11 @@ describe('Result screen: when there is no result to show', () => {
     expect(screen.queryByRole('header', { name: 'Result for Papa' })).not.toBeOnTheScreen();
     expect(screen.queryByText('Practice result')).not.toBeOnTheScreen();
 
+    // It may have ended in a red that could not be saved.
+    expect(screen.getAllByRole('button')[0]).toHaveAccessibleName('Call 112');
+    expect(screen.getByTestId('red-call')).toHaveStyle({ backgroundColor: tokens.color.dark.danger });
+    expect(screen.getByRole('button', { name: 'Finish the chat' })).not.toHaveStyle({ backgroundColor: tokens.color.dark.primary });
+
     await fireEvent.press(screen.getByRole('button', { name: 'Finish the chat' }));
 
     await waitFor(() => expect(screen).toHavePathname('/chat/papa'));
@@ -249,6 +256,22 @@ describe('Result screen: what the doctor said', () => {
 
     expect(await screen.findByRole('button', { name: 'Doctor said: More serious than Sukoon said · Change' })).toBeOnTheScreen();
     expect((await getCheckin(db, id))?.doctorFeedback).toMatchObject({ verdict: 'more', note: 'Sent for an X-ray' });
+  });
+
+  it('does not show an old failure when it is opened again', async () => {
+    const id = await finished(suggestion('green'));
+    await openResult(id);
+    await fireEvent.press(await screen.findByRole('button', { name: 'What did the doctor say?' }));
+    await fireEvent.press(screen.getByRole('button', { name: 'Agreed with Sukoon' }));
+    jest.spyOn(db, 'run').mockRejectedValue(new Error('disk full'));
+    await fireEvent.press(screen.getByRole('button', { name: 'Save' }));
+    expect(await screen.findByText("Couldn't save that. Please try again.")).toBeOnTheScreen();
+
+    await fireEvent.press(screen.getByRole('button', { name: 'Cancel' }));
+    await fireEvent.press(screen.getByRole('button', { name: 'What did the doctor say?' }));
+
+    expect(screen.getByRole('button', { name: 'Save' })).toBeOnTheScreen();
+    expect(screen.queryByText("Couldn't save that. Please try again.")).not.toBeOnTheScreen();
   });
 
   it('saves nothing on Cancel', async () => {
@@ -346,6 +369,34 @@ describe('Result screen: deleting the check-in', () => {
     await waitFor(() => expect(screen).toHavePathname('/family'));
     expect(await screen.findByText('Check-in deleted')).toBeOnTheScreen();
     expect(await getCheckin(db, id)).toBeNull();
+  });
+
+  it('leaves the chat it came from too, which would still show the check-in that is gone', async () => {
+    const id = await finished(suggestion('green'));
+    await renderScreens({ ...routes, 'chat/[memberId]': CareChatRoute }, '/history');
+    await act(async () => router.push(`/chat/papa?checkin=${id}`));
+    await waitFor(() => expect(screen).toHavePathname('/chat/papa'));
+    await act(async () => router.push(`/result/${id}`));
+
+    await fireEvent.press(await screen.findByRole('button', { name: 'Delete this check-in' }));
+    await fireEvent.changeText(screen.getByLabelText('Type DELETE to confirm'), 'DELETE');
+    await fireEvent.press(screen.getByRole('button', { name: 'Delete' }));
+
+    await waitFor(() => expect(screen).toHavePathname('/history'));
+    expect(await screen.findByText('No check-ins yet.')).toBeOnTheScreen();
+  });
+
+  it('goes back to History when it was opened from there', async () => {
+    const id = await finished(suggestion('green'));
+    await renderScreens(routes, '/history');
+    await fireEvent.press((await screen.findAllByTestId('history-row'))[0]);
+    await waitFor(() => expect(screen).toHavePathname(`/result/${id}`));
+
+    await fireEvent.press(await screen.findByRole('button', { name: 'Delete this check-in' }));
+    await fireEvent.changeText(screen.getByLabelText('Type DELETE to confirm'), 'DELETE');
+    await fireEvent.press(screen.getByRole('button', { name: 'Delete' }));
+
+    await waitFor(() => expect(screen).toHavePathname('/history'));
   });
 
   it('stays, and says why, when it could not be deleted', async () => {

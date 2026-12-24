@@ -69,6 +69,17 @@ describe('the picture beside a thing to do', () => {
     'कोई दवा न दें।',
     'Koi dawa na dein.',
     'Paani mat piyo.',
+    'Give nothing to eat or drink.',
+    'No food or water until a doctor has seen them.',
+    'Behosh ho toh paani nahi dena hai.',
+    'Paani mat pilana.',
+    'बेहोश हों तो पानी नहीं देना है।',
+    'पानी मत पिलाना।',
+    'कोई दवा नहीं देनी है।',
+    'Bina doctor se poochhe koi dawa nahi leni.',
+    'They shouldn’t drink water.',
+    'पानी देना बंद करें।',
+    'Jab tak doctor ne paani peene ko na kaha ho, tab tak rukein.',
   ])('shows nothing that could be read as the opposite: %s', (line) => {
     expect(stepPicture(line)).toBe('plain');
   });
