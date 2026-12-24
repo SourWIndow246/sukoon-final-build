@@ -4,6 +4,7 @@ import { FilePlus, UserPlus } from 'lucide-react-native';
 
 import { useDb } from '../../src/db/DbProvider';
 import { listMembers } from '../../src/db/members';
+import { livingMembers } from '../../src/domain/family';
 import { ADD_PRESCRIPTION, ADD_PRESCRIPTION_HINT } from '../../src/prescriptions/prescriptionCopy';
 import { tokens } from '../../src/theme/tokens';
 import { Button } from '../../src/ui/Button';
@@ -17,7 +18,7 @@ import { useFocusLoad } from '../../src/ui/useFocusLoad';
 export default function Chat() {
   const db = useDb();
   const router = useRouter();
-  const { data: members, error, reload } = useFocusLoad(() => listMembers(db), [db]);
+  const { data: members, error, reload } = useFocusLoad(async () => livingMembers(await listMembers(db)), [db]);
 
   return (
     <Screen scroll edges={['top', 'left', 'right']}>

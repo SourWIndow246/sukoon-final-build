@@ -21,12 +21,6 @@ import { ResultHeader } from './ResultHeader';
 import { DoctorFeedbackSheet } from './DoctorFeedbackSheet';
 import { askDoctor, doctorSaid, doctorSaveFailed } from './doctorCopy';
 
-// The order of events, in ms from the moment the result opens. The lamp glows in as soon as the
-// screen opens and takes `motion.slow` to do it; the needle then sweeps for `motion.meter`; the
-// cards rise once it has come to rest. With reduce motion all of it is immediate.
-const NEEDLE_STARTS_MS = tokens.motion.slow;
-const CARDS_START_MS = NEEDLE_STARTS_MS + tokens.motion.meter;
-
 type ResultViewProps = {
   member: Member;
   suggestion: TriageSuggestion;
@@ -47,10 +41,9 @@ type ResultViewProps = {
 };
 
 /**
- * A finished check-in's result: whose it is, the lamp, the meter, what to do and why. The lamp
- * glows first, then the needle sweeps to its zone, then the cards rise in. On red, Call 112 and the
- * nearest emergency department sit right under the meter and arrive with the lamp, so nobody waits
- * on an animation to ring for help.
+ * A finished check-in's result: whose it is, the lanterns, what to do and why. Nothing waits for an
+ * animation: the words rise in with the light. On red, Call 112 and the nearest emergency department sit
+ * right under the lanterns.
  */
 export function ResultView({
   member,
@@ -98,14 +91,14 @@ export function ResultView({
         {/* The light's change is announced by the box itself; the meter says it only when read. */}
         <TrafficLight light={light} label={lightHeadline(light, lang)} sub="" />
         <View style={styles.meter}>
-          <Meter light={light} delayMs={NEEDLE_STARTS_MS} lang={lang} />
+          <Meter light={light} lang={lang} />
         </View>
         {light === 'red' ? (
           <Rise index={0} testID="result-red-actions">
             <RedActions lang={lang} />
           </Rise>
         ) : null}
-        <ResultCards suggestion={suggestion} lang={lang} afterMs={CARDS_START_MS} onExport={exportForDoctor} />
+        <ResultCards suggestion={suggestion} lang={lang} onExport={exportForDoctor} />
         {onSaveFeedback ? (
           <Button
             icon={Stethoscope}

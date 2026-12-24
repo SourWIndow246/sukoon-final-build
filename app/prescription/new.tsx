@@ -3,6 +3,7 @@ import { useLocalSearchParams, useRouter } from 'expo-router';
 
 import { useDb } from '../../src/db/DbProvider';
 import { listMembers } from '../../src/db/members';
+import { livingMembers } from '../../src/domain/family';
 import { NO_MEMBERS } from '../../src/prescriptions/prescriptionCopy';
 import { PrescriptionForm } from '../../src/prescriptions/PrescriptionForm';
 import { tokens } from '../../src/theme/tokens';
@@ -17,7 +18,7 @@ export default function NewPrescription() {
   const router = useRouter();
   const params = useLocalSearchParams<{ memberId?: string | string[] }>();
   const memberId = Array.isArray(params.memberId) ? params.memberId[0] : params.memberId;
-  const { data: members, error, reload } = useFocusLoad(() => listMembers(db), [db]);
+  const { data: members, error, reload } = useFocusLoad(async () => livingMembers(await listMembers(db)), [db]);
 
   // Normally there is a screen underneath to return to; a link straight to the form has none.
   const close = () => (router.canGoBack() ? router.back() : router.replace('/(tabs)/chat'));

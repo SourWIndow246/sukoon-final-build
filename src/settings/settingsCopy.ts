@@ -1,5 +1,8 @@
 // The words Settings says itself, in one place.
 
+import type { Lang } from '../domain/types';
+import { say } from '../i18n/say';
+
 export const SETTINGS_TITLE = 'Settings';
 
 export const APPEARANCE = 'Appearance';
@@ -12,8 +15,14 @@ export const LOCATION_REFUSED = "Location is off for Sukoon. You can allow it in
 export const SMART_CHAT = 'Smart chat (AI)';
 export const SMART_CHAT_HINT =
   "Uses an AI service called Groq to understand free replies. Sends the conversation and health details, not the name. Needs internet.";
-export const CHAT_LANGUAGE = 'Chat language';
-export const CHAT_LANGUAGE_HINT = 'Sukoon will start new chats in this language.';
+export const languageTitle = (lang: Lang) => say(lang, 'Language', 'भाषा', 'Bhasha');
+export const languageHint = (lang: Lang) =>
+  say(
+    lang,
+    'Sukoon speaks this language, and new chats start in it.',
+    'सुकून इसी भाषा में बात करता है, और नई बातचीत इसी में शुरू होती है।',
+    'Sukoon isi bhasha mein baat karta hai, aur nayi baatcheet isi mein shuru hoti hai.',
+  );
 export const ABOUT = 'About Sukoon';
 
 export const SIGN_OUT = 'Log out';
@@ -23,7 +32,6 @@ export const SIGN_OUT_NO = 'No, stay logged in';
 export const SIGN_OUT_FAILED = "Couldn't log out. Please try again.";
 
 export const SAVE_FAILED = 'Could not save your choice. Please try again.';
-export const LOAD_FAILED = 'Your settings could not be loaded.';
 
 export const ACCOUNT = 'Your account';
 export const PRIVACY_POLICY = 'Privacy policy';

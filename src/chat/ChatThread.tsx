@@ -1,6 +1,5 @@
 import { useEffect, useRef } from 'react';
 import { Keyboard, ScrollView, StyleSheet, View, type ScrollViewInstance } from 'react-native';
-import { useReducedMotion } from 'react-native-reanimated';
 
 import { AI_RESULT_TAG } from '../ai/aiCopy';
 import { lightHeadline } from '../domain/lightWords';
@@ -9,6 +8,7 @@ import { Bubble } from '../ui/Bubble';
 import { ProgressLine } from '../ui/ProgressLine';
 import { TrafficLight } from '../ui/TrafficLight';
 import { TypingDots } from '../ui/TypingDots';
+import { useReduceMotion } from '../ui/useReduceMotion';
 import { AnswerButtons } from './AnswerButtons';
 import { ChatNotice } from './ChatNotice';
 import { Composer } from './Composer';
@@ -55,7 +55,7 @@ function lastAssistantKey(messages: ChatMessage[]): number {
  * is first opened (app/consent.tsx), not here.
  */
 export function ChatThread({ chat, onOpenResult, onStartNew, onNotice, onVoiceStart }: ChatThreadProps) {
-  const reduced = useReducedMotion();
+  const reduced = useReduceMotion();
   const scrollRef = useRef<ScrollViewInstance>(null);
   // Messages that were already there when the chat opened (a resumed check-in) are not animated in.
   const restoredUpTo = useRef(chat.messages.length > 1 ? chat.messages[chat.messages.length - 1].key : -1);
@@ -141,7 +141,7 @@ export function ChatThread({ chat, onOpenResult, onStartNew, onNotice, onVoiceSt
             key={lastAssistantKey(messages)}
             options={options}
             disabled={busy}
-            onPick={(option) => void chat.send(option)}
+            onPick={(option) => void chat.pick(option)}
           />
         ) : null}
         {waitingForSukoon ? <TypingDots label={writingLabel(lang)} /> : null}
@@ -166,7 +166,6 @@ export function ChatThread({ chat, onOpenResult, onStartNew, onNotice, onVoiceSt
       {result === undefined ? (
         <Composer
           lang={lang}
-          busy={busy || error === 'reply'}
           onSend={chat.send}
           onNotice={onNotice}
           onVoiceStart={onVoiceStart}

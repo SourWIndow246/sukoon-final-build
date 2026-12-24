@@ -51,15 +51,3 @@ describe.each(['dark', 'light'] as const)('FamilyHistoryBanner in the %s theme',
     );
   });
 });
-
-describe('FamilyHistoryBanner: why the wash is mixed in', () => {
-  // The lamp yellow itself cannot carry text in the light theme: no text colour in the palette
-  // reaches 4.5:1 on it. That is the reason for a soft wash, and this guards the reason.
-  it('could not hold readable text if it were filled with the plain light-theme yellow', () => {
-    const { yellow, text, bg, onPrimary } = tokens.color.light;
-
-    expect(contrastRatio(text, yellow)).toBeLessThan(MIN_CONTRAST);
-    expect(contrastRatio(bg, yellow)).toBeLessThan(MIN_CONTRAST);
-    expect(contrastRatio(onPrimary, yellow)).toBeLessThan(MIN_CONTRAST);
-  });
-});

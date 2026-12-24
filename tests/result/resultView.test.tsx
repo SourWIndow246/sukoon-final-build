@@ -1,6 +1,6 @@
-// The result as a person sees it, without the database: the lamp glows, the needle sweeps, then
-// the cards rise in. Motion runs on Reanimated's real engine under fake timers, so the order of
-// the sequence and "everything at once with reduce motion" are checked for real.
+// The result as a person sees it, without the database: the light is lit and the words rise in with it.
+// Motion runs on Reanimated's real engine under fake timers, so "nothing waits" and "everything at once
+// with reduce motion" are checked for real.
 
 import { StyleSheet } from 'react-native';
 import { act, fireEvent, render, screen, within } from '@testing-library/react-native';
@@ -34,15 +34,9 @@ const animatedStyleOf = getAnimatedStyle as unknown as (element: unknown) => Rec
 const opacityOf = (element: unknown) => animatedStyleOf(element).opacity as number;
 const translateYOf = (element: unknown) =>
   (animatedStyleOf(element).transform as { translateY: number }[])[0].translateY;
-const turnOf = (element: unknown) =>
-  Number.parseFloat((animatedStyleOf(element).transform as { rotate: string }[])[0].rotate);
 
 const frameMs = 16;
-// The lamp glows in first, the needle then sweeps, and the cards come in once it has settled.
-const NEEDLE_START_MS = tokens.motion.slow;
-const NEEDLE_END_MS = NEEDLE_START_MS + tokens.motion.meter;
 const SETTLE_MS = tokens.motion.slow * 4;
-const DIM = tokens.opacity.tint;
 
 async function advance(ms: number) {
   await act(async () => {
@@ -77,7 +71,7 @@ async function renderResult(light: Light, { practice = false, overrides, weather
   );
 }
 
-// The blocks that rise in once the needle has settled, top to bottom, for a yellow result.
+// The blocks that rise in, top to bottom, for a yellow result.
 const CARDS = [
   'result-heading',
   'result-section-why',
@@ -87,6 +81,9 @@ const CARDS = [
   'result-section-doctor',
   'result-export',
 ];
+
+/** The lamps that are lit, once each: the light box and the row of lanterns both show it. */
+const litLamps = () => [...new Set(screen.getAllByTestId(/^lamp-.*-on$/, { includeHiddenElements: true }).map((lamp) => lamp.props.testID as string))];
 
 /** Where each test id first appears in the tree, so the order on the page can be checked. */
 function positionsOf(ids: string[]) {
@@ -111,7 +108,7 @@ describe('Result: who and what', () => {
     await renderResult('green');
 
     expect(screen.getByRole('header', { name: 'Result for Papa' })).toBeOnTheScreen();
-    expect(within(screen.getByTestId('result-header')).getByRole('image')).toBeOnTheScreen();
+    expect(within(screen.getByTestId('result-header')).getByTestId('leaf-avatar', { includeHiddenElements: true })).toBeOnTheScreen();
   });
 
   it('goes back from the Back button, which has a word on it', async () => {
@@ -345,61 +342,23 @@ describe('Result: red', () => {
     expect(await screen.findByText('Please open Maps and search for the nearest hospital.')).toBeOnTheScreen();
   });
 
-  it('does not make a person wait for the needle: the red actions arrive with the lamp', async () => {
+  it('makes nobody wait: Call 112 and the words are there with the light', async () => {
     await renderResult('red');
 
+    expect(litLamps()).toEqual(['lamp-red-on']);
     await advance(tokens.motion.base);
 
-    // Well before the needle has started to move, and before any card has appeared.
-    expect(turnOf(screen.getByTestId('meter-needle'))).toBe(0);
-    expect(opacityOf(screen.getByTestId('result-heading'))).toBe(0);
     expect(opacityOf(screen.getByTestId('result-red-actions'))).toBeGreaterThan(0.5);
+    expect(opacityOf(screen.getByTestId('result-heading'))).toBeGreaterThan(0.5);
   });
 });
 
 describe('Result: the sequence', () => {
-  it('lights the lamp first, while the needle waits at the green edge', async () => {
-    await renderResult('red');
-    const lamp = screen.getByTestId('lamp-red');
-    expect(opacityOf(lamp)).toBeCloseTo(DIM, 2);
-
-    await advance(NEEDLE_START_MS / 2);
-
-    expect(opacityOf(lamp)).toBeGreaterThan(DIM);
-    expect(turnOf(screen.getByTestId('meter-needle'))).toBe(0);
-  });
-
-  it('starts the needle once the lamp is lit, and sweeps it to the red zone', async () => {
-    await renderResult('red');
-
-    await advance(NEEDLE_START_MS + tokens.motion.meter / 2);
-    const part = turnOf(screen.getByTestId('meter-needle'));
-    expect(part).toBeGreaterThan(0);
-    expect(part).toBeLessThan(150);
-
-    await advance(tokens.motion.meter);
-    expect(turnOf(screen.getByTestId('meter-needle'))).toBeCloseTo(150, 1);
-  });
-
-  it('keeps every card hidden until the needle has settled', async () => {
-    await renderResult('yellow');
-
-    // A few frames at a time, from the first moment to just before the needle comes to rest.
-    const step = frameMs * 4;
-    let elapsed = 0;
-    while (elapsed + step < NEEDLE_END_MS) {
-      await advance(step);
-      elapsed += step;
-      for (const id of CARDS) expect(opacityOf(screen.getByTestId(id))).toBe(0);
-    }
-    expect(turnOf(screen.getByTestId('meter-needle'))).toBeGreaterThan(0);
-  });
-
-  it('then lifts the cards in one after another', async () => {
+  it('lifts the cards in one after another, from the moment it opens', async () => {
     await renderResult('yellow');
     const [heading, why, todo, watch] = CARDS.slice(0, 4).map((id) => screen.getByTestId(id));
 
-    await advance(NEEDLE_END_MS + frameMs);
+    await advance(frameMs * 2);
     expect(opacityOf(heading)).toBeGreaterThan(0);
     expect(opacityOf(why)).toBe(0);
 
@@ -415,7 +374,7 @@ describe('Result: the sequence', () => {
   it('ends with every card fully shown and in place', async () => {
     await renderResult('yellow');
 
-    await advance(NEEDLE_END_MS + SETTLE_MS);
+    await advance(SETTLE_MS);
 
     for (const id of CARDS) {
       const card = screen.getByTestId(id);
@@ -424,14 +383,13 @@ describe('Result: the sequence', () => {
     }
   });
 
-  it('shows everything at once, with the needle at its zone, under reduce motion', async () => {
+  it('shows everything at once under reduce motion', async () => {
     mockReducedMotion = true;
     await renderResult('red');
 
     await advance(frameMs);
 
-    expect(opacityOf(screen.getByTestId('lamp-red'))).toBe(1);
-    expect(turnOf(screen.getByTestId('meter-needle'))).toBe(150);
+    expect(litLamps()).toEqual(['lamp-red-on']);
     for (const id of ['result-heading', 'result-section-why', 'result-section-do', 'result-red-actions', 'result-export']) {
       expect(opacityOf(screen.getByTestId(id))).toBe(1);
       expect(translateYOf(screen.getByTestId(id))).toBe(0);

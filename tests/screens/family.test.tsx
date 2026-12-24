@@ -117,8 +117,7 @@ describe('Family screen: the grid', () => {
     await renderFamily();
 
     expect(await screen.findByRole('button', { name: 'Papa, 62 years, Diabetes' })).toBeOnTheScreen();
-    expect(screen.getByText('62 · Diabetes')).toBeOnTheScreen();
-    // Nothing to tag: the age alone, with its unit so a bare number is never left hanging.
+    expect(screen.getByText('62 years · Diabetes')).toBeOnTheScreen();
     expect(screen.getByText('7 years')).toBeOnTheScreen();
   });
 
@@ -149,7 +148,7 @@ describe('Family screen: the grid', () => {
     await waitFor(() => expect(screen).toHavePathname('/member/edit'));
   });
 
-  it('truncates long names to one line, in Latin and Devanagari', async () => {
+  it('gives long names two lines, in Latin and Devanagari', async () => {
     const long = 'Venkata Subramaniam Ramachandran Iyer Sundararajan Padmanabhan';
     const hindi = 'श्रीमती सावित्रीदेवी रामचंद्रन अय्यर सुंदरराजन पद्मनाभन';
     expect(long).toHaveLength(62);
@@ -159,9 +158,9 @@ describe('Family screen: the grid', () => {
 
     const longName = await screen.findByText(long);
     const hindiName = screen.getByText(hindi);
-    expect(longName.props.numberOfLines).toBe(1);
-    expect(hindiName.props.numberOfLines).toBe(1);
-    expect(screen.getByText(/Chronic obstructive/).props.numberOfLines).toBe(1);
+    expect(longName.props.numberOfLines).toBe(2);
+    expect(hindiName.props.numberOfLines).toBe(2);
+    expect(screen.getByText(/Chronic obstructive/).props.numberOfLines).toBe(2);
   });
 });
 

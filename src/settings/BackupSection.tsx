@@ -37,6 +37,8 @@ import {
 import { BackupError, openBackup, sealBackup } from '../backup/envelope';
 import { restoreSnapshot, takeSnapshot } from '../backup/snapshot';
 import { useAccountId, useDb } from '../db/DbProvider';
+import { getSetting } from '../db/settings';
+import { isLang, useRestoreLang } from '../i18n';
 import { TextField } from '../member/Field';
 import { tokens } from '../theme/tokens';
 import { Button } from '../ui/Button';
@@ -68,6 +70,7 @@ export function BackupSection() {
   const db = useDb();
   const accountId = useAccountId();
   const toast = useToast();
+  const restoreLang = useRestoreLang();
   const [step, setStep] = useState<Step>({ kind: 'closed' });
   const [password, setPassword] = useState('');
   const [again, setAgain] = useState('');
@@ -134,6 +137,9 @@ export function BackupSection() {
     setProblem(null);
     try {
       await restoreSnapshot(db, accountId, snapshot);
+      // The backup brings its own language. Everything is restored by now, so a failed read changes nothing.
+      const saved = await getSetting(db, 'language').catch(() => null);
+      if (isLang(saved)) restoreLang(saved);
       setStep({ kind: 'closed' });
       toast.show(RESTORED);
     } catch (error) {

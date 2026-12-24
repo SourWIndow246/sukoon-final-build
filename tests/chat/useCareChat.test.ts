@@ -2,7 +2,7 @@
 // it says and when it ends are set by the test, and a real in-memory database, so "saved" means
 // the rows are really there. The screen on top of it is tested in tests/screens/careChat.test.tsx.
 
-import { createElement } from 'react';
+import { createElement, type ReactNode } from 'react';
 import { AccessibilityInfo } from 'react-native';
 import { act, fireEvent, render, renderHook, screen, waitFor } from '@testing-library/react-native';
 
@@ -23,6 +23,7 @@ import {
   unfinishedFor,
 } from '../../src/db/checkins';
 import type { OpenDb } from '../../src/db/Db';
+import { LanguageProvider } from '../../src/i18n';
 import { saveMember } from '../../src/db/members';
 import { getSetting, setSetting } from '../../src/db/settings';
 import { questionBanks } from '../../src/domain/questions';
@@ -191,19 +192,20 @@ describe('opening a check-in', () => {
     expect(ctx.now).toBeInstanceOf(Date);
   });
 
-  it('starts in Hinglish when no language has been chosen, and ignores a value it does not know', async () => {
-    const first = fakeEngine();
-    const { result } = await openChat(first);
-    expect(result.current.lang).toBe('Hinglish');
-    expect((first.start.mock.calls[0] as unknown[])[0]).toMatchObject({ lang: 'Hinglish' });
+  it.each([
+    ['none has been saved', null, 'Hindi', 'Hindi'],
+    ['the saved one is not one we know', 'Klingon', 'Hinglish', 'Hinglish'],
+    ['another is saved for the account', 'English', 'Hindi', 'English'],
+  ] as const)("starts in the app's language unless the account has one: %s", async (_when, saved, app, expected) => {
+    if (saved !== null) await setSetting(db, 'language', saved);
+    const engine = fakeEngine();
+    const { result } = await renderHook(() => useCareChat('papa', () => engine), {
+      wrapper: ({ children }: { children: ReactNode }) => createElement(LanguageProvider, { initialLang: app, children }),
+    });
+    await waitFor(() => expect(result.current.status).toBe('chatting'));
 
-    await closeDb();
-    db = await freshDb();
-    await saveMember(db, papa);
-    await setSetting(db, 'language', 'Klingon');
-    const second = fakeEngine();
-    await openChat(second);
-    expect((second.start.mock.calls[0] as unknown[])[0]).toMatchObject({ lang: 'Hinglish' });
+    expect(result.current.lang).toBe(expected);
+    expect((engine.start.mock.calls[0] as unknown[])[0]).toMatchObject({ lang: expected });
   });
 
   it('says the person cannot be found for an id that is not in the family, and saves nothing', async () => {
@@ -2136,7 +2138,7 @@ describe('weather that is slow to come', () => {
     let chat = null as ReturnType<typeof useCareChat> | null;
     function Chat() {
       chat = useCareChat('papa', makeEngine);
-      return chat.status === 'chatting' ? createElement(Composer, { lang: chat.lang, busy: false, onSend: chat.send }) : null;
+      return chat.status === 'chatting' ? createElement(Composer, { lang: chat.lang, onSend: chat.send }) : null;
     }
     await render(createElement(ThemeProvider, null, createElement(Chat)));
     for (let i = 0; i < 20; i++) await act(async () => new Promise<void>((resolve) => setImmediate(resolve)));

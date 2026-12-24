@@ -42,34 +42,32 @@ type ResultCardsProps = {
   suggestion: TriageSuggestion;
   /** The language the chat was in; the card titles follow it. */
   lang?: Lang;
-  /** How long to hold the whole group back, so it rises once the needle has settled. */
-  afterMs: number;
   onExport: () => void;
 };
 
 /**
  * Everything under the meter that explains the result: the engine's heading, then a card for each
- * part of it, then the way to export it. They rise in one after another, `afterMs` after the screen
- * opens. The engine's words are shown exactly as given.
+ * part of it, then the way to export it. They rise in one after another as the
+ * screen opens. The engine's words are shown exactly as given.
  *
  * Returns the blocks as siblings, so the screen's own spacing sits between them.
  */
-export function ResultCards({ suggestion, lang = 'English', afterMs, onExport }: ResultCardsProps) {
+export function ResultCards({ suggestion, lang = 'English', onExport }: ResultCardsProps) {
   const sections = resultSections(suggestion, lang);
 
   return (
     <>
-      <Rise index={0} afterMs={afterMs} testID="result-heading">
+      <Rise index={0} testID="result-heading">
         <Text variant="title" accessibilityRole="header">
           {suggestion.heading}
         </Text>
       </Rise>
       {sections.map((section, index) => (
-        <Rise key={section.key} index={index + 1} afterMs={afterMs} testID={`result-section-${section.key}`}>
+        <Rise key={section.key} index={index + 1} testID={`result-section-${section.key}`}>
           <SectionCard section={section} />
         </Rise>
       ))}
-      <Rise index={sections.length + 1} afterMs={afterMs} testID="result-export">
+      <Rise index={sections.length + 1} testID="result-export">
         <Button label={exportForDoctor(lang)} variant="secondary" icon={FileText} onPress={onExport} />
       </Rise>
     </>

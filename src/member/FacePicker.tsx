@@ -1,12 +1,13 @@
 import { ScrollView, StyleSheet, View } from 'react-native';
 
+import { useLang } from '../i18n';
 import { tokens } from '../theme/tokens';
 import { FaceAvatar } from '../ui/FaceAvatar';
 import { FACES, faceLabel } from '../ui/faces';
 import { Choice } from './Choice';
 
 type FacePickerProps = {
-  /** The face picked, 0 to 11. */
+  /** The face picked: its place in FACES. */
   face: number;
   onChange: (face: number) => void;
 };
@@ -19,12 +20,13 @@ const RING_SIZE = FACE_SIZE + (RING_PAD + tokens.border.strong) * 2;
 // The side padding of BasicsStep.
 const GUTTER = tokens.space[3];
 
-/** The picked face large, and all twelve in a row beneath it to swipe through and tap. */
+/** The picked face large, and all of them in a row beneath it to swipe through and tap. */
 export function FacePicker({ face, onChange }: FacePickerProps) {
+  const lang = useLang();
   return (
     <View style={styles.picker}>
       <View style={styles.preview} testID="face-preview">
-        <FaceAvatar face={face} size={PREVIEW_SIZE} />
+        <FaceAvatar face={face} size={PREVIEW_SIZE} label={faceLabel(face, lang)} />
       </View>
       <ScrollView
         contentContainerStyle={styles.strip}
@@ -36,7 +38,7 @@ export function FacePicker({ face, onChange }: FacePickerProps) {
         {FACES.map((_, index) => (
           <Choice
             key={index}
-            label={faceLabel(index)}
+            label={faceLabel(index, lang)}
             onPress={() => onChange(index)}
             selected={index === face}
             style={styles.face}

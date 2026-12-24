@@ -68,6 +68,15 @@ describe('Care chat tab', () => {
     expect(screen.queryByText('Add a family member')).not.toBeOnTheScreen();
   });
 
+  it('does not offer someone who has died', async () => {
+    await saveMember(db, member({ id: 'papa', name: 'Papa', age: 62 }));
+    await saveMember(db, member({ id: 'dadi', name: 'Dadi', age: 84, passedAway: true }));
+    await renderChatTab();
+
+    expect(await screen.findByRole('button', { name: /^Papa/ })).toBeOnTheScreen();
+    expect(screen.queryByText('Dadi')).not.toBeOnTheScreen();
+  });
+
   it('tells a screen reader that a tap opens a care chat, not their page', async () => {
     await saveMember(db, member({ id: 'papa', name: 'Papa', age: 62, face: 2 }));
     await renderChatTab();

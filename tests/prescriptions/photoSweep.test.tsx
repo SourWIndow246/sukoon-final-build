@@ -2,11 +2,12 @@
 
 import { render, waitFor } from '@testing-library/react-native';
 
+import { getCheckin, startCheckin } from '../../src/db/checkins';
 import { saveMember } from '../../src/db/members';
 import { addPrescription } from '../../src/db/prescriptions';
 import { PhotoSweep } from '../../src/prescriptions/PhotoSweep';
 import { member } from '../db/fixtures';
-import { deleted, files, resetFiles } from '../export/fakeFileSystem';
+import { deleted, directories, files, modified, resetFiles } from '../export/fakeFileSystem';
 import { TEST_ACCOUNT_ID, closeDb, freshDb } from '../screens/currentDb';
 
 jest.mock('../../src/db/DbProvider', () => jest.requireActual('../screens/currentDb').dbProviderMock);
@@ -48,5 +49,21 @@ describe('PhotoSweep', () => {
     await waitFor(() => expect(deleted).toEqual([orphan]));
     expect(files.has(used)).toBe(true);
     expect(view.toJSON()).toBeNull();
+  });
+
+  it('also clears camera leftovers and chats that were opened with nothing said', async () => {
+    const db = await freshDb();
+    await saveMember(db, member({ id: 'papa', name: 'Papa', age: 62 }));
+    const yesterday = new Date(Date.now() - 24 * 60 * 60 * 1000);
+    await startCheckin(db, 'papa', true, { newId: () => 'empty', now: () => yesterday.toISOString() });
+    const leftover = 'file:///cache/ImagePicker/photo.jpg';
+    directories.add('file:///cache/ImagePicker');
+    files.add(leftover);
+    modified.set(leftover, yesterday.getTime());
+
+    await render(<PhotoSweep />);
+
+    await waitFor(async () => expect(await getCheckin(db, 'empty')).toBeNull());
+    expect(deleted).toContain(leftover);
   });
 });

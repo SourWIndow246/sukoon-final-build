@@ -12,6 +12,7 @@ import MemberEdit from '../../app/member/edit';
 import type { OpenDb } from '../../src/db/Db';
 import { getMember, listMembers, saveMember } from '../../src/db/members';
 import type { Member } from '../../src/domain/types';
+import { FACES } from '../../src/ui/faces';
 import { member } from '../db/fixtures';
 import { keyboard, onAndroid } from '../ui/keyboardEvents';
 import { closeDb, freshDb } from './currentDb';
@@ -126,10 +127,10 @@ describe('Add a member: step 1, the basics', () => {
     expect(screen.getByRole('button', { name: 'Next' })).toBeOnTheScreen();
   });
 
-  it('shows all twelve faces to pick from, with the first chosen and shown big', async () => {
+  it('shows every face to pick from, with the first chosen and shown big', async () => {
     await openNew();
 
-    expect(screen.getAllByRole('button', { name: /^Face \d+:/ })).toHaveLength(12);
+    expect(screen.getAllByRole('button', { name: /^Face \d+:/ })).toHaveLength(FACES.length);
     expect(screen.getByRole('button', { name: /^Face 1:/ })).toBeSelected();
     expect(within(screen.getByTestId('face-preview')).getByRole('image', { name: /^Face 1:/ })).toBeOnTheScreen();
   });
@@ -148,7 +149,7 @@ describe('Add a member: step 1, the basics', () => {
     await openNew();
     const quick = section('relation');
 
-    for (const relation of ['Papa', 'Mummy', 'Dadi', 'Dada', 'Nani', 'Nana', 'Son', 'Daughter', 'Husband', 'Wife', 'Self']) {
+    for (const relation of ['Papa', 'Mummy', 'Dadi', 'Dada', 'Nani', 'Nana', 'Brother', 'Sister', 'Son', 'Daughter', 'Husband', 'Wife', 'Self']) {
       expect(quick.getByRole('button', { name: relation })).toBeOnTheScreen();
     }
     await fireEvent.press(quick.getByRole('button', { name: 'Dadi' }));
@@ -471,7 +472,7 @@ describe('Step 2, the health background', () => {
     await openNew();
     await goToHealth();
 
-    for (const name of ['Diabetes', 'BP', 'Thyroid', 'Asthma', 'Heart disease', 'Fatty liver']) {
+    for (const name of ['Diabetes', 'High BP', 'Thyroid', 'Asthma', 'Heart disease', 'Fatty liver']) {
       expect(section('conditions').getByRole('button', { name })).toBeOnTheScreen();
     }
     for (const name of ['Penicillin', 'Sulfa', 'Peanuts', 'Dust', 'Lactose']) {
@@ -558,7 +559,7 @@ describe('Parents in the app', () => {
 
     expect(parentNames()).toEqual(['Grandma', 'Papa', 'Mummy', 'Aarav']);
     const papa = section('parents').getByRole('checkbox', { name: 'Papa' });
-    expect(within(papa).getByRole('image', { name: /^Face 3:/ })).toBeOnTheScreen();
+    expect(within(papa).getByTestId('leaf-avatar', { includeHiddenElements: true })).toBeOnTheScreen();
     expect(within(papa).getByText('Papa')).toBeOnTheScreen();
   });
 
@@ -653,6 +654,19 @@ describe('Edit a member', () => {
     await saveMember(db, member({ id: 'mummy', name: 'Mummy', age: 58, face: 3 }));
     await saveMember(db, papa);
     await saveMember(db, member({ id: 'aarav', name: 'Aarav', age: 30, face: 0, parentIds: ['papa'] }));
+  });
+
+  it('turns a saved child into an adult when the age is corrected past 18, and saves that', async () => {
+    await saveMember(db, member({ id: 'aarav', name: 'Aarav', age: 12, kind: 'Child' }));
+    await openEdit('aarav');
+    expect(screen.getByRole('button', { name: 'Child' })).toBeSelected();
+
+    await type('Age', '45');
+    expect(screen.getByRole('button', { name: 'Adult' })).toBeSelected();
+    await press('Save');
+    await screen.findByText('Saved');
+
+    expect(await getMember(db, 'aarav')).toMatchObject({ age: 45, kind: 'Adult' });
   });
 
   it('fills the form with what is saved', async () => {

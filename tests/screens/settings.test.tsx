@@ -4,16 +4,17 @@
 
 
 import { Linking } from 'react-native';
-import { fireEvent, screen, waitFor } from '@testing-library/react-native';
+import { act, fireEvent, screen, waitFor } from '@testing-library/react-native';
 
 import { DISCLAIMER } from '../../src/auth/consent';
 import { readStartLanguage } from '../../src/chat/careSession';
 import type { OpenDb } from '../../src/db/Db';
 import { getSetting, setSetting } from '../../src/db/settings';
+import { LANGUAGE_NAMES } from '../../src/i18n';
 import { tokens } from '../../src/theme/tokens';
 import { deleted, files, resetFiles, stuck } from '../export/fakeFileSystem';
 import { closeDb, freshDb } from './currentDb';
-import { renderScreens, tabRoutes } from './harness';
+import { layoutIn, renderScreens, tabRoutes } from './harness';
 
 jest.mock('../../src/db/DbProvider', () => jest.requireActual('./currentDb').dbProviderMock);
 jest.mock('expo-file-system', () => jest.requireActual('../export/fakeFileSystem').fileSystemMock);
@@ -49,7 +50,7 @@ afterEach(async () => {
 describe('Settings: what is on the page', () => {
   it('has a heading for each part, in order', async () => {
     await openSettings();
-    await screen.findByRole('header', { name: 'Chat language' }); // the language appears once it is read
+    await screen.findByRole('header', { name: 'Language' });
 
     const headings = screen.getAllByRole('header').map((heading) => heading.props.children);
     expect(headings).toEqual([
@@ -59,7 +60,7 @@ describe('Settings: what is on the page', () => {
       'Voice',
       'Use local weather',
       'Smart chat (AI)',
-      'Chat language',
+      'Language',
       'Backup',
       'Demo',
       'About Sukoon',
@@ -126,66 +127,62 @@ describe('Settings: Appearance', () => {
   });
 });
 
-describe('Settings: Chat language', () => {
-  it('explains what it does, and offers English, Hinglish and Hindi', async () => {
-    await openSettings();
+describe('Settings: Language', () => {
+  const openWithLanguage = () => renderScreens({ ...routes, _layout: layoutIn('English') }, '/settings');
+  const choice = (name: string) => screen.getByRole('button', { name });
 
-    expect(screen.getByText('Sukoon will start new chats in this language.')).toBeOnTheScreen();
-    for (const name of ['English', 'Hinglish', 'Hindi']) {
-      expect(screen.getByRole('button', { name })).toBeOnTheScreen();
-    }
+  it('offers English, Hinglish and Hindi, each in its own words, with the one in use chosen', async () => {
+    await openWithLanguage();
+
+    expect(await screen.findByText('Sukoon speaks this language, and new chats start in it.')).toBeOnTheScreen();
+    expect(choice('English')).toBeSelected();
+    expect(choice('Hinglish')).not.toBeSelected();
+    expect(choice('हिन्दी')).not.toBeSelected();
   });
 
-  it('starts on Hinglish, which is what a new chat starts in when nothing was chosen', async () => {
-    await openSettings();
-
-    expect(await screen.findByRole('button', { name: 'Hinglish' })).toBeSelected();
-    expect(await readStartLanguage(db)).toBe('Hinglish');
-  });
-
-  it('shows the language that was saved', async () => {
+  it('shows the language saved for the account', async () => {
     await setSetting(db, 'language', 'Hindi');
-    await openSettings();
+    await openWithLanguage();
 
-    await waitFor(() => expect(screen.getByRole('button', { name: 'Hindi' })).toBeSelected());
-    expect(screen.getByRole('button', { name: 'Hinglish' })).not.toBeSelected();
+    await waitFor(() => expect(choice('हिन्दी')).toBeSelected());
+    expect(screen.getByRole('header', { name: 'भाषा' })).toBeOnTheScreen();
   });
 
-  it.each(['English', 'Hindi', 'Hinglish'] as const)(
-    'saves %s, and that is the language the care chat starts in',
-    async (language) => {
-      await setSetting(db, 'language', language === 'English' ? 'Hindi' : 'English');
-      await openSettings();
-      await waitFor(() =>
-        expect(screen.getByRole('button', { name: language === 'English' ? 'Hindi' : 'English' })).toBeSelected(),
-      );
+  it.each([
+    ['English', 'Hindi', 'English', 'Language', 'Settings'],
+    ['हिन्दी', 'English', 'Hindi', 'भाषा', 'सेटिंग'],
+    ['Hinglish', 'English', 'Hinglish', 'Bhasha', 'Settings'],
+  ] as const)('changes the whole app to %s at once and saves it, for chats too', async (name, before, after, heading, tab) => {
+    await setSetting(db, 'language', before);
+    await openWithLanguage();
+    await waitFor(() => expect(choice(LANGUAGE_NAMES[before])).toBeSelected());
 
-      await fireEvent.press(screen.getByRole('button', { name: language }));
+    await fireEvent.press(choice(name));
 
-      await waitFor(() => expect(screen.getByRole('button', { name: language })).toBeSelected());
-      expect(await getSetting(db, 'language')).toBe(language);
-      expect(await readStartLanguage(db)).toBe(language);
-    },
-  );
+    expect(await screen.findByRole('header', { name: heading })).toBeOnTheScreen();
+    expect(choice(name)).toBeSelected();
+    expect(screen.getByRole('tab', { name: tab })).toBeSelected();
+    await act(async () => {}); // let the saving finish
+    expect(await getSetting(db, 'language')).toBe(after);
+    expect(await readStartLanguage(db)).toBe(after);
+  });
 
-  it('keeps the old choice, and says so, when the new one could not be saved', async () => {
-    await setSetting(db, 'language', 'English');
-    await openSettings();
-    await waitFor(() => expect(screen.getByRole('button', { name: 'English' })).toBeSelected());
+  it('says so, in the new language, when the choice could not be saved, and keeps it on the phone', async () => {
+    await openWithLanguage();
+    await screen.findByRole('header', { name: 'Language' });
     jest.spyOn(db, 'run').mockRejectedValue(new Error('disk full'));
 
-    await fireEvent.press(screen.getByRole('button', { name: 'Hindi' }));
+    await fireEvent.press(choice('हिन्दी'));
 
-    expect(await screen.findByText('Could not save your choice. Please try again.')).toBeOnTheScreen();
-    expect(screen.getByRole('button', { name: 'English' })).toBeSelected();
-    expect(screen.getByRole('button', { name: 'Hindi' })).not.toBeSelected();
+    expect(await screen.findByText('आपकी पसंद सेव नहीं हुई। फिर से कोशिश करें।')).toBeOnTheScreen();
+    expect(choice('हिन्दी')).toBeSelected();
   });
 });
 
 describe('Settings: no plan', () => {
   it('has no plan or Plus switch: everything is free', async () => {
     await openSettings();
-    await screen.findByRole('header', { name: 'Chat language' });
+    await screen.findByRole('header', { name: 'Language' });
 
     expect(screen.queryByRole('header', { name: 'Plan' })).not.toBeOnTheScreen();
     expect(screen.queryByText(/Plus/)).not.toBeOnTheScreen();

@@ -5,7 +5,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { useDb } from '../db/DbProvider';
 import { saveMember } from '../db/members';
 import {
-  defaultKind,
+  kindFor,
   parentChoices,
   textsOf,
   toMember,
@@ -49,6 +49,8 @@ export function MemberEditor({ existing, members, onClose }: MemberEditorProps) 
   // What has been typed. The three number fields stay as text, so "6." is fine on the way to "6.5".
   const [values, setValues] = useState<Partial<Member>>(existing ?? {});
   const [texts, setTexts] = useState<NumberTexts>(() => textsOf(existing ?? undefined));
+  // Whether Adult or Child was tapped. Until then it follows the age (see kindFor).
+  const [kindTouched, setKindTouched] = useState(false);
   const [step, setStep] = useState(0);
   // Complaints stay hidden until the user first tries to go on, then follow every keystroke.
   const [showErrors, setShowErrors] = useState(false);
@@ -59,7 +61,7 @@ export function MemberEditor({ existing, members, onClose }: MemberEditorProps) 
   const basicsScroll = useRef<ScrollViewInstance>(null);
 
   const form = withNumbers(values, texts);
-  const kind = form.kind ?? defaultKind(form.age);
+  const kind = kindFor(form, existing ?? undefined, kindTouched);
   const errors = showErrors ? validateBasics(form) : {};
 
   const parentOptions = useMemo(() => parentChoices(existing?.id, members), [existing, members]);
@@ -67,6 +69,7 @@ export function MemberEditor({ existing, members, onClose }: MemberEditorProps) 
   const parentIds = (values.parentIds ?? []).filter((id) => parentOptions.some((option) => option.id === id));
 
   function change(patch: Partial<Member>) {
+    if (patch.kind !== undefined) setKindTouched(true);
     setValues((current) => ({ ...current, ...patch }));
   }
 
@@ -104,7 +107,7 @@ export function MemberEditor({ existing, members, onClose }: MemberEditorProps) 
     setSaving(true);
     setSaveFailed(false);
     try {
-      await saveMember(db, toMember({ ...form, parentIds }, existing ?? undefined));
+      await saveMember(db, toMember({ ...form, kind, parentIds }, existing ?? undefined));
     } catch {
       busy.current = false;
       setSaving(false);

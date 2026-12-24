@@ -47,9 +47,9 @@ describe('Settings: Smart chat (AI)', () => {
     expect(await getSetting(db, 'aiChat')).toBeNull();
   });
 
-  it('sits between Use local weather and Chat language', async () => {
+  it('sits between Use local weather and Language', async () => {
     await openSettings();
-    await screen.findByRole('header', { name: 'Chat language' });
+    await screen.findByRole('header', { name: 'Language' });
 
     const headings = screen.getAllByRole('header').map((heading) => heading.props.children);
     expect(headings).toEqual([
@@ -59,7 +59,7 @@ describe('Settings: Smart chat (AI)', () => {
       'Voice',
       'Use local weather',
       'Smart chat (AI)',
-      'Chat language',
+      'Language',
       'Backup',
       'Demo',
       'About Sukoon',

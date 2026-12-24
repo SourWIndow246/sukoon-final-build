@@ -23,10 +23,11 @@ import {
 } from '../../src/backup/backupCopy';
 import type { OpenDb } from '../../src/db/Db';
 import { listMembers, saveMember } from '../../src/db/members';
+import { getSetting, setSetting } from '../../src/db/settings';
 import { member } from '../db/fixtures';
 import { contents, files, resetFiles } from '../export/fakeFileSystem';
 import { closeDb, freshDb } from '../screens/currentDb';
-import { renderScreens, tabRoutes } from '../screens/harness';
+import { layoutIn, renderScreens, tabRoutes } from '../screens/harness';
 
 jest.mock('../../src/db/DbProvider', () => jest.requireActual('../screens/currentDb').dbProviderMock);
 jest.mock('expo-file-system', () => jest.requireActual('../export/fakeFileSystem').fileSystemMock);
@@ -50,7 +51,7 @@ const share = jest.mocked(Sharing.shareAsync);
 const picker = jest.mocked(DocumentPicker.getDocumentAsync);
 
 async function openSettings() {
-  await renderScreens(tabRoutes, '/settings');
+  await renderScreens({ ...tabRoutes, _layout: layoutIn('English') }, '/settings');
   await screen.findByRole('header', { name: 'Settings' });
 }
 
@@ -108,10 +109,12 @@ describe('Settings: Backup', () => {
     expect(await screen.findByText(BACKUP_MADE)).toBeOnTheScreen();
   });
 
-  it('brings the family back from a backup, after the right password and RESTORE', async () => {
+  it('brings the family and the language back from a backup, after the right password and RESTORE', async () => {
     await saveMember(db, member({ id: 'papa', name: 'Mohanlal' }));
     await openSettings();
+    await setSetting(db, 'language', 'Hindi'); // in the backup, while the app speaks English
     const text = await makeBackup('correct horse');
+    await setSetting(db, 'language', 'English');
 
     // A new phone: someone else is there, and the backup file is picked.
     await db.run('DELETE FROM members');
@@ -136,6 +139,8 @@ describe('Settings: Backup', () => {
 
     expect(await screen.findByText(RESTORED)).toBeOnTheScreen();
     expect((await listMembers(db)).map((m) => m.name)).toEqual(['Mohanlal']);
+    expect(await screen.findByRole('header', { name: 'भाषा' })).toBeOnTheScreen();
+    expect(await getSetting(db, 'language')).toBe('Hindi');
   });
 
   it('does nothing when no file is picked', async () => {

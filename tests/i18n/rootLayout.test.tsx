@@ -2,7 +2,6 @@
 // error page, which replaces the layout and its providers, still speaks the language kept on the phone.
 // Same set-up as tests/auth/themeAfterSignIn.test.tsx.
 
-import { Text as NativeText } from 'react-native';
 import { act, render } from '@testing-library/react-native';
 import { renderRouter, screen } from 'expo-router/testing-library';
 
@@ -17,7 +16,6 @@ import Layout, { ErrorBoundary } from '../../app/_layout';
 import Index from '../../app/index';
 import SignIn from '../../app/sign-in';
 import { secureStorage } from '../../src/auth/secureStorage';
-import { useLang } from '../../src/i18n';
 import { stored } from './fakeSecureStore';
 
 const mockAuth = {
@@ -50,17 +48,6 @@ jest.mock('../../src/db/open', () => ({
     close: jest.fn(async () => undefined),
   })),
 }));
-
-// The error page's own words are still English, so its button stands in to say which language it was given.
-jest.mock('../../src/ui/Button', () => {
-  const actual = jest.requireActual('../../src/ui/Button');
-  const Button = (props: { label: string }) =>
-    props.label === 'Try again' ? <MockLanguageHere /> : <actual.Button {...props} />;
-  return { ...actual, Button };
-});
-function MockLanguageHere() {
-  return <NativeText testID="language">{useLang()}</NativeText>;
-}
 
 const routes = {
   _layout: Layout,
@@ -98,6 +85,7 @@ describe("the app's language, in the real root layout", () => {
     stored.set('appLanguage', 'Hindi');
     const view = await render(<ErrorBoundary error={new Error('closed')} retry={async () => undefined} />);
     await act(async () => {});
-    expect(view.getByTestId('language')).toHaveTextContent('Hindi');
+    expect(view.getByRole('header', { name: 'सुकून खोलने में कुछ गड़बड़ हुई।' })).toBeOnTheScreen();
+    for (const name of ['फिर से कोशिश करें', 'लॉग आउट करें']) expect(view.getByRole('button', { name })).toBeOnTheScreen();
   });
 });

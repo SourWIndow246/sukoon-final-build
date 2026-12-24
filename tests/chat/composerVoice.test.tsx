@@ -21,7 +21,7 @@ function renderComposer(over: { lang?: Lang; onSend?: jest.Mock; onNotice?: jest
     ...props,
     view: render(
       <ThemeProvider>
-        <Composer lang={props.lang} busy={false} onSend={props.onSend} onNotice={props.onNotice} onVoiceStart={props.onVoiceStart} />
+        <Composer lang={props.lang} onSend={props.onSend} onNotice={props.onNotice} onVoiceStart={props.onVoiceStart} />
       </ThemeProvider>,
     ),
   };

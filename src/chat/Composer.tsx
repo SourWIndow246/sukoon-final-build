@@ -13,8 +13,6 @@ import { composerPlaceholder } from './chatCopy';
 
 type ComposerProps = {
   lang: Lang;
-  /** An answer is being sent, so another cannot be. */
-  busy: boolean;
   /** Resolves false when nothing was sent, so the words can be put back. */
   onSend: (text: string) => Promise<boolean>;
   /** A short line for the person, such as the microphone being refused. */
@@ -25,8 +23,12 @@ type ComposerProps = {
 
 const MIC_SIZE = tokens.space[4];
 
-/** A big text field and a Send button with its word on it. Words that were not sent are never lost. */
-export function Composer({ lang, busy, onSend, onNotice, onVoiceStart }: ComposerProps) {
+/**
+ * A big text field and a Send button with its word on it. Words that were not sent are never lost. Send
+ * is off only while the box is empty, never while a reply is on its way or has failed: the next words
+ * may be an emergency. `onSend` says which words it could not take, and those come back to the box.
+ */
+export function Composer({ lang, onSend, onNotice, onVoiceStart }: ComposerProps) {
   const { c, t } = useTheme();
   const [text, setText] = useState('');
   // A ref, so a double tap on Send is already refused before the screen draws again.
@@ -89,7 +91,7 @@ export function Composer({ lang, busy, onSend, onNotice, onVoiceStart }: Compose
       testID="composer-input"
     />
   );
-  const send = <Button label="Send" icon={SendHorizontal} disabled={busy || empty} onPress={() => void submit()} />;
+  const send = <Button label="Send" icon={SendHorizontal} disabled={empty} onPress={() => void submit()} />;
 
   // Without a mic, the text box and Send share one row, as before. With one, the text box gets the
   // whole width and the two buttons sit beneath it: three side by side leave the box too narrow to

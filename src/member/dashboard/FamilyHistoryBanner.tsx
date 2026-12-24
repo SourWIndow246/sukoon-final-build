@@ -10,9 +10,8 @@ import { Text } from '../../ui/Text';
 const ICON_SIZE = tokens.space[4];
 
 /**
- * A soft yellow notice about a condition that runs in the family. The lamp yellow is too dark in
- * the light theme to hold text, so the banner is a wash of it over the screen colour with a
- * yellow edge, and its text keeps the normal text colour.
+ * A soft yellow notice about a condition that runs in the family: a wash of the lamp yellow over the
+ * screen colour with a yellow edge, and its text in the normal text colour.
  */
 export function FamilyHistoryBanner({ note }: { note: string }) {
   const { c } = useTheme();

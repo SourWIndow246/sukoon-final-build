@@ -120,7 +120,7 @@ describe('History: the list', () => {
     await screen.findAllByTestId('history-row');
 
     expect(rowLabels()).toEqual([
-      `Papa, Observe, ${formatDate(dayAt(1))}, yesterday, AI check-in`,
+      `Papa, Watch closely, ${formatDate(dayAt(1))}, yesterday, AI check-in`,
       `Dadi, Urgent, ${formatDate(dayAt(3))}, 3 days ago, AI check-in`,
       `Papa, Care at home, ${formatDate(dayAt(20))}, 20 days ago, AI check-in`,
     ]);
@@ -134,7 +134,7 @@ describe('History: the list', () => {
     expect(within(row).getByText('Dadi')).toBeOnTheScreen();
     expect(within(row).getByText(`${formatDate(dayAt(3))} · 3 days ago · AI`)).toBeOnTheScreen();
     expect(within(row).getByText('Urgent')).toBeOnTheScreen();
-    expect(within(row).getByRole('image')).toBeOnTheScreen();
+    expect(within(row).getByTestId('leaf-avatar', { includeHiddenElements: true })).toBeOnTheScreen();
     expect(within(row).getByTestId('history-dot')).toHaveStyle({ backgroundColor: dark.red });
   });
 
@@ -294,11 +294,11 @@ describe('History: choosing a colour', () => {
     await checkin('papa', 5, null);
   });
 
-  it('offers All, Care at home, Observe and Urgent, starting on All', async () => {
+  it('offers All, Care at home, Watch closely and Urgent, starting on All', async () => {
     await openHistory();
     await screen.findAllByTestId('history-row');
 
-    for (const name of ['All', 'Care at home', 'Observe', 'Urgent']) {
+    for (const name of ['All', 'Care at home', 'Watch closely', 'Urgent']) {
       expect(screen.getByRole('button', { name })).toBeOnTheScreen();
     }
     expect(screen.getByRole('button', { name: 'All' })).toBeSelected();
@@ -307,7 +307,7 @@ describe('History: choosing a colour', () => {
 
   it.each([
     ['Care at home', /Care at home/, 1],
-    ['Observe', /Observe/, 1],
+    ['Watch closely', /Watch closely/, 1],
     ['Urgent', /Urgent/, 2],
   ] as const)('%s shows only the check-ins that ended that colour', async (chip, word, count) => {
     await openHistory();
@@ -337,7 +337,7 @@ describe('History: choosing a colour', () => {
     await openHistory('/history?memberId=dadi');
     await screen.findAllByTestId('history-row');
 
-    await fireEvent.press(screen.getByRole('button', { name: 'Observe' }));
+    await fireEvent.press(screen.getByRole('button', { name: 'Watch closely' }));
     expect(await screen.findByText('No check-ins yet.')).toBeOnTheScreen();
 
     await fireEvent.press(screen.getByRole('button', { name: 'Urgent' }));

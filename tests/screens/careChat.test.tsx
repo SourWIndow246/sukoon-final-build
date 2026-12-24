@@ -22,13 +22,15 @@ import {
 import type { OpenDb } from '../../src/db/Db';
 import { saveMember } from '../../src/db/members';
 import { getSetting, setSetting } from '../../src/db/settings';
+import { ANSWER_GUARD_MS } from '../../src/chat/useCareChat';
 import { questionBanks } from '../../src/domain/questions';
 import { PracticeEngine } from '../../src/engine/PracticeEngine';
 import { tokens } from '../../src/theme/tokens';
+
 import { member } from '../db/fixtures';
 import { keyboard, onAndroid } from '../ui/keyboardEvents';
 import { closeDb, freshDb } from './currentDb';
-import { renderScreens, tabRoutes } from './harness';
+import { layoutIn, renderScreens, tabRoutes } from './harness';
 
 jest.mock('../../src/db/DbProvider', () => jest.requireActual('./currentDb').dbProviderMock);
 // The smart chat is reached only through these two: no test touches the network.
@@ -101,8 +103,18 @@ async function say(text: string) {
   await fireEvent.press(screen.getByRole('button', { name: 'Send' }));
 }
 
+/** The button, once a tap on it counts: new answer buttons ignore one for a moment (ANSWER_GUARD_MS). */
+async function lateEnough(label: string) {
+  const button = await screen.findByRole('button', { name: label });
+  // The router's test library runs every screen on a pretend clock, which only moves when told to.
+  await act(async () => {
+    jest.advanceTimersByTime(ANSWER_GUARD_MS);
+  });
+  return button;
+}
 async function tap(label: string) {
-  await fireEvent.press(await screen.findByRole('button', { name: label }));
+  const button = await lateEnough(label);
+  await fireEvent.press(button);
 }
 
 const questionText = (index: number) => english[index].message;
@@ -125,7 +137,7 @@ async function runToGreen() {
   await screen.findByText(questionText(6));
   await tap('All as usual');
   await screen.findByText(questionText(7));
-  await tap('No known additional history');
+  await tap('Nothing like that');
   await screen.findByRole('button', { name: 'See the full result' });
 }
 
@@ -134,13 +146,19 @@ async function runToGreen() {
  * It uses the accessibility click a screen reader sends, which reaches the button's own handler.
  */
 async function doublePress(label: string) {
-  const button = await screen.findByRole('button', { name: label });
+  const button = await lateEnough(label);
   const click = button.props.onClick as (event: unknown) => void;
   const event = { currentTarget: button, target: button, nativeEvent: {} };
   await act(async () => {
     click(event);
     click(event);
   });
+}
+
+/** Every check-in, also one nobody has said anything in yet, which listCheckins leaves out. */
+async function allCheckins() {
+  const rows = await db.all<{ id: string }>('SELECT id FROM checkins ORDER BY started_at, rowid');
+  return Promise.all(rows.map(async ({ id }) => (await getCheckin(db, id)) as NonNullable<Awaited<ReturnType<typeof getCheckin>>>));
 }
 
 const userBubbles = () => screen.queryAllByLabelText(/^You: /);
@@ -169,7 +187,8 @@ describe('Care chat: opening', () => {
     expect(screen.getByLabelText('Traffic light: still listening')).toBeOnTheScreen();
     expect(screen.getByText(STILL_LISTENING)).toBeOnTheScreen();
     expect(screen.getByText(WAITING_SUB)).toBeOnTheScreen();
-    expect(screen.getAllByTestId(/^lamp-/)).toHaveLength(3);
+    expect(screen.getAllByTestId(/^lamp-(green|yellow|red)$/, { includeHiddenElements: true })).toHaveLength(3);
+    expect(screen.queryAllByTestId(/^lamp-.*-on$/, { includeHiddenElements: true })).toHaveLength(0);
   });
 
   it('always shows the practice banner, and no disclaimer under the composer', async () => {
@@ -224,13 +243,13 @@ describe('Care chat: opening', () => {
   it('saves the opening line as the first message of a new practice check-in', async () => {
     await openPapa();
 
-    const [checkin] = await listCheckins(db);
+    const [checkin] = await allCheckins();
     expect(checkin).toMatchObject({ memberId: 'papa', practice: true, endedAt: null });
     expect((await messagesFor(db, checkin.id)).map((m) => [m.role, m.text])).toEqual([['assistant', OPENING]]);
   });
 
-  it('shows the screen in Hinglish when no language was chosen', async () => {
-    await openChat('papa', null);
+  it("speaks the app's language when none was saved for the account", async () => {
+    await renderScreens({ ...routes, _layout: layoutIn('Hinglish') }, '/chat/papa');
 
     await screen.findByText('Aaiye baat karein. Papa ko aaj kya takleef hai?');
     expect(screen.getByPlaceholderText('Apne shabdon mein batayein…')).toBeOnTheScreen();
@@ -374,7 +393,7 @@ describe('Care chat: the conversation', () => {
     await fireEvent.press(screen.getByRole('button', { name: 'Send' }));
 
     expect(userBubbles()).toHaveLength(0);
-    expect((await listCheckins(db)).length).toBe(1);
+    expect((await allCheckins()).length).toBe(1);
   });
 
   it('keeps the newest bubble in view', async () => {
@@ -523,10 +542,10 @@ describe('Care chat: in Hinglish', () => {
 
     // The finished card speaks the chat's language too, its buttons included.
     await screen.findByRole('button', { name: 'Poora nateeja dekhein' });
-    expect(screen.getByRole('button', { name: 'Nayi jaanch shuru karein' })).toBeOnTheScreen();
+    expect(screen.getByRole('button', { name: 'Nayi baatcheet shuru karein' })).toBeOnTheScreen();
     expect(screen.getByText('Abhi hospital jaayein')).toBeOnTheScreen();
     expect(screen.getByLabelText('Traffic light: red, abhi hospital jaayein')).toBeOnTheScreen();
-    expect(within(screen.getByTestId('finished-card')).getByText('Turant')).toBeOnTheScreen();
+    expect(within(screen.getByTestId('finished-card')).getByText('Turant madad ki zaroorat')).toBeOnTheScreen();
   });
 });
 
@@ -542,8 +561,8 @@ describe('Care chat: finishing', () => {
     expect(screen.queryByRole('button', { name: 'Send' })).not.toBeOnTheScreen();
 
     const card = screen.getByTestId('finished-card');
-    expect(within(card).getByText('Care at home')).toBeOnTheScreen();
-    expect(within(card).getByText('Some care at home')).toBeOnTheScreen();
+    // The light's name and the engine's heading say the same thing on green.
+    expect(within(card).getAllByText('Care at home').length).toBeGreaterThan(0);
     expect(within(card).getByRole('button', { name: 'See the full result' })).toBeOnTheScreen();
     expect(screen.getByRole('button', { name: 'Start a new check-in' })).toBeOnTheScreen();
     // The notice stays.
@@ -585,14 +604,14 @@ describe('Care chat: finishing', () => {
     await fireEvent.press(screen.getByRole('button', { name: 'Start a new check-in' }));
 
     // The opening now recalls the check-in that was just finished.
-    await screen.findByText(/you told me: "a mild cold"/);
+    await screen.findByText(/you told me about Papa: "a mild cold"/);
     expect(screen.getByLabelText('Traffic light: still listening')).toBeOnTheScreen();
     expect(screen.getByTestId('composer-input')).toBeOnTheScreen();
     expect(userBubbles()).toHaveLength(0);
     expect(screen.queryByTestId('finished-card')).not.toBeOnTheScreen();
     expect(screen.getByLabelText('0 of 8 questions answered')).toBeOnTheScreen();
 
-    const checkins = await listCheckins(db);
+    const checkins = await allCheckins();
     expect(checkins).toHaveLength(2);
     expect(checkins.find((c) => c.id === finished.id)?.light).toBe('green');
     expect(checkins.find((c) => c.id !== finished.id)).toMatchObject({ endedAt: null, practice: true });
@@ -609,7 +628,7 @@ describe('Care chat: finishing', () => {
     await doublePress('Start a new check-in');
     await screen.findByText(/you told me/);
 
-    expect(await listCheckins(db)).toHaveLength(2);
+    expect(await allCheckins()).toHaveLength(2);
   });
 });
 
@@ -686,7 +705,7 @@ describe('Care chat: coming back to an unfinished check-in', () => {
     await screen.findByText(OPENING);
     expect(userBubbles()).toHaveLength(0);
     expect(screen.queryByText(questionText(0))).not.toBeOnTheScreen();
-    const checkins = await listCheckins(db);
+    const checkins = await allCheckins();
     expect(checkins).toHaveLength(2);
     expect(await getCheckin(db, old.id)).toMatchObject({ endedAt: null, light: null });
     expect((await messagesFor(db, old.id)).map((m) => m.role)).toEqual(['assistant', 'user', 'assistant']);
@@ -700,7 +719,7 @@ describe('Care chat: coming back to an unfinished check-in', () => {
 
     await screen.findByText(OPENING);
     expect(screen.queryByText('Continue your last check-in?')).not.toBeOnTheScreen();
-    expect(await listCheckins(db)).toHaveLength(1);
+    expect(await allCheckins()).toHaveLength(1);
   });
 
   it('replaces a smart check-in that has nothing said in it, rather than offering it', async () => {
@@ -727,7 +746,7 @@ describe('Care chat: coming back to an unfinished check-in', () => {
 
     await openChat('papa');
 
-    await screen.findByText(/you told me: "a mild cold"/);
+    await screen.findByText(/you told me about Papa: "a mild cold"/);
     expect(screen.queryByText('Continue your last check-in?')).not.toBeOnTheScreen();
   });
 });
@@ -738,7 +757,7 @@ describe('Care chat: when something goes wrong', () => {
 
     expect(await screen.findByText("We couldn't find this person.")).toBeOnTheScreen();
     expect(screen.queryByTestId('composer-input')).not.toBeOnTheScreen();
-    expect(await listCheckins(db)).toEqual([]);
+    expect(await allCheckins()).toEqual([]);
 
     await fireEvent.press(screen.getByRole('button', { name: 'Back' }));
 
@@ -827,7 +846,7 @@ describe('Care chat: navigation', () => {
     // It sits over the tabs, so there is no tab bar.
     expect(screen.queryByRole('tab', { name: 'Home' })).not.toBeOnTheScreen();
 
-    await fireEvent.press(screen.getByRole('button', { name: 'Wapas' }));
+    await fireEvent.press(screen.getByRole('button', { name: 'Back' }));
 
     await waitFor(() => expect(screen).toHavePathname('/chat'));
     expect(await screen.findByRole('header', { name: 'Who is unwell?' })).toBeOnTheScreen();
@@ -895,7 +914,7 @@ describe('Care chat: emergency buttons in the chat', () => {
 describe('Care chat: choosing the smart chat', () => {
   const CONSENT_TITLE = "Use Sukoon's smart chat?";
   const CONSENT_BODY =
-    "To understand free replies, Sukoon sends the conversation and your family member's health details (age, conditions, medicines, allergies) to an AI service called Groq. We take their name out of what we send. This applies to everyone in your family; you can change it in Settings.";
+    "Smart chat understands replies in your own words. To do that, Sukoon sends the conversation and your family member's details (relation, age, gender, conditions, medicines, allergies, family history, the last check-in, and the weather if it is on) to an AI service called Groq. Names of people in your family list are taken out first; please don't type other names. This applies to everyone in your family; you can change it in Settings.";
   const AI_BANNER = 'Smart chat by AI — not a doctor';
   const PRACTICE = 'Practice conversation — not a medical assessment';
   const AI_TAG = 'AI suggestion — not a medical assessment';
@@ -920,7 +939,7 @@ describe('Care chat: choosing the smart chat', () => {
       expect(screen.getByRole('button', { name: 'Use the practice chat' })).toBeOnTheScreen();
       // Nothing opened, saved or sent before the answer.
       expect(screen.queryByText(OPENING)).not.toBeOnTheScreen();
-      expect(await listCheckins(db)).toEqual([]);
+      expect(await allCheckins()).toEqual([]);
       expect(await getSetting(db, 'aiChat')).toBeNull();
       expect(mockSend).not.toHaveBeenCalled();
     });
@@ -946,7 +965,7 @@ describe('Care chat: choosing the smart chat', () => {
       expect(screen.queryByText(CONSENT_TITLE)).not.toBeOnTheScreen();
       expect(screen.getByText(AI_BANNER)).toBeOnTheScreen();
       expect(screen.queryByText(PRACTICE)).not.toBeOnTheScreen();
-      const [checkin] = await listCheckins(db);
+      const [checkin] = await allCheckins();
       expect(checkin.practice).toBe(false);
 
       modelSays(FIRST_QUESTION, ['A day', 'More']);
@@ -968,7 +987,7 @@ describe('Care chat: choosing the smart chat', () => {
       expect(await getSetting(db, 'aiChat')).toBe('off');
       expect(screen.getByText(PRACTICE)).toBeOnTheScreen();
       expect(screen.queryByText(AI_BANNER)).not.toBeOnTheScreen();
-      expect((await listCheckins(db))[0].practice).toBe(true);
+      expect((await allCheckins())[0].practice).toBe(true);
 
       await say('stomach ache');
       await screen.findByText(questionText(0));
@@ -998,7 +1017,7 @@ describe('Care chat: choosing the smart chat', () => {
 
       await waitFor(() => expect(screen).not.toHavePathname('/chat/papa'));
       expect(await getSetting(db, 'aiChat')).toBeNull();
-      expect(await listCheckins(db)).toEqual([]);
+      expect(await allCheckins()).toEqual([]);
       expect(mockSend).not.toHaveBeenCalled();
     });
 
@@ -1172,7 +1191,7 @@ describe('Care chat: choosing the smart chat', () => {
       // Written in Hinglish, so the finished card is in Hinglish.
       await screen.findByRole('button', { name: 'Poora nateeja dekhein' });
       const card = screen.getByTestId('finished-card');
-      expect(within(card).getByText('Turant')).toBeOnTheScreen();
+      expect(within(card).getByText('Turant madad ki zaroorat')).toBeOnTheScreen();
       expect(screen.getByText(AI_TAG)).toBeOnTheScreen();
       expect(screen.queryByText('Practice result')).not.toBeOnTheScreen();
       expect(mockSend).not.toHaveBeenCalled();
@@ -1254,7 +1273,7 @@ describe('Care chat: choosing the smart chat', () => {
         // The smart check-in stays as it was, unfinished, for History; the new one is practice.
         expect(await getCheckin(db, id)).toMatchObject({ endedAt: null, practice: false });
         expect(await messagesFor(db, id)).toHaveLength(trailing === undefined ? 3 : 4);
-        expect((await listCheckins(db)).map((c) => c.practice).sort()).toEqual([false, true]);
+        expect((await allCheckins()).map((c) => c.practice).sort()).toEqual([false, true]);
 
         // And the chat that opened is the practice chat all the way: still no call to the AI.
         await say('stomach ache');
@@ -1292,7 +1311,7 @@ describe('Care chat: choosing the smart chat', () => {
         await screen.findByText(OPENING);
         expect(screen.getByTestId('practice-banner')).toBeOnTheScreen();
         expect(await getCheckin(db, old)).toMatchObject({ endedAt: null, practice: false });
-        expect((await listCheckins(db)).map((c) => c.practice).sort()).toEqual([false, true]);
+        expect((await allCheckins()).map((c) => c.practice).sort()).toEqual([false, true]);
         expect(mockSend).not.toHaveBeenCalled();
       });
     });

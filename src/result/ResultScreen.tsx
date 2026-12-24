@@ -2,6 +2,7 @@ import { useRouter } from 'expo-router';
 
 import { setDoctorFeedback } from '../db/checkins';
 import { useDb } from '../db/DbProvider';
+import { useLang } from '../i18n';
 import { Screen } from '../ui/Screen';
 import { useFocusLoad } from '../ui/useFocusLoad';
 import { ResultProblem } from './ResultProblem';
@@ -16,7 +17,8 @@ import { loadResult } from './loadResult';
 export function ResultScreen({ checkinId }: { checkinId: string }) {
   const db = useDb();
   const router = useRouter();
-  const { data, error, loading, reload } = useFocusLoad(() => loadResult(db, checkinId), [db, checkinId]);
+  const lang = useLang();
+  const { data, error, loading, reload } = useFocusLoad(() => loadResult(db, checkinId, lang), [db, checkinId, lang]);
 
   // Normally there is a screen underneath to return to; a link straight to a result has none.
   const close = () => (router.canGoBack() ? router.back() : router.replace('/(tabs)/family'));

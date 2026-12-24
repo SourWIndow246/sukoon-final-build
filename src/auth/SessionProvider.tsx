@@ -2,11 +2,12 @@
 // sign in with Google (when this build offers it), sign out, and delete the account. Every error
 // thrown from here is already plain words a screen can show as it is.
 
-import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { AppState } from 'react-native';
 import type { SupabaseClient } from '@supabase/supabase-js';
 
 import { forgetAccountOnPhone } from '../account/forgetOnPhone';
+import { sweepPickerCache } from '../prescriptions/photos';
 import { clearGoogleCredentialState, isGoogleSignInAvailable, requestGoogleCredential } from './googleSignIn';
 import { isCode, isEmail, normaliseCode, normaliseEmail } from './emailRules';
 import { secureStorage } from './secureStorage';
@@ -110,6 +111,14 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       listening?.data.subscription.unsubscribe();
     };
   }, []);
+
+  // However someone leaves (log out, account deleted, session ended), the camera's copies of their
+  // prescriptions go too.
+  const lastUser = useRef<string | null>(null);
+  useEffect(() => {
+    if (lastUser.current !== null && userId === null) sweepPickerCache(undefined, 0);
+    lastUser.current = userId;
+  }, [userId]);
 
   // Supabase renews the access token on a timer; keep that to the time the app is on screen.
   useEffect(() => {

@@ -6,8 +6,6 @@ import { LanternRow } from './art/LanternRow';
 
 type MeterProps = {
   light: Light;
-  /** Not used any more: words and lamp are there from the first frame. Kept until its screen moves on. */
-  delayMs?: number;
   /** The language its words are in: the chat's, on a result. */
   lang?: Lang;
   /** Show the light coming on: only for a result that has just come, not one opened again. */

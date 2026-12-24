@@ -4,10 +4,11 @@ import { fireEvent, screen } from '@testing-library/react-native';
 
 import type { OpenDb } from '../../src/db/Db';
 import { listMembers, saveMember } from '../../src/db/members';
+import type { Lang } from '../../src/domain/types';
 import { LOAD_SAMPLE, REMOVE_SAMPLE, SAMPLE_LOADED, SAMPLE_REMOVED } from '../../src/settings/DemoSection';
 import { member } from '../db/fixtures';
 import { closeDb, freshDb } from '../screens/currentDb';
-import { renderScreens, tabRoutes } from '../screens/harness';
+import { layoutIn, renderScreens, tabRoutes } from '../screens/harness';
 
 jest.mock('../../src/db/DbProvider', () => jest.requireActual('../screens/currentDb').dbProviderMock);
 jest.mock('expo-file-system', () => jest.requireActual('../export/fakeFileSystem').fileSystemMock);
@@ -17,8 +18,8 @@ jest.mock('../../src/auth/SessionProvider', () => ({
 
 let db: OpenDb;
 
-async function openSettings() {
-  await renderScreens(tabRoutes, '/settings');
+async function openSettings(lang: Lang = 'English') {
+  await renderScreens({ ...tabRoutes, _layout: layoutIn(lang) }, '/settings');
   await screen.findByRole('header', { name: 'Settings' });
 }
 
@@ -36,10 +37,19 @@ describe('Settings: Demo', () => {
 
     await fireEvent.press(await screen.findByRole('button', { name: LOAD_SAMPLE }));
     expect(await screen.findByText(SAMPLE_LOADED)).toBeOnTheScreen();
-    expect(await listMembers(db)).toHaveLength(5);
+    expect(await listMembers(db)).toHaveLength(11);
 
     await fireEvent.press(await screen.findByRole('button', { name: REMOVE_SAMPLE }));
     expect(await screen.findByText(SAMPLE_REMOVED)).toBeOnTheScreen();
     expect(await listMembers(db)).toEqual([]);
+  });
+
+  it('makes the sample family in the language the app speaks', async () => {
+    await openSettings('Hindi');
+
+    await fireEvent.press(await screen.findByRole('button', { name: LOAD_SAMPLE }));
+    await screen.findByText(SAMPLE_LOADED);
+
+    expect((await listMembers(db)).map(({ name }) => name)).toContain('राजेश');
   });
 });

@@ -15,6 +15,7 @@ import { getMember } from '../db/members';
 import { conversationLanguage } from '../domain/language';
 import type { Lang, Member, TriageSuggestion } from '../domain/types';
 import type { CareEngine, EngineTurn } from '../engine/CareEngine';
+import { useLang } from '../i18n';
 import { currentWeather, type Weather } from '../weather/weather';
 import {
   addLateWeather,
@@ -155,19 +156,19 @@ type State = {
 /** One empty list, so "no buttons" is the same value from one render to the next. */
 const NO_OPTIONS: string[] = [];
 
-const INITIAL: State = {
+const initialState = (startLanguage: Lang): State => ({
   status: 'loading',
   kind: null,
   member: null,
   checkinId: null,
   messages: [],
   turn: null,
-  startLanguage: 'Hinglish',
+  startLanguage,
   error: null,
   busy: false,
   unsaved: false,
   resumable: null,
-};
+});
 
 /** What the actions read at the moment they run. State would be a render behind a quick second tap. */
 type Live = {
@@ -191,11 +192,11 @@ type Live = {
   kind: EngineKind | null;
 };
 
-const freshLive = (): Live => ({
+const freshLive = (startLanguage: Lang): Live => ({
   status: 'loading',
   member: null,
   checkinId: null,
-  startLanguage: 'Hinglish',
+  startLanguage,
   turn: null,
   said: [],
   red: false,
@@ -218,7 +219,14 @@ export function useCareChat(
   checkinId?: string,
 ): CareChat {
   const db = useDb();
-  const [state, setState] = useState<State>(INITIAL);
+  // What the app speaks, for an account that never chose a language. A ref: a change of language must
+  // not open the chat again.
+  const appLanguage = useLang();
+  const appLanguageRef = useRef(appLanguage);
+  useEffect(() => {
+    appLanguageRef.current = appLanguage;
+  }, [appLanguage]);
+  const [state, setState] = useState<State>(() => initialState(appLanguage));
 
   // The engine of the check-in on the screen; it is set when a check-in is shown.
   const engineRef = useRef<CareEngine | null>(null);
@@ -226,7 +234,7 @@ export function useCareChat(
   // A ref, not state: two taps in one frame must see the first already under way.
   const taskRef = useRef<Task | null>(null);
   const keyRef = useRef(0);
-  const live = useRef<Live>(freshLive());
+  const live = useRef<Live>(freshLive(appLanguage));
   // Which opening of the screen is current, so a slow answer for an earlier one (or one that
   // arrives after the screen has gone) never lands on the wrong chat.
   const run = useRef({ id: 0, alive: true });
@@ -338,12 +346,12 @@ export function useCareChat(
 
   const open = useCallback(
     async (runId: number) => {
-      live.current = freshLive();
-      patch(runId, INITIAL);
+      live.current = freshLive(appLanguageRef.current);
+      patch(runId, initialState(appLanguageRef.current));
       try {
         const member = await getMember(db, memberId);
         if (member === null) return setStatus(runId, 'missing');
-        patch(runId, { member, startLanguage: await readStartLanguage(db) });
+        patch(runId, { member, startLanguage: await readStartLanguage(db, appLanguageRef.current) });
 
         const opening = await openCheckin(
           db,
@@ -352,6 +360,7 @@ export function useCareChat(
           await chooseEngineKind(db),
           weatherSoon,
           checkinId,
+          appLanguageRef.current,
         );
         if (opening.kind === 'missing') return setStatus(runId, 'missing');
         if (opening.kind === 'ready') return show(runId, opening.session);
@@ -694,7 +703,7 @@ export function useCareChat(
         if (member === null || !(await saveWaitingRed(runId))) return;
         await beginAndShow(runId, task, async () => {
           // The language and the engine choice may have changed since this chat opened.
-          const startLanguage = await readStartLanguage(db);
+          const startLanguage = await readStartLanguage(db, appLanguageRef.current);
           const kind = await chooseEngineKind(db);
           return beginCheckin(db, member, makeEngineRef.current(kind), kind, startLanguage, await weatherSoon());
         });
@@ -710,7 +719,7 @@ export function useCareChat(
         const replyFailed = kind === 'ai' && pending?.kind === 'reply';
         if (member === null || red || (!resting && !replyFailed)) return;
         await beginAndShow(runId, task, async () => {
-          const startLanguage = await readStartLanguage(db);
+          const startLanguage = await readStartLanguage(db, appLanguageRef.current);
           // The weather this began in, or else a new lookup.
           const began = openId === null ? null : await getCheckin(db, openId);
           const weather = began?.weather ?? (await weatherSoon());

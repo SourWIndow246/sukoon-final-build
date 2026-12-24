@@ -16,9 +16,9 @@ import { RouteGuard } from '../src/auth/RouteGuard';
 import { SessionProvider, useSession } from '../src/auth/SessionProvider';
 import { DbProvider } from '../src/db/DbProvider';
 import { takeFreshStart } from '../src/db/open';
-import { LanguageProvider, LanguageSync } from '../src/i18n';
+import { LanguageProvider, LanguageSync, useLang } from '../src/i18n';
+import { couldNotOpen, logOut, openAgain, startedFresh } from '../src/i18n/startupCopy';
 import { PhotoSweep } from '../src/prescriptions/PhotoSweep';
-import { SIGN_OUT } from '../src/settings/settingsCopy';
 import { ThemeProvider, useTheme } from '../src/theme/ThemeProvider';
 import { ThemeSync } from '../src/theme/ThemeSync';
 import { tokens } from '../src/theme/tokens';
@@ -26,6 +26,7 @@ import { Button } from '../src/ui/Button';
 import { Screen } from '../src/ui/Screen';
 import { Text } from '../src/ui/Text';
 import { ToastProvider, useToast } from '../src/ui/Toast';
+import { useReduceMotion } from '../src/ui/useReduceMotion';
 
 // Keep the splash screen up until the fonts are ready so text never flashes in a fallback face.
 SplashScreen.preventAutoHideAsync();
@@ -46,9 +47,10 @@ const fonts = {
  */
 function FreshStartNotice({ userId }: { userId: string }) {
   const toast = useToast();
+  const lang = useLang();
   useEffect(() => {
-    if (takeFreshStart(userId)) toast.show("We couldn't open old data on this phone, so Sukoon started fresh.");
-  }, [toast, userId]);
+    if (takeFreshStart(userId)) toast.show(startedFresh(lang)); // true only the first time it is asked
+  }, [lang, toast, userId]);
   return null;
 }
 
@@ -76,12 +78,17 @@ function guardScreen({ route, children }: { route: { name: string }; children: R
 
 function ThemedRoot() {
   const { c, mode } = useTheme();
+  const reduced = useReduceMotion();
   return (
     <GestureHandlerRootView style={[styles.root, { backgroundColor: c.bg }]}>
       <StatusBar style={mode === 'dark' ? 'light' : 'dark'} />
       <AccountDb>
         <Stack
-          screenOptions={{ headerShown: false, contentStyle: { backgroundColor: c.bg } }}
+          screenOptions={{
+            headerShown: false,
+            contentStyle: { backgroundColor: c.bg },
+            animation: reduced ? 'none' : 'default',
+          }}
           screenLayout={guardScreen}
         >
           {/* Adding or editing a family member opens over the screen that asked for it. */}
@@ -124,6 +131,7 @@ export default function RootLayout() {
 /** What the error boundary shows: plain words, then try again or log out. */
 function StartupProblem({ retry }: { retry: () => Promise<void> }) {
   const { signOut } = useSession();
+  const lang = useLang();
   const [leaving, setLeaving] = useState(false);
 
   async function leave() {
@@ -141,10 +149,10 @@ function StartupProblem({ retry }: { retry: () => Promise<void> }) {
     <Screen>
       <View style={styles.problem}>
         <Text variant="title" accessibilityRole="header">
-          Something went wrong opening Sukoon.
+          {couldNotOpen(lang)}
         </Text>
-        <Button label="Try again" disabled={leaving} onPress={() => void retry()} />
-        <Button label={SIGN_OUT} variant="secondary" loading={leaving} onPress={() => void leave()} />
+        <Button label={openAgain(lang)} disabled={leaving} onPress={() => void retry()} />
+        <Button label={logOut(lang)} variant="secondary" loading={leaving} onPress={() => void leave()} />
       </View>
     </Screen>
   );
@@ -153,8 +161,7 @@ function StartupProblem({ retry }: { retry: () => Promise<void> }) {
 /**
  * Shown in place of the whole app when something below the root layout throws while drawing, such
  * as the account's database failing to open (DbProvider throws for exactly this). It replaces the
- * layout and so its providers, which is why it brings its own language, theme and
- * session.
+ * layout and so its providers, which is why it brings its own language, theme and session.
  */
 export function ErrorBoundary({ retry }: ErrorBoundaryProps) {
   useEffect(() => {

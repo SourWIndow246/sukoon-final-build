@@ -4,7 +4,7 @@
 import { fireEvent, screen, waitFor, within } from '@testing-library/react-native';
 
 import type { OpenDb } from '../../src/db/Db';
-import { finishCheckin, setComplaint, startCheckin } from '../../src/db/checkins';
+import { addMessage, finishCheckin, setComplaint, startCheckin } from '../../src/db/checkins';
 import { saveMember } from '../../src/db/members';
 import { ids, member, suggestion } from '../db/fixtures';
 import { closeDb, freshDb } from './currentDb';
@@ -89,14 +89,16 @@ describe('Home recent check-ins', () => {
     expect(within(rows[1]).getByText('Urgent')).toBeOnTheScreen();
     expect(within(rows[2]).getByText('Acidity')).toBeOnTheScreen();
     expect(within(rows[2]).getByText('20 days ago')).toBeOnTheScreen();
-    expect(within(rows[2]).getByText('Observe')).toBeOnTheScreen();
+    expect(within(rows[2]).getByText('Watch closely')).toBeOnTheScreen();
     expect(screen.queryByText('Cough at night')).not.toBeOnTheScreen();
     expect(screen.queryByText('No check-ins yet')).not.toBeOnTheScreen();
   });
 
   it('marks a practice check-in as practice, and one still open as in progress', async () => {
     await checkin('papa', 2, 'Fever', 'green', true);
-    await startCheckin(db, 'dadi', false, { newId: ids('open'), now: () => daysAgo(0) });
+    const open = { newId: ids('open'), now: () => daysAgo(0) };
+    const id = await startCheckin(db, 'dadi', false, open);
+    await addMessage(db, id, { role: 'user', text: 'Hello' }, open); // one with nothing said is not listed
     await renderHome();
 
     const rows = await screen.findAllByTestId('recent-checkin');

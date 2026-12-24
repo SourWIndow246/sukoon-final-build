@@ -29,7 +29,7 @@ const deps = { newId: () => 'new-id', now: () => '2026-10-29T09:30:00.000Z' };
 
 describe('suggestion lists', () => {
   it('offers the common conditions, allergies and family flags', () => {
-    expect(CONDITION_SUGGESTIONS).toEqual(['Diabetes', 'BP', 'Thyroid', 'Asthma', 'Heart disease', 'Fatty liver']);
+    expect(CONDITION_SUGGESTIONS).toEqual(['Diabetes', 'High BP', 'Thyroid', 'Asthma', 'Heart disease', 'Fatty liver']);
     expect(ALLERGY_SUGGESTIONS).toEqual(['Penicillin', 'Sulfa', 'Peanuts', 'Dust', 'Lactose']);
     expect(FAMILY_FLAGS).toEqual([
       'diabetes',
@@ -50,6 +50,8 @@ describe('suggestion lists', () => {
       'Dada',
       'Nani',
       'Nana',
+      'Brother',
+      'Sister',
       'Son',
       'Daughter',
       'Husband',

@@ -94,7 +94,7 @@ describe('Result screen: a finished check-in', () => {
 
     expect(await screen.findByRole('button', { name: 'Call 112' })).toBeOnTheScreen();
     expect(screen.getByRole('button', { name: 'Nearest emergency department' })).toBeOnTheScreen();
-    expect(screen.getByRole('header', { name: 'Get urgent medical help' })).toBeOnTheScreen();
+    expect(screen.getByRole('header', { name: 'Get urgent help now' })).toBeOnTheScreen();
     expect(screen.getByRole('header', { name: 'What to take along' })).toBeOnTheScreen();
   });
 

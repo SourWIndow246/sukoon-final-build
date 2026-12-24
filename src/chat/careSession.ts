@@ -8,6 +8,7 @@ import { answeredCount } from '../../supabase/functions/_shared/careChat';
 import {
   addMessage,
   deleteCheckin,
+  deleteIfNothingSaid,
   finishCheckin,
   getCheckin,
   lastFinishedFor,
@@ -29,19 +30,18 @@ import { detectLanguage } from '../domain/language';
 import { QUESTION_COUNT } from '../domain/questions';
 import type { Lang, Member } from '../domain/types';
 import { hasSelfHarmWords, hasUrgentWords } from '../domain/urgent';
+import { isLang } from '../i18n/say';
 import { AI_EXPECTED, type CareContext, type CareEngine, type EngineTurn } from '../engine/CareEngine';
 import type { Weather } from '../weather/weather';
 import type { EngineKind } from './engineChoice';
 
-const LANGUAGES: readonly string[] = ['English', 'Hindi', 'Hinglish'] satisfies Lang[];
-
-/** What a conversation starts in when the person has not chosen a language. */
-const DEFAULT_LANGUAGE: Lang = 'Hinglish';
-
-/** The language chosen in Settings, or Hinglish when none was chosen or the value is not one we know. */
-export async function readStartLanguage(db: Db): Promise<Lang> {
+/**
+ * The language a conversation starts in: the one saved for this account, or the one the app is speaking
+ * (`appLanguage`, from useLang) when none was saved or the value is not one we know.
+ */
+export async function readStartLanguage(db: Db, appLanguage: Lang = 'English'): Promise<Lang> {
   const saved = await getSetting(db, 'language');
-  return saved !== null && LANGUAGES.includes(saved) ? (saved as Lang) : DEFAULT_LANGUAGE;
+  return isLang(saved) ? saved : appLanguage;
 }
 
 /** One line of the conversation, as the screen needs it. */
@@ -517,6 +517,7 @@ export async function carryOnInPractice(
  * `checkinId` asks for one check-in in particular (a row in History). It is offered if it is this
  * member's and still open; a smart one that may not be carried on comes back to be read only, and one
  * that has meanwhile ended comes back with its result. Otherwise it is as if none was asked for.
+ * `appLanguage` is what the app is speaking, for an account with no language saved.
  */
 export async function openCheckin(
   db: Db,
@@ -525,11 +526,12 @@ export async function openCheckin(
   newKind: EngineKind,
   weatherNow: () => Promise<Weather | null> = async () => null,
   checkinId?: string,
+  appLanguage: Lang = 'English',
 ): Promise<Opening> {
   const member = await getMember(db, memberId);
   if (member === null) return { kind: 'missing' };
 
-  const startLanguage = await readStartLanguage(db);
+  const startLanguage = await readStartLanguage(db, appLanguage);
   const begin = async () =>
     beginCheckin(db, member, makeEngine(newKind), newKind, startLanguage, await weatherNow());
 
@@ -558,6 +560,6 @@ export async function openCheckin(
   // Nothing was said, so there is nothing to carry on. Replace it with a fresh one: dated from now,
   // and opening with today's weather, latest prescription and language, which may have changed since
   // the chat was first opened. Opening and closing the chat still never piles up empty check-ins.
-  await deleteCheckin(db, unfinished.id);
+  await deleteIfNothingSaid(db, unfinished.id);
   return { kind: 'ready', session: await begin() };
 }

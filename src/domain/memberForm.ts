@@ -10,7 +10,7 @@ import { pick } from './language';
 import type { Gender, Lang, Member, MemberKind, ParentKind } from './types';
 
 /** Quick picks for the lists, as in the spec. Medicines get none: there is no short common list. */
-export const CONDITION_SUGGESTIONS = ['Diabetes', 'BP', 'Thyroid', 'Asthma', 'Heart disease', 'Fatty liver'];
+export const CONDITION_SUGGESTIONS = ['Diabetes', 'High BP', 'Thyroid', 'Asthma', 'Heart disease', 'Fatty liver'];
 export const ALLERGY_SUGGESTIONS = ['Penicillin', 'Sulfa', 'Peanuts', 'Dust', 'Lactose'];
 
 /** Conditions that can run in a family. Stored as written here; the screen capitalises them. */
@@ -31,6 +31,8 @@ export const QUICK_RELATIONS = [
   'Dada',
   'Nani',
   'Nana',
+  'Brother',
+  'Sister',
   'Son',
   'Daughter',
   'Husband',

@@ -10,6 +10,7 @@ import { SessionProvider, useSession } from '../../src/auth/SessionProvider';
 import { secureStorage } from '../../src/auth/secureStorage';
 import { AUTH_STORAGE_KEY } from '../../src/auth/supabase';
 import { forgetAccountOnPhone } from '../../src/account/forgetOnPhone';
+import { sweepPickerCache } from '../../src/prescriptions/photos';
 import {
   clearGoogleCredentialState,
   isGoogleSignInAvailable,
@@ -38,6 +39,7 @@ jest.mock('../../src/auth/googleSignIn', () => ({
   clearGoogleCredentialState: jest.fn(),
 }));
 jest.mock('react-native-url-polyfill/auto', () => ({}));
+jest.mock('../../src/prescriptions/photos', () => ({ sweepPickerCache: jest.fn() }));
 jest.mock('../../src/auth/secureStorage', () => ({
   secureStorage: { getItem: jest.fn(), setItem: jest.fn(), removeItem: jest.fn() },
 }));
@@ -410,6 +412,26 @@ describe('Google sign-in', () => {
 
     await expect(view.result.current.signInWithGoogle()).rejects.toThrow(NOT_SET_UP);
     expect(pick).not.toHaveBeenCalled();
+  });
+});
+
+describe("the camera's copies of prescriptions", () => {
+  it('go when someone leaves, however they leave, and not before', async () => {
+    savedSession('user-1');
+    const view = await mountSession();
+    expect(sweepPickerCache).not.toHaveBeenCalled();
+
+    await act(async () => listener('SIGNED_OUT', null));
+
+    expect(view.result.current.userId).toBeNull();
+    expect(sweepPickerCache).toHaveBeenCalledTimes(1);
+    expect(sweepPickerCache).toHaveBeenCalledWith(undefined, 0); // all of them, however new
+  });
+
+  it('are left alone when nobody was signed in', async () => {
+    await mountSession();
+
+    expect(sweepPickerCache).not.toHaveBeenCalled();
   });
 });
 

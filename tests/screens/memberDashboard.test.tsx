@@ -9,7 +9,7 @@ import { fireEvent, screen, waitFor, within } from '@testing-library/react-nativ
 
 import Family from '../../app/(tabs)/family';
 import MemberDashboard from '../../app/member/[id]';
-import { finishCheckin, setComplaint, startCheckin } from '../../src/db/checkins';
+import { addMessage, finishCheckin, setComplaint, startCheckin } from '../../src/db/checkins';
 import type { OpenDb } from '../../src/db/Db';
 import { saveMember } from '../../src/db/members';
 import { addPrescription } from '../../src/db/prescriptions';
@@ -71,7 +71,10 @@ async function checkin(
 ): Promise<string> {
   const id = `c-${memberId}-${days}`;
   await startCheckin(db, memberId, practice, { newId: () => id, now: () => daysAgo(days) });
-  if (complaint !== '') await setComplaint(db, id, complaint);
+  if (complaint !== '') {
+    await addMessage(db, id, { role: 'user', text: complaint }, { newId: () => `m-${id}`, now: () => daysAgo(days) });
+    await setComplaint(db, id, complaint);
+  }
   if (light !== null) {
     const ended = { newId: () => id, now: () => daysAgo(Math.max(days - 1, 0)) };
     await finishCheckin(db, id, suggestion(light, { practice }), ended);
@@ -158,7 +161,9 @@ describe('The header', () => {
   it('shows a large face, the name, and the age and relation', async () => {
     await openDashboard();
 
-    const face = screen.getByRole('image', { name: /^Face 3/ });
+    const face = screen.getByTestId('face-avatar', { includeHiddenElements: true });
+    // Silent for a screen reader: the name is written beside it.
+    expect(within(face).queryByRole('image')).toBeNull();
     expect(StyleSheet.flatten(face.props.style).width).toBeGreaterThanOrEqual(tokens.touch * 2);
     expect(screen.getByRole('header', { name: 'Papa' })).toBeOnTheScreen();
     expect(screen.getByText('62 years · Father')).toBeOnTheScreen();
@@ -379,7 +384,7 @@ describe('Recent check-ins', () => {
     const [green, yellow, red, open] = screen.getAllByTestId('checkin-row');
     expect(within(green).getByText('Care at home')).toBeOnTheScreen();
     expect(within(green).getByTestId('checkin-dot')).toHaveStyle({ backgroundColor: dark.green });
-    expect(within(yellow).getByText('Observe')).toBeOnTheScreen();
+    expect(within(yellow).getByText('Watch closely')).toBeOnTheScreen();
     expect(within(yellow).getByTestId('checkin-dot')).toHaveStyle({ backgroundColor: dark.yellow });
     expect(within(red).getByText('Urgent')).toBeOnTheScreen();
     expect(within(red).getByTestId('checkin-dot')).toHaveStyle({ backgroundColor: dark.red });
