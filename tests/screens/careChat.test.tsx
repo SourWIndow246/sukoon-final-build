@@ -3,7 +3,7 @@
 // its place and the tests check where "See the full result" sent the user.
 
 import { AccessibilityInfo, Linking, ScrollView, StyleSheet, Text as NativeText } from 'react-native';
-import { useLocalSearchParams } from 'expo-router';
+import { router, useLocalSearchParams } from 'expo-router';
 import * as Speech from 'expo-speech';
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react-native';
 
@@ -29,6 +29,7 @@ import { tokens } from '../../src/theme/tokens';
 
 import { member } from '../db/fixtures';
 import { keyboard, onAndroid } from '../ui/keyboardEvents';
+import { recognition, resetRecognition } from '../voice/fakeRecognition';
 import { closeDb, freshDb } from './currentDb';
 import { layoutIn, renderScreens, tabRoutes } from './harness';
 
@@ -1386,5 +1387,200 @@ describe('Care chat: choosing the smart chat', () => {
         expect(mockSend).not.toHaveBeenCalled();
       });
     });
+  });
+});
+
+let made = 0;
+/** For a check-in that was begun some time ago. */
+const at = (iso: string) => ({ now: () => iso, newId: () => `old-${++made}` });
+
+/** Every word a person can see, in order. */
+function wordsOnScreen(): string[] {
+  const found: string[] = [];
+  const walk = (node: unknown): void => {
+    if (typeof node === 'string') found.push(node);
+    else if (Array.isArray(node)) node.forEach(walk);
+    else if (node !== null && typeof node === 'object') walk((node as { children?: unknown }).children);
+  };
+  walk(screen.toJSON());
+  return found.filter((text) => text.trim() !== '');
+}
+const inHindi = { ...routes, _layout: layoutIn('Hindi') };
+
+describe('Care chat: while it opens', () => {
+  it('shows who it is about, a way back and the typing dots, and never an empty page', async () => {
+    let open: () => void = () => undefined;
+    const gate = new Promise<void>((resolve) => (open = resolve));
+    const start = PracticeEngine.prototype.start;
+    jest.spyOn(PracticeEngine.prototype, 'start').mockImplementationOnce(async function (this: PracticeEngine, ctx) {
+      await gate;
+      return start.call(this, ctx);
+    });
+
+    await openChat('papa');
+
+    expect(await screen.findByRole('header', { name: 'Papa' })).toBeOnTheScreen();
+    expect(screen.getByRole('button', { name: 'Back' })).toBeOnTheScreen();
+    expect(screen.getByLabelText('Sukoon is writing…')).toBeOnTheScreen();
+    expect(screen.getByText(STILL_LISTENING)).toBeOnTheScreen();
+
+    await act(async () => open());
+    expect(await screen.findByText(OPENING)).toBeOnTheScreen();
+    expect(screen.queryByLabelText('Sukoon is writing…')).toBeNull();
+  });
+});
+
+describe('Care chat: one check-in in particular, from History', () => {
+  async function leave(practice: boolean, complaint: string, startedAt?: string) {
+    const id = await startCheckin(db, 'papa', practice, startedAt === undefined ? undefined : at(startedAt));
+    await addMessage(db, id, { role: 'assistant', text: OPENING });
+    await addMessage(db, id, { role: 'user', text: complaint });
+    await setComplaint(db, id, complaint);
+    return id;
+  }
+
+  it('offers the one that was tapped, not the newest', async () => {
+    const older = await leave(true, 'back pain', '2026-10-01T10:00:00.000Z');
+    await leave(true, 'cough', '2026-10-20T10:00:00.000Z');
+    await setSetting(db, 'language', 'English');
+
+    await renderScreens(routes, `/chat/papa?checkin=${older}`);
+
+    expect(await screen.findByText('“back pain”')).toBeOnTheScreen();
+    expect(screen.queryByText('“cough”')).toBeNull();
+    // Its answers may be out of date by now, so the day is there in full.
+    expect(screen.getByText(/1 Oct 2026/)).toBeOnTheScreen();
+    expect(screen.getByText('This was a while ago. If things have changed, start again.')).toBeOnTheScreen();
+  });
+
+  it('shows a smart one to read while the smart chat is off, sends nothing, and starts a new one', async () => {
+    const id = await leave(false, 'back pain');
+    await setSetting(db, 'language', 'English');
+    await setSetting(db, 'aiChat', 'off');
+
+    await renderScreens(routes, `/chat/papa?checkin=${id}`);
+
+    expect(await screen.findByLabelText('You: back pain')).toBeOnTheScreen();
+    expect(screen.getByText(/You can read this smart chat/)).toBeOnTheScreen();
+    expect(screen.queryByTestId('composer-input')).toBeNull();
+
+    await fireEvent.press(screen.getByRole('button', { name: 'Start a new check-in' }));
+    expect(await screen.findByTestId('composer-input')).toBeOnTheScreen();
+    expect(screen.getByTestId('practice-banner')).toBeOnTheScreen();
+    expect(mockSend).not.toHaveBeenCalled();
+  });
+});
+
+describe('Care chat: changing an answer', () => {
+  it('asks the question again and forgets the answer to it', async () => {
+    await openPapa();
+    await say('stomach ache');
+    await screen.findByText(questionText(0));
+    await tap('Not sure');
+    await screen.findByText(questionText(1));
+
+    await fireEvent.press(await screen.findByRole('button', { name: 'Change my last answer' }));
+
+    await waitFor(() => expect(screen.queryByText(questionText(1))).toBeNull());
+    expect(await lateEnough('None of these')).not.toBeSelected();
+    expect(screen.queryByLabelText('You: Not sure')).toBeNull();
+    expect(screen.getByText('0 of 8 questions answered')).toBeOnTheScreen();
+
+    await tap('None of these');
+    expect(await screen.findByText(questionText(1))).toBeOnTheScreen();
+  });
+});
+
+describe('Care chat: a double tap', () => {
+  it('opens the result once, so one Back returns to the chat', async () => {
+    await openPapa();
+    await say('he cannot breathe');
+    await screen.findByRole('button', { name: 'See the full result' });
+
+    await doublePress('See the full result');
+    await screen.findByText(/^Result stand-in for/);
+    await act(async () => router.back());
+
+    expect(screen).toHavePathname('/chat/papa');
+  });
+});
+
+describe('Care chat: speaking', () => {
+  const FIRST_NOTE = /Voice typing uses Google's speech service/;
+
+  beforeEach(() => {
+    resetRecognition();
+    recognition.available = true;
+  });
+  afterEach(() => resetRecognition());
+
+  it('says where the voice goes in the thread, the first time only', async () => {
+    const first = await openPapa();
+    await fireEvent.press(screen.getByRole('button', { name: 'Speak' }));
+    const note = await within(screen.getByTestId('chat-thread')).findByText(FIRST_NOTE);
+    expect(note).toBeOnTheScreen();
+    await first.unmount();
+
+    await openPapa();
+    await fireEvent.press(screen.getByRole('button', { name: 'Speak' }));
+    await screen.findByRole('button', { name: 'Stop' });
+    expect(screen.queryByText(FIRST_NOTE)).toBeNull();
+  });
+
+  it('says how to allow the microphone, with the way to the phone\'s settings', async () => {
+    recognition.permission = false;
+    const settings = jest.spyOn(Linking, 'openSettings').mockResolvedValue(undefined);
+    await openPapa();
+
+    await fireEvent.press(screen.getByRole('button', { name: 'Speak' }));
+
+    expect(await screen.findByText(/Turn it on in your phone's settings/)).toBeOnTheScreen();
+    await fireEvent.press(screen.getByRole('button', { name: 'Open phone settings' }));
+    expect(settings).toHaveBeenCalled();
+  });
+});
+
+describe('Care chat: in Hindi from end to end', () => {
+  // Fixed English that the product requires word for word, and the name as the family wrote it.
+  const FIXED = /Practice conversation — not a medical assessment|Practice result|Papa/g;
+  const latin = () => wordsOnScreen().filter((text) => /[A-Za-z]{2,}/.test(text.replace(FIXED, '')));
+
+  it('has no English left on the chat, its questions or a red result', async () => {
+    await renderScreens(inHindi, '/chat/papa');
+    await screen.findByTestId('composer-input');
+    expect(latin()).toEqual([]);
+
+    await say('पेट में दर्द है');
+    await screen.findByText(questionBanks.Hindi[0].message);
+    expect(latin()).toEqual([]);
+
+    await say('साँस नहीं आ रही');
+    expect(within(await screen.findByTestId('emergency-bar')).getByRole('button', { name: '112 पर कॉल करें' })).toBeOnTheScreen();
+    expect(latin()).toEqual([]);
+  });
+
+  it('has none when an unfinished check-in is waiting, or the person is not found', async () => {
+    const id = await startCheckin(db, 'papa', true, at('2026-10-01T10:00:00.000Z'));
+    await addMessage(db, id, { role: 'user', text: 'पेट में दर्द' });
+    await setComplaint(db, id, 'पेट में दर्द');
+    const first = await renderScreens(inHindi, '/chat/papa');
+    await screen.findByText('पिछली बातचीत आगे बढ़ाएँ?');
+    expect(latin()).toEqual([]);
+    await first.unmount();
+
+    await renderScreens(inHindi, '/chat/nobody');
+    await screen.findByText('यह व्यक्ति नहीं मिला।');
+    expect(screen.getByRole('button', { name: 'इमरजेंसी हो तो 112 पर कॉल करें' })).toBeOnTheScreen();
+    expect(latin()).toEqual([]);
+  });
+
+  it('asks about the smart chat in the language of the app', async () => {
+    mockSupabase.mockReturnValue({} as ReturnType<typeof getSupabase>);
+    mockUser.mockResolvedValue('user-1');
+    await renderScreens(inHindi, '/chat/papa');
+
+    expect(await screen.findByText('सुकून की स्मार्ट चैट इस्तेमाल करें?')).toBeOnTheScreen();
+    expect(screen.getByRole('button', { name: 'हाँ, इजाज़त है' })).toBeOnTheScreen();
+    expect(screen.getByText('यह इसी फ़ोन पर रहती है, AI को कुछ नहीं भेजती।')).toBeOnTheScreen();
   });
 });

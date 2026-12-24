@@ -2,15 +2,16 @@
 // face opens a care chat about that person. The chat itself is tested in careChat.test.tsx, so a
 // stand-in route takes its place here and the tests check where the tap sent the user.
 
-import { Text as NativeText } from 'react-native';
-import { useLocalSearchParams } from 'expo-router';
-import { fireEvent, screen, waitFor } from '@testing-library/react-native';
+import { Dimensions, Text as NativeText } from 'react-native';
+import { router, useLocalSearchParams } from 'expo-router';
+import { act, fireEvent, screen, waitFor } from '@testing-library/react-native';
 
+import { perBranch } from '../../src/chat/FaceBranch';
 import type { OpenDb } from '../../src/db/Db';
 import { saveMember } from '../../src/db/members';
 import { member } from '../db/fixtures';
 import { closeDb, freshDb } from './currentDb';
-import { renderScreens, tabRoutes } from './harness';
+import { layoutIn, renderScreens, tabRoutes } from './harness';
 
 jest.mock('../../src/db/DbProvider', () => jest.requireActual('./currentDb').dbProviderMock);
 
@@ -162,5 +163,63 @@ describe('Care chat tab: nobody added yet', () => {
     await fireEvent.press(screen.getByRole('button', { name: 'Try again' }));
 
     expect(await screen.findByRole('button', { name: /^Papa/ })).toBeOnTheScreen();
+  });
+});
+
+describe('Care chat tab: for everyone', () => {
+  const before = Dimensions.get('window');
+  afterEach(() => act(async () => Dimensions.set({ window: before })));
+
+  it.each([
+    ['Hindi', 'किसकी तबीयत ठीक नहीं है?', 'बात शुरू करने के लिए चेहरे पर टैप करें।', 'पर्ची जोड़ें', 'Papa, 62 साल, शुगर (डायबिटीज़)'],
+    ['Hinglish', 'Kiski tabiyat theek nahi hai?', 'Baat shuru karne ke liye chehre par tap karein.', 'Parchi jodein', /^Papa, 62 saal/],
+  ] as const)('speaks %s', async (lang, title, line, prescription, papa) => {
+    await saveMember(db, member({ id: 'papa', name: 'Papa', age: 62, face: 2, conditions: ['Diabetes'] }));
+    await renderScreens({ ...routes, _layout: layoutIn(lang) }, '/chat');
+
+    expect(await screen.findByRole('button', { name: papa })).toBeOnTheScreen();
+    expect(screen.getByRole('header', { name: title })).toBeOnTheScreen();
+    expect(screen.getByText(line)).toBeOnTheScreen();
+    expect(screen.getByRole('button', { name: prescription })).toBeOnTheScreen();
+  });
+
+  it('gives a baby\'s age in months', async () => {
+    await saveMember(db, member({ id: 'baby', name: 'Tara', age: 0, ageMonths: 8, face: 0, kind: 'Child' }));
+    await renderChatTab();
+    expect(await screen.findByRole('button', { name: 'Tara, 8 months' })).toBeOnTheScreen();
+  });
+
+  it('puts each person on a line of their own when text is large', async () => {
+    await act(async () => Dimensions.set({ window: { ...before, width: 320, fontScale: Math.fround(1.3) } }));
+    await saveMember(db, member({ id: 'papa', name: 'Papa', age: 62, face: 2 }));
+    await saveMember(db, member({ id: 'dadi', name: 'Dadi', age: 84, face: 7 }));
+    await renderChatTab();
+
+    expect(await screen.findByTestId('face-tile-papa')).toBeOnTheScreen();
+    expect(screen.queryByTestId('branch', { includeHiddenElements: true })).toBeNull();
+    const dadi = screen.getByRole('button', { name: 'Dadi, 84 years' });
+    expect(dadi.props.accessibilityHint).toBe('Starts a care chat about them.');
+  });
+
+  it('opens one chat for a double tap, whoever the second tap lands on', async () => {
+    await saveMember(db, member({ id: 'papa', name: 'Papa', age: 62, face: 2 }));
+    await saveMember(db, member({ id: 'dadi', name: 'Dadi', age: 84, face: 7 }));
+    await renderChatTab();
+    const faces = await screen.findAllByRole('button', { name: /years/ });
+
+    await act(async () => {
+      for (const face of faces) (face.props.onClick as (event: unknown) => void)({ currentTarget: face, target: face, nativeEvent: {} });
+    });
+    await screen.findByText(/^Chat stand-in/);
+    await act(async () => router.back());
+
+    expect(screen).toHavePathname('/chat');
+  });
+});
+
+describe('perBranch', () => {
+  it('is two on every phone and more on a tablet', () => {
+    expect([320, 360, 412].map(perBranch)).toEqual([2, 2, 2]);
+    expect(perBranch(800)).toBeGreaterThan(3);
   });
 });

@@ -198,7 +198,15 @@ describe('ChatThread scrolling to the question', () => {
     expect(scrollTarget({ questionY: 420, buttons: true })).toEqual({ y: 412 });
   });
 
-  it('goes to the end for anything else: a question answered in words, or a result', () => {
+  it('brings the top of the finished card into view, not its last button', () => {
+    expect(scrollTarget({ questionY: 420, buttons: false, finished: true, resultY: 900 })).toEqual({ y: 892 });
+  });
+
+  it('waits until the finished card has been laid out', () => {
+    expect(scrollTarget({ questionY: 420, buttons: false, finished: true })).toBe('wait');
+  });
+
+  it('goes to the end for anything else: a question answered in words', () => {
     expect(scrollTarget({ questionY: 420, buttons: false })).toBe('end');
     expect(scrollTarget({ questionY: null, buttons: false })).toBe('end');
   });
