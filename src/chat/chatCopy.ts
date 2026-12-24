@@ -113,6 +113,16 @@ export function couldNotSave(lang: Lang): string {
   );
 }
 
+/** "Change my last answer" did not work: the answer is as it was, and nothing was sent. */
+export function couldNotUndo(lang: Lang): string {
+  return pick(
+    lang,
+    'Your answer was not changed. Please try again.',
+    'आपका जवाब नहीं बदला। फिर से कोशिश करें।',
+    'Aapka jawab nahi badla. Phir se koshish karein.',
+  );
+}
+
 /** Sukoon could not answer. Only the smart chat needs the internet, so only it says to check. */
 export function couldNotReply(lang: Lang, smart: boolean): string {
   return smart
@@ -263,6 +273,15 @@ export function nobodyYetBody(lang: Lang): string {
     'जिनका ध्यान रखते हैं, उन्हें जोड़ें। फिर सुकून उनका हाल पूछेगा।',
     'Jinka dhyan rakhte hain, unhe jodein. Phir Sukoon unka haal poochhega.',
   );
+}
+
+/** The same place when there is family saved, but nobody a check-in can be about. */
+export function addSomeoneYouLookAfter(lang: Lang): string {
+  return pick(lang, 'Add someone you look after', 'जिनका ध्यान रखते हैं, उन्हें जोड़ें', 'Jinka dhyan rakhte hain, unhe jodein');
+}
+
+export function thenSukoonAsks(lang: Lang): string {
+  return pick(lang, 'Sukoon can then ask how they feel.', 'फिर सुकून उनका हाल पूछेगा।', 'Phir Sukoon unka haal poochhega.');
 }
 
 export function addSomeone(lang: Lang): string {

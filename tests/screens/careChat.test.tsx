@@ -12,6 +12,7 @@ import { sendCareChat } from '../../src/ai/careChatClient';
 import { getSupabase, readCachedUserId } from '../../src/auth/supabase';
 import {
   addMessage,
+  deleteIfNothingSaid,
   getCheckin,
   listCheckins,
   messagesFor,
@@ -966,6 +967,32 @@ describe('Care chat: emergency buttons in the chat', () => {
     expect((await listCheckins(db))[0]).toMatchObject({ light: 'red' });
   });
 
+  it('never loses a red that could not be saved, even if its check-in is replaced meanwhile', async () => {
+    await openPapa();
+    const [{ id }] = await allCheckins();
+    const real = db.run.bind(db);
+    const run = jest.spyOn(db, 'run').mockImplementation(async (sql, args) => {
+      if (/INSERT INTO messages/.test(sql)) throw new Error('SQLITE_FULL');
+      return real(sql, args);
+    });
+    await say('he cannot breathe');
+    await screen.findByText('This result is not saved on the phone yet.');
+
+    // The result page would find nothing, and its "Finish the chat" would begin a calm new one.
+    expect(screen.queryByRole('button', { name: 'See the full result' })).toBeNull();
+    expect(screen).toHavePathname('/chat/papa');
+
+    // Another chat with Papa, opened from elsewhere, takes away a check-in with nothing said in it.
+    run.mockRestore();
+    await deleteIfNothingSaid(db, id);
+    expect(await getCheckin(db, id)).toBeNull();
+    await fireEvent.press(screen.getByRole('button', { name: 'Try again' }));
+
+    await fireEvent.press(await screen.findByRole('button', { name: 'See the full result' }));
+    expect(await screen.findByText(`Result stand-in for ${id}`)).toBeOnTheScreen();
+    expect(await getCheckin(db, id)).toMatchObject({ light: 'red', complaint: 'he cannot breathe' });
+  });
+
   it('shows no emergency buttons when the check-in ends green', async () => {
     await openPapa();
     await runToGreen();
@@ -1491,6 +1518,38 @@ describe('Care chat: changing an answer', () => {
   });
 });
 
+describe('Care chat: a tapped answer', () => {
+  it('is seen lit after a save that is done at once, and then the next question comes', async () => {
+    await openPapa();
+    await say('stomach ache');
+    await screen.findByText(questionText(0));
+
+    await tap('None of these');
+
+    expect(screen.getByRole('button', { name: 'None of these' })).toBeSelected();
+    expect(await screen.findByText(questionText(1))).toBeOnTheScreen();
+    expect(screen.queryByRole('button', { name: 'None of these' })).toBeNull();
+    expect(screen.getByLabelText('You: None of these')).toBeOnTheScreen();
+  });
+
+  it('that could not be taken back says so in its own words and can be tried again', async () => {
+    await openPapa();
+    await say('stomach ache');
+    await screen.findByText(questionText(0));
+    await tap('Not sure');
+    await screen.findByText(questionText(1));
+    const broken = jest.spyOn(db, 'tx').mockRejectedValue(new Error('disk full'));
+
+    await fireEvent.press(await screen.findByRole('button', { name: 'Change my last answer' }));
+    expect(await screen.findByText('Your answer was not changed. Please try again.')).toBeOnTheScreen();
+
+    broken.mockRestore();
+    await fireEvent.press(screen.getByRole('button', { name: 'Change my last answer' }));
+    await waitFor(() => expect(screen.queryByText(questionText(1))).toBeNull());
+    expect(screen.queryByTestId('chat-notice')).toBeNull();
+  });
+});
+
 describe('Care chat: a double tap', () => {
   it('opens the result once, so one Back returns to the chat', async () => {
     await openPapa();
@@ -1525,6 +1584,50 @@ describe('Care chat: speaking', () => {
     await fireEvent.press(screen.getByRole('button', { name: 'Speak' }));
     await screen.findByRole('button', { name: 'Stop' });
     expect(screen.queryByText(FIRST_NOTE)).toBeNull();
+  });
+
+  it('stops when an answer is tapped, and the next question is then read aloud', async () => {
+    await setSetting(db, 'readAloud', 'on');
+    await openPapa();
+    await say('stomach ache');
+    await screen.findByText(questionText(0));
+    await fireEvent.press(screen.getByRole('button', { name: 'Speak' }));
+    await screen.findByRole('button', { name: 'Stop' });
+    jest.mocked(Speech.speak).mockClear();
+
+    await tap('None of these');
+    await screen.findByText(questionText(1));
+
+    expect(recognition.aborted).toBe(1);
+    expect(screen.getByRole('button', { name: 'Speak' })).toBeOnTheScreen();
+    await waitFor(() => expect(Speech.speak).toHaveBeenCalledWith(questionText(1), expect.anything()));
+  });
+
+  it('is not talked over: a reply that comes while the microphone is open is not read aloud, but a red is', async () => {
+    await setSetting(db, 'readAloud', 'on');
+    await openPapa();
+    let answer: () => void = () => undefined;
+    const reply = PracticeEngine.prototype.reply;
+    const slow = jest.spyOn(PracticeEngine.prototype, 'reply').mockImplementation(async function (this: PracticeEngine, text) {
+      await new Promise<void>((resolve) => (answer = resolve));
+      return reply.call(this, text);
+    });
+    await say('stomach ache');
+    await fireEvent.press(await screen.findByRole('button', { name: 'Speak' }));
+    await screen.findByRole('button', { name: 'Stop' });
+    jest.mocked(Speech.speak).mockClear();
+
+    await act(async () => answer());
+    await screen.findByText(questionText(0));
+    await act(async () => {
+      jest.advanceTimersByTime(1000);
+    });
+    expect(Speech.speak).not.toHaveBeenCalled();
+
+    slow.mockRestore();
+    await say('he cannot breathe');
+    await screen.findByTestId('emergency-bar');
+    await waitFor(() => expect(Speech.speak).toHaveBeenCalled());
   });
 
   it('says how to allow the microphone, with the way to the phone\'s settings', async () => {

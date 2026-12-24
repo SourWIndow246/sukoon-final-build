@@ -8,7 +8,7 @@ import { Button } from '../ui/Button';
 import { Card } from '../ui/Card';
 import { PracticeIcon, RetryIcon } from '../ui/icons';
 import { Text } from '../ui/Text';
-import { couldNotReply, couldNotSave, tryAgain } from './chatCopy';
+import { couldNotReply, couldNotSave, couldNotUndo, tryAgain } from './chatCopy';
 import type { ChatError } from './useCareChat';
 
 type ChatNoticeProps = {
@@ -27,8 +27,12 @@ type ChatNoticeProps = {
  * and 112 for someone who cannot wait.
  */
 export function ChatNotice({ error, lang, busy, onRetry, onCarryOn, canCarryOn }: ChatNoticeProps) {
-  const words =
-    error === 'save' ? couldNotSave(lang) : error === 'limit' ? aiResting(lang) : couldNotReply(lang, canCarryOn);
+  const words = {
+    save: couldNotSave(lang),
+    undo: couldNotUndo(lang),
+    limit: aiResting(lang),
+    reply: couldNotReply(lang, canCarryOn),
+  }[error];
 
   return (
     <Card style={styles.notice} testID="chat-notice">

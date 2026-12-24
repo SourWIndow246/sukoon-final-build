@@ -82,7 +82,11 @@ export function AnswerButtons({ options, picked = null, onPick }: AnswerButtonsP
                 </View>
                 {/* The tick has its place from the start, so choosing never moves the words. */}
                 <View style={{ width: icon.medium }}>
-                  {chosen ? <CheckIcon color={c.onPrimary} size={icon.medium} /> : null}
+                  {chosen ? (
+                    <View testID="answer-tick">
+                      <CheckIcon color={c.onPrimary} size={icon.medium} />
+                    </View>
+                  ) : null}
                 </View>
               </PressableScale>
             </Rise>

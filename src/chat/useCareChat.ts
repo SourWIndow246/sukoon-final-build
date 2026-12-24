@@ -30,8 +30,10 @@ import {
   saveAnswer,
   saveEmergency,
   takeBackAnswer,
+  type Lost,
   type OpenSession,
   type ResumeOffer,
+  type SavedMessage,
 } from './careSession';
 import { isAiLimitError } from '../ai/aiLimit';
 import { hasUrgentWords } from '../domain/urgent';
@@ -69,8 +71,9 @@ export type ChatStatus = 'loading' | 'missing' | 'failed' | 'resume' | 'chatting
  * `save`: the answer could not be saved, so nothing was sent. `reply`: the answer is saved and
  * shown, but the reply to it could not be worked out or saved; `retry()` picks up from there.
  * `limit`: the smart chat has used today's replies; `carryOnPractice()` is the way on.
+ * `undo`: the last answer could not be taken back, and is as it was; `undoLast()` tries again.
  */
-export type ChatError = 'save' | 'reply' | 'limit';
+export type ChatError = 'save' | 'reply' | 'limit' | 'undo';
 
 export type CareChat = {
   status: ChatStatus;
@@ -107,6 +110,8 @@ export type CareChat = {
   send: (text: string) => Promise<boolean>;
   /** Send a tapped answer. The same as `send`, but a tap on buttons that have only just appeared is ignored. */
   pick: (option: string) => Promise<boolean>;
+  /** Whether a tap on an answer counts now, asked at the tap itself, so nothing lights up for one that does not. */
+  canPick: () => boolean;
   /** Whether the last answer can be taken back: only in a practice chat, and never once there is a result. */
   canUndo: boolean;
   /** Take back the last answer and ask that question again. */
@@ -132,9 +137,9 @@ export type CareChat = {
 /** The next step of a reply that did not finish. */
 type Pending =
   | { kind: 'reply'; text: string }
-  | { kind: 'turn'; turn: EngineTurn }
+  | { kind: 'turn'; turn: EngineTurn; before: SavedMessage[] }
   /** A red result that is on the screen and not in the database yet. */
-  | { kind: 'emergency'; text: string; turn: EngineTurn };
+  | { kind: 'emergency'; text: string; turn: EngineTurn; before: SavedMessage[] };
 
 /** One thing being done. `overtaken` is set when an emergency has taken over from it. */
 type Task = { overtaken: boolean };
@@ -178,8 +183,8 @@ type Live = {
   startLanguage: Lang;
   /** The turn on the screen; its result, if any, ends the chat. */
   turn: EngineTurn | null;
-  /** Everything the person has said in this check-in. */
-  said: string[];
+  /** Everything said in this check-in so far, by either side. */
+  thread: SavedMessage[];
   /** An emergency has been taken here, so the chat is red or about to be. */
   red: boolean;
   /** The weather lookup that was still going when this check-in opened. */
@@ -198,7 +203,7 @@ const freshLive = (startLanguage: Lang): Live => ({
   checkinId: null,
   startLanguage,
   turn: null,
-  said: [],
+  thread: [],
   red: false,
   lateWeather: null,
   pending: null,
@@ -206,6 +211,14 @@ const freshLive = (startLanguage: Lang): Live => ({
   resting: false,
   kind: null,
 });
+
+/** What the person has said in it. */
+const saidIn = (thread: SavedMessage[]) => thread.filter(({ role }) => role === 'user').map(({ text }) => text);
+
+/** What it takes to write this check-in again, should its row have gone when a red is saved. */
+function lostFrom({ member, kind }: Live, messages: SavedMessage[]): Lost | undefined {
+  return member === null ? undefined : { memberId: member.id, practice: kind !== 'ai', messages };
+}
 
 /**
  * Run one check-in for `memberId`. `makeEngine` gives a fresh engine of a kind: a new check-in uses
@@ -271,14 +284,13 @@ export function useCareChat(
     (runId: number, session: OpenSession, status: 'chatting' | 'readonly' = 'chatting') => {
       if (!run.current.alive || run.current.id !== runId) return;
       engineRef.current = session.engine;
-      const said = session.messages.filter((message) => message.role === 'user').map((message) => message.text);
       live.current = {
         ...live.current,
         member: session.member,
         checkinId: session.checkinId,
         startLanguage: session.startLanguage,
         turn: session.turn,
-        said,
+        thread: session.messages,
         red: session.turn.result?.light === 'red',
         // A saved answer whose reply could not be worked out: `retry` picks up from there.
         pending: session.unanswered === undefined ? null : { kind: 'reply', text: session.unanswered },
@@ -299,7 +311,7 @@ export function useCareChat(
       });
       // Only a chat with nothing said in it yet is new: read out its opening line. A chat that is
       // being carried on is not read out again.
-      if (said.length === 0) announce(runId, session.messages[session.messages.length - 1].text);
+      if (saidIn(session.messages).length === 0) announce(runId, session.messages[session.messages.length - 1].text);
     },
     [announce, bubble, setStatus],
   );
@@ -388,6 +400,7 @@ export function useCareChat(
     (runId: number, turn: EngineTurn, change: Partial<State> = {}) => {
       if (run.current.id !== runId) return;
       live.current.turn = turn;
+      live.current.thread = [...live.current.thread, { role: 'assistant', text: turn.message }];
       if (turn.result?.light === 'red') live.current.red = true;
       patch(runId, (current) => ({
         messages: [...current.messages, bubble('assistant', turn.message)],
@@ -446,11 +459,12 @@ export function useCareChat(
       if (task.overtaken) return;
 
       let saved: boolean;
+      const before = here.thread;
       try {
-        saved = await persistReply(db, openId, turn);
+        saved = await persistReply(db, openId, turn, lostFrom(here, before));
       } catch {
         if (task.overtaken) return;
-        here.pending = { kind: 'turn', turn };
+        here.pending = { kind: 'turn', turn, before };
         // A red is shown whether or not it could be saved.
         if (turn.result?.light === 'red') showTurn(runId, turn, { unsaved: true });
         else patch(runId, { error: 'reply' });
@@ -475,7 +489,7 @@ export function useCareChat(
   const keepEmergency = useCallback(
     async (runId: number, openId: string, step: Extract<Pending, { kind: 'emergency' }>) => {
       const here = live.current;
-      const save = () => saveEmergency(db, openId, step.text, step.turn);
+      const save = () => saveEmergency(db, openId, step.text, step.turn, lostFrom(here, step.before));
       try {
         await save().catch(save);
         here.pending = null;
@@ -498,7 +512,9 @@ export function useCareChat(
         await keepEmergency(runId, openId, pending);
       } else if (pending.kind === 'turn' && pending.turn.result?.light === 'red') {
         try {
-          await persistReply(db, openId, pending.turn);
+          const saved = await persistReply(db, openId, pending.turn, lostFrom(here, pending.before));
+          // Not taken is fine only when a red is there already.
+          if (!saved && (await getCheckin(db, openId))?.light !== 'red') return false;
           here.pending = null;
           patch(runId, { unsaved: false });
         } catch {
@@ -529,7 +545,7 @@ export function useCareChat(
    */
   const sendEmergency = useCallback(
     async (text: string): Promise<boolean> => {
-      const { status, checkinId: openId, kind, red, turn: before, startLanguage, said } = live.current;
+      const { status, checkinId: openId, kind, red, turn: before, startLanguage, thread } = live.current;
       if (status !== 'chatting' || openId === null || kind === null || red) return false;
       live.current.red = true; // before anything is awaited, so a double tap is one emergency
       live.current.pending = null;
@@ -541,13 +557,13 @@ export function useCareChat(
       try {
         const turn = await emergencyTurn(engineRef.current, text, {
           kind,
-          lang: conversationLanguage(said, startLanguage),
+          lang: conversationLanguage(saidIn(thread), startLanguage),
           before,
         });
-        live.current.said = [...said, text];
+        live.current.thread = [...thread, { role: 'user', text }];
         patch(runId, (current) => ({ messages: [...current.messages, bubble('user', text)] }));
         showTurn(runId, turn);
-        await keepEmergency(runId, openId, { kind: 'emergency', text, turn });
+        await keepEmergency(runId, openId, { kind: 'emergency', text, turn, before: thread });
         return true;
       } finally {
         if (taskRef.current === task) {
@@ -608,7 +624,7 @@ export function useCareChat(
             if (!task.overtaken) await reload(runId).catch(() => setStatus(runId, 'failed'));
             return false;
           }
-          live.current.said = [...live.current.said, text];
+          live.current.thread = [...live.current.thread, { role: 'user', text }];
           // An emergency typed while this was being saved is on the screen already; this came before it.
           const mine = bubble('user', text);
           patch(runId, ({ messages }) => ({
@@ -740,7 +756,7 @@ export function useCareChat(
         try {
           session = await takeBackAnswer(db, { member, checkinId: openId, startLanguage }, engine);
         } catch {
-          return patch(runId, { error: 'save' }); // nothing was taken back
+          return patch(runId, { error: 'undo' }); // nothing was taken back
         }
         if (session === null) return;
         // An emergency was saved in the check-in as it was, so that one stays.
@@ -749,7 +765,7 @@ export function useCareChat(
         engineRef.current = engine;
         live.current.checkinId = id;
         live.current.turn = asked;
-        live.current.said = messages.filter((message) => message.role === 'user').map((message) => message.text);
+        live.current.thread = messages;
         // The bubbles that stay keep their keys, so they do not rise in again.
         patch(runId, (current) => ({
           checkinId: id,
@@ -783,14 +799,12 @@ export function useCareChat(
   useEffect(() => {
     if (options.length > 0) optionsSince.current = Date.now();
   }, [options]);
-  const pick = useCallback(
-    async (option: string) => {
-      const shownFor = Date.now() - optionsSince.current;
-      if (shownFor >= 0 && shownFor < ANSWER_GUARD_MS) return false;
-      return send(option);
-    },
-    [send],
-  );
+  const canPick = useCallback(() => {
+    if (taskRef.current !== null) return false;
+    const shownFor = Date.now() - optionsSince.current;
+    return shownFor < 0 || shownFor >= ANSWER_GUARD_MS;
+  }, []);
+  const pick = useCallback(async (option: string) => canPick() && send(option), [canPick, send]);
 
   return {
     status: state.status,
@@ -809,10 +823,11 @@ export function useCareChat(
     unsaved: state.unsaved,
     send,
     pick,
+    canPick,
     canUndo:
       chatting &&
       state.kind === 'practice' &&
-      state.error === null &&
+      (state.error === null || state.error === 'undo') &&
       !state.busy &&
       state.messages.some((message) => message.role === 'user') &&
       state.messages[state.messages.length - 1].role === 'assistant',

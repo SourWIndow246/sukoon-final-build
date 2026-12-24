@@ -104,10 +104,13 @@ function CareChat({ memberId, checkinId, close }: CareChatProps) {
       alive = false;
     };
   }, [db]);
+  // Nothing is read out into an open microphone. A result is: the text box, and its microphone with it,
+  // go the moment there is one.
+  const [listening, setListening] = useState(false);
   const readAloud = useReadAloud({
     messages: status === 'chatting' ? chat.messages : [],
     checkinId: chat.checkinId,
-    auto: autoRead,
+    auto: autoRead && (!listening || chat.result !== undefined),
     onNoVoice: (locale) => toast.show(noVoiceLine(locale, lang)),
   });
 
@@ -116,7 +119,7 @@ function CareChat({ memberId, checkinId, close }: CareChatProps) {
     setAutoRead(on);
     if (on) {
       toast.show(readingAloud(lang));
-      void readAloud.readLatest();
+      if (!listening) void readAloud.readLatest();
     } else {
       readAloud.stop();
     }
@@ -172,6 +175,7 @@ function CareChat({ memberId, checkinId, close }: CareChatProps) {
           onOpenResult={(id) => once(() => router.push(`/result/${encodeURIComponent(id)}`))}
           onStartNew={() => void chat.startNew()}
           onReport={reportLatest}
+          onListening={setListening}
           onVoiceStart={() => {
             // One voice at a time: Sukoon stops reading when the person starts speaking.
             readAloud.stop();

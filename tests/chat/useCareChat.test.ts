@@ -1717,6 +1717,21 @@ describe('an emergency is always taken', () => {
       expect((await savedTexts(redId)).filter(([role]) => role === 'user')).toHaveLength(1);
     });
 
+    it.each(['typed', 'reply'] as const)('is saved even if its check-in has gone meanwhile (%s)', async (kind) => {
+      const { result, redId, mend } = await unsavedRed(kind);
+      await db.run('DELETE FROM messages WHERE checkin_id = ?', [redId]);
+      await db.run('DELETE FROM checkins WHERE id = ?', [redId]);
+      mend();
+
+      await act(async () => {
+        await result.current.retry();
+      });
+
+      expect(result.current).toMatchObject({ unsaved: false, checkinId: redId });
+      expect((await getCheckin(db, redId))?.light).toBe('red');
+      expect(await savedTexts(redId)).toEqual(result.current.messages.map((m) => [m.role, m.text]));
+    });
+
     it.each(['typed', 'reply'] as const)('stays on the screen when it still cannot be saved (%s)', async (kind) => {
       const { result, redId, mend } = await unsavedRed(kind);
 
@@ -1887,6 +1902,7 @@ describe('the answer buttons', () => {
     await say(result, 'stomach ache');
 
     now += ANSWER_GUARD_MS - 1;
+    expect(result.current.canPick()).toBe(false);
     let taken: boolean | undefined;
     await act(async () => {
       taken = await result.current.pick('Mild');
@@ -1895,6 +1911,7 @@ describe('the answer buttons', () => {
     expect(result.current.options).toEqual(['Mild', 'Severe']);
 
     now += 1;
+    expect(result.current.canPick()).toBe(true);
     await act(async () => {
       taken = await result.current.pick('Mild');
     });
@@ -1938,6 +1955,21 @@ describe('taking back the last answer', () => {
 
     await say(result, YES);
     expect(result.current.result?.light).toBe('red');
+  });
+
+  it('says so when it could not be saved, and can be tried again', async () => {
+    const result = await practiceChat('headache', NONE);
+    const broken = jest.spyOn(db, 'tx').mockRejectedValue(new Error('disk full'));
+    await act(async () => {
+      await result.current.undoLast();
+    });
+    expect(result.current).toMatchObject({ error: 'undo', canUndo: true, answered: 1 });
+
+    broken.mockRestore();
+    await act(async () => {
+      await result.current.undoLast();
+    });
+    expect(result.current).toMatchObject({ error: null, answered: 0 });
   });
 
   it('goes back to the very start, where the complaint is asked again', async () => {

@@ -63,7 +63,15 @@ export function FinishedCard({ result, lang, busy, unsaved, onOpenResult, onStar
           </Text>
         )}
         {red ? <NearestButton lang={lang} /> : null}
-        <Button label={seeFullResult(lang)} variant={red ? 'secondary' : 'primary'} onPress={onOpenResult} />
+        {/* The full result is read from the phone, so there is no way to it before it is saved there. */}
+        {unsaved ? null : (
+          <Button
+            label={seeFullResult(lang)}
+            variant={red ? 'secondary' : 'primary'}
+            disabled={busy}
+            onPress={onOpenResult}
+          />
+        )}
         {unsaved ? (
           <View style={styles.unsaved} testID="not-saved">
             <Text accessibilityLiveRegion="polite">{notSavedYet(lang)}</Text>

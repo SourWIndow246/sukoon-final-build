@@ -144,6 +144,20 @@ describe('Care chat tab: nobody added yet', () => {
     expect(await screen.findByText('Editor stand-in')).toBeOnTheScreen();
   });
 
+  it.each([
+    ['English', 'Add someone you look after', 'Sukoon can then ask how they feel.'],
+    ['Hindi', 'जिनका ध्यान रखते हैं, उन्हें जोड़ें', 'फिर सुकून उनका हाल पूछेगा।'],
+    ['Hinglish', 'Jinka dhyan rakhte hain, unhe jodein', 'Phir Sukoon unka haal poochhega.'],
+  ] as const)('does not say so to a family whose saved members have died (%s)', async (lang, title, line) => {
+    await saveMember(db, member({ id: 'dadi', name: 'Dadi', age: 84, passedAway: true }));
+    await renderScreens({ ...routes, _layout: layoutIn(lang) }, '/chat');
+
+    expect(await screen.findByText(title)).toBeOnTheScreen();
+    expect(screen.getByText(line)).toBeOnTheScreen();
+    expect(screen.queryByText(/Nobody added yet|अभी कोई नहीं जोड़ा|Abhi koi nahi joda/)).toBeNull();
+    expect(screen.queryByText('Dadi')).toBeNull();
+  });
+
   it('shows neither the empty message nor the faces while the family is still being read', async () => {
     jest.spyOn(db, 'all').mockReturnValue(new Promise(() => undefined));
     await renderChatTab();

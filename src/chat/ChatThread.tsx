@@ -18,7 +18,7 @@ import { AnswerButtons } from './AnswerButtons';
 import { Band } from './Band';
 import { ChatNotice } from './ChatNotice';
 import { ChatStatus } from './ChatStatus';
-import { Composer } from './Composer';
+import { Composer, type ComposerHandle } from './Composer';
 import { FinishedCard } from './FinishedCard';
 import { KindNotice, kindNote } from './KindNotice';
 import { VoiceNoteCard, type VoiceNote } from './VoiceNoteCard';
@@ -31,7 +31,7 @@ import {
   stillReplying,
   writingLabel,
 } from './chatCopy';
-import type { CareChat, ChatMessage } from './useCareChat';
+import { ANSWER_GUARD_MS, type CareChat, type ChatMessage } from './useCareChat';
 
 type ChatThreadProps = {
   chat: CareChat;
@@ -41,7 +41,18 @@ type ChatThreadProps = {
   onReport?: () => void;
   /** Voice typing began. Resolves true when it is the first time, and the note about it is due. */
   onVoiceStart?: () => Promise<boolean>;
+  /** Whether the microphone is open, each time that changes. */
+  onListening?: (listening: boolean) => void;
 };
+
+/**
+ * How long a tapped answer stays lit among the faded ones at the least: the fade, and a moment to see the
+ * tick. Saving is often done sooner than that, and is never held up by it, nor is the reply being worked out.
+ */
+export const LIT_MS = tokens.motion.fast + tokens.motion.press;
+
+/** One empty list, so "no buttons" is the same value from one render to the next. */
+const NO_OPTIONS: string[] = [];
 
 // A little of what came before stays in sight above the question.
 const ABOVE = tokens.space[1];
@@ -106,17 +117,26 @@ function useFromDots(messages: ChatMessage[], waiting: boolean): (key: number) =
  * The chat itself: the lanterns and the twig, the conversation that scrolls beneath them, and what stands at
  * the foot of the screen: the composer while the check-in goes on, and Call 112 the moment it is red.
  */
-export function ChatThread({ chat, onOpenResult, onStartNew, onReport, onVoiceStart }: ChatThreadProps) {
+export function ChatThread({ chat, onOpenResult, onStartNew, onReport, onVoiceStart, onListening }: ChatThreadProps) {
   const { easyReading, largeText, fontScale } = useTheme();
   const { height } = useWindowDimensions();
   const reduced = useReduceMotion();
   const keyboardOpen = useKeyboardOpen();
   const scrollRef = useRef<ScrollViewInstance>(null);
 
-  const { status, lang, result, options, messages, error, busy, answered, expected, checkinId, kind } = chat;
-  const light = result?.light;
-  const red = light === 'red';
+  const { status, lang, error, busy, answered, expected, checkinId, kind } = chat;
+  const red = chat.result?.light === 'red';
   const readonly = status === 'readonly';
+
+  // The answer that was tapped. The chat takes the options away as soon as it has one, so they are kept
+  // here for a moment: the chosen one lit, the others faded. What comes after it is drawn once that has
+  // been seen, except a red or something that went wrong, which are drawn at once.
+  const [picked, setPicked] = useState<{ key: number; options: string[]; option: string; checkinId: string | null } | null>(null);
+  const leaving = picked !== null && picked.checkinId === checkinId && error === null && !red ? picked : null;
+  const messages = leaving === null ? chat.messages : chat.messages.filter(({ key }) => key <= leaving.key);
+  const options = leaving === null ? chat.options : NO_OPTIONS;
+  const result = leaving === null ? chat.result : undefined;
+  const light = result?.light;
   const lastKey = lastAssistantKey(messages);
   const lastMessage = messages[messages.length - 1];
 
@@ -139,21 +159,40 @@ export function ChatThread({ chat, onOpenResult, onStartNew, onReport, onVoiceSt
     (busy && error === null && result === undefined && (lastMessage === undefined || lastMessage.role === 'user'));
   const fromDots = useFromDots(messages, waiting);
 
-  // The answer that was tapped. The chat takes the options away as soon as it has one, so they are kept
-  // here until the person's own words are in the thread: the chosen one lit, the others faded.
-  const [picked, setPicked] = useState<{ key: number; options: string[]; option: string } | null>(null);
-  const leaving =
-    picked !== null && picked.key === lastKey && lastMessage?.key === lastKey && error === null ? picked : null;
-  const answers = options.length > 0 ? options : (leaving?.options ?? []);
+  const answers = leaving?.options ?? options;
+  const composer = useRef<ComposerHandle>(null);
+  const litTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  useEffect(() => () => clearTimeout(litTimer.current), []);
+  // When the buttons that waited for a lit answer were drawn. The chat's own guard against a double tap
+  // began when it had them, which was a little before.
+  const drawnAt = useRef(0);
   async function pick(option: string) {
+    // Nothing is felt or lit for a tap that does not count.
+    if (!chat.canPick() || Date.now() - drawnAt.current < ANSWER_GUARD_MS) return;
     tick();
-    setPicked({ key: lastKey, options, option });
-    await chat.pick(option).catch(() => false);
+    setVoiceNote(null);
+    composer.current?.stopListening(); // the question is answered: nothing more is heard for it
+    setPicked({ key: lastKey, options, option, checkinId });
+    const seen = new Promise<void>((resolve) => {
+      litTimer.current = setTimeout(resolve, LIT_MS);
+    });
+    if (await chat.pick(option).catch(() => false)) {
+      await seen;
+      drawnAt.current = Date.now();
+    }
     setPicked(null); // it is in the thread now, or it was not taken and can be tapped again
   }
 
-  // About voice typing: said in the thread, where it covers nothing and can be read slowly.
-  const [voiceNote, setVoiceNote] = useState<VoiceNote | null>(null);
+  // About voice typing: said in the thread, where it covers nothing and can be read slowly. It belongs to
+  // the question it came under, and goes with it.
+  const [noted, setVoiceNote] = useState<{ note: VoiceNote; under: number } | null>(null);
+  const voiceNote = noted !== null && noted.under === lastKey && result === undefined ? noted.note : null;
+  // It comes in at the end of the thread, and is brought into view that once.
+  const noteDue = useRef(false);
+  function sayNote(note: VoiceNote) {
+    noteDue.current = true;
+    setVoiceNote({ note, under: lastKey });
+  }
 
   // Words that were not taken went back to the box. Unless it is said why, Send seems to do nothing.
   const [refused, setRefused] = useState(false);
@@ -176,10 +215,11 @@ export function ChatThread({ chat, onOpenResult, onStartNew, onReport, onVoiceSt
   const placed = useRef<string | null>(null);
   const buttonsFor = options.length > 0 ? lastKey : -1;
   const showNewest = () => {
+    const noteIsNew = noteDue.current && voiceNote !== null;
     const target = scrollTarget({
       questionY: questionY.current?.key === buttonsFor ? questionY.current.y : null,
       // A notice under the buttons is what matters then, and it is at the end.
-      buttons: buttonsFor !== -1 && error === null && voiceNote === null,
+      buttons: buttonsFor !== -1 && error === null && !noteIsNew,
       finished: result !== undefined,
       resultY: resultY.current?.id === checkinId ? resultY.current.y : null,
     });
@@ -205,7 +245,7 @@ export function ChatThread({ chat, onOpenResult, onStartNew, onReport, onVoiceSt
   const note = kind === null ? null : kindNote(kind, lang);
   const pinNote = !largeText && !keyboardOpen && height >= ROOMY;
   const statusView = (
-    <ChatStatus lang={lang} result={result} answered={answered} expected={expected} play={freshLight} />
+    <ChatStatus lang={lang} result={result} answered={answered} expected={expected} play={freshLight} readonly={readonly} />
   );
   const noticeView = kind === null ? null : <KindNotice kind={kind} note={pinNote ? note : null} />;
   const starting = status === 'chatting' && answered === 0 && result === undefined;
@@ -222,7 +262,11 @@ export function ChatThread({ chat, onOpenResult, onStartNew, onReport, onVoiceSt
         style={styles.thread}
         contentContainerStyle={styles.threadContent}
         keyboardShouldPersistTaps="handled"
-        onContentSizeChange={showNewest}
+        onContentSizeChange={() => {
+          showNewest();
+          // The note is in the thread by now, so that was its turn.
+          if (voiceNote !== null) noteDue.current = false;
+        }}
         onLayout={showNewest}
         testID="chat-thread"
       >
@@ -275,7 +319,7 @@ export function ChatThread({ chat, onOpenResult, onStartNew, onReport, onVoiceSt
           // again when one is tapped or the person's own bubble is added beneath them.
           <AnswerButtons key={lastKey} options={answers} picked={leaving?.option ?? null} onPick={(option) => void pick(option)} />
         ) : null}
-        {chat.canUndo ? (
+        {chat.canUndo && leaving === null ? (
           <Button label={changeLastAnswer(lang)} icon={EditIcon} variant="ghost" onPress={() => void chat.undoLast()} />
         ) : null}
         {waiting ? <TypingDots label={writingLabel(lang)} /> : null}
@@ -308,7 +352,7 @@ export function ChatThread({ chat, onOpenResult, onStartNew, onReport, onVoiceSt
             />
           </View>
         )}
-        {voiceNote === null || result !== undefined ? null : <VoiceNoteCard note={voiceNote} lang={lang} />}
+        {voiceNote === null ? null : <VoiceNoteCard note={voiceNote} lang={lang} />}
         {readonly ? (
           <View style={styles.readonly} testID="read-only">
             <Text>{readOnlyNote(lang)}</Text>
@@ -327,13 +371,15 @@ export function ChatThread({ chat, onOpenResult, onStartNew, onReport, onVoiceSt
       ) : status === 'chatting' && result === undefined ? (
         <Band>
           <Composer
+            ref={composer}
             lang={lang}
             onSend={send}
             held={held}
-            onNotice={setVoiceNote}
+            onNotice={sayNote}
+            onListening={onListening}
             onVoiceStart={() => {
               setVoiceNote(null);
-              void onVoiceStart?.().then((first) => first && setVoiceNote('first'));
+              void onVoiceStart?.().then((first) => first && sayNote('first'));
             }}
           />
         </Band>

@@ -43,6 +43,7 @@ function chatWith(overrides: Partial<CareChat>): CareChat {
     resumable: null,
     unsaved: false,
     canUndo: false,
+    canPick: () => true,
     pick: jest.fn().mockResolvedValue(true),
     undoLast: jest.fn().mockResolvedValue(undefined),
     send: jest.fn().mockResolvedValue(true),

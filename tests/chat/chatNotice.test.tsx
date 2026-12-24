@@ -37,6 +37,12 @@ describe('ChatNotice', () => {
     expect(onRetry).not.toHaveBeenCalled();
   });
 
+  it('says an answer was not changed, and never to send it again, when it could not be taken back', async () => {
+    await render(notice({ error: 'undo' }));
+    expect(screen.getByText('Your answer was not changed. Please try again.')).toBeOnTheScreen();
+    expect(screen.queryByText(/send it again/)).toBeNull();
+  });
+
   it('uses the agreed words', () => {
     expect(AI_RESTING).toBe('Smart chat is resting until tomorrow. You can carry on with the practice chat.');
     expect(AI_CARRY_ON).toBe('Carry on with practice chat');

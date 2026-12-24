@@ -1,16 +1,31 @@
 // What the thread shows, and where: the parts that must never be covered or scrolled away, the answer that
 // stays lit, the dots that become the reply, and the layout for large text. Drawn from ready-made chat states.
 
-import { Dimensions, Linking } from 'react-native';
+import { Dimensions, Linking, ScrollView } from 'react-native';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react-native';
 import { performAndroidHapticsAsync } from 'expo-haptics';
 
-import { ChatThread } from '../../src/chat/ChatThread';
+import { ChatThread, LIT_MS } from '../../src/chat/ChatThread';
+import { ANSWER_GUARD_MS } from '../../src/chat/useCareChat';
 import type { CareChat, ChatMessage } from '../../src/chat/useCareChat';
 import type { Light } from '../../src/domain/types';
 import { ThemeProvider } from '../../src/theme/ThemeProvider';
 import { tokens } from '../../src/theme/tokens';
 import { keyboard } from '../ui/keyboardEvents';
+import { recognition, resetRecognition } from '../voice/fakeRecognition';
+
+let mockReduced = false;
+jest.mock('../../src/ui/useReduceMotion', () => ({ useReduceMotion: () => mockReduced }));
+const mockRises: (string | undefined)[] = [];
+jest.mock('../../src/ui/Rise', () => {
+  const actual = jest.requireActual('../../src/ui/Rise') as typeof import('../../src/ui/Rise');
+  return {
+    Rise: (props: import('react').ComponentProps<typeof actual.Rise>) => {
+      mockRises.push(props.testID);
+      return actual.Rise(props);
+    },
+  };
+});
 
 const mockBubbles: { text: string; instant?: boolean; unfold?: boolean }[] = [];
 jest.mock('../../src/ui/Bubble', () => {
@@ -45,6 +60,7 @@ function chatWith(overrides: Partial<CareChat>): CareChat {
     resumable: null,
     unsaved: false,
     canUndo: false,
+    canPick: () => true,
     pick: jest.fn().mockResolvedValue(true),
     undoLast: jest.fn().mockResolvedValue(undefined),
     send: jest.fn().mockResolvedValue(true),
@@ -71,7 +87,18 @@ const hidden = { includeHiddenElements: true };
 const before = Dimensions.get('window');
 const phone = (change: Partial<typeof before>) => act(async () => Dimensions.set({ window: { ...before, ...change } }));
 
+/** Where the thread was told to scroll, and whether that could be watched. */
+const scrolls = (ScrollView as unknown as { prototype: { scrollTo: jest.Mock; scrollToEnd: jest.Mock } }).prototype;
+const placeAt = (testID: string, y: number) =>
+  fireEvent(screen.getByTestId(testID), 'layout', { nativeEvent: { layout: { x: 0, y, width: 320, height: 80 } } });
+const contentGrew = () => fireEvent(screen.getByTestId('chat-thread'), 'contentSizeChange', 320, 900);
+const wait = (ms: number) => act(async () => jest.advanceTimersByTime(ms));
+
 beforeEach(() => {
+  mockReduced = false;
+  mockRises.length = 0;
+  scrolls.scrollTo.mockClear();
+  scrolls.scrollToEnd.mockClear();
   mockBubbles.length = 0;
   onStartNew.mockClear();
   jest.mocked(performAndroidHapticsAsync).mockClear();
@@ -181,7 +208,7 @@ describe('the lanterns and the twig', () => {
 });
 
 describe('the answer that was tapped', () => {
-  it('stays lit with a tick until it is in the thread, and the others cannot be tapped', async () => {
+  it('stays lit until it is in the thread, however slow that is, and the others cannot be tapped', async () => {
     let saved: (ok: boolean) => void = () => undefined;
     const pick = jest.fn(() => new Promise<boolean>((resolve) => (saved = resolve)));
     const view = await render(thread(chatWith({ options: SEVERITY, pick })));
@@ -195,8 +222,78 @@ describe('the answer that was tapped', () => {
     expect(pick).toHaveBeenCalledTimes(1);
 
     await view.rerender(thread(chatWith({ messages: [...HOW_BAD, user(4, SEVERITY[1])], busy: true, pick })));
-    expect(screen.queryByTestId('answer-buttons')).toBeNull();
     await act(async () => saved(true));
+    await waitFor(() => expect(screen.queryByTestId('answer-buttons')).toBeNull());
+    expect(screen.getByLabelText(/^You: Moderate/)).toBeOnTheScreen();
+  });
+
+  describe('when it is saved at once', () => {
+    const answered = [...HOW_BAD, user(4, SEVERITY[1]), assistant(5, 'Since when?')];
+    const next = { messages: answered, options: ['Today', 'Before'] };
+    const lit = () => screen.queryByRole('button', { name: 'Moderate, resting more' });
+
+    /** Tap "Moderate", and the chat has the answer and its reply before anything is drawn again. */
+    async function tapAnd(after: Partial<CareChat>) {
+      jest.useFakeTimers();
+      const view = await render(thread(chatWith({ options: SEVERITY })));
+      await fireEvent.press(screen.getByRole('button', { name: 'Moderate, resting more' }));
+      await view.rerender(thread(chatWith(after)));
+      return view;
+    }
+
+    it.each([false, true])('is still seen lit for a moment, and then the reply is there (reduce motion: %s)', async (reduced) => {
+      mockReduced = reduced;
+      await tapAnd(next);
+      await wait(LIT_MS - 20);
+      expect(lit()).toBeSelected();
+      expect(screen.queryByText('Since when?')).toBeNull();
+
+      await wait(20);
+      expect(lit()).toBeNull();
+      expect(screen.getByText('Since when?')).toBeOnTheScreen();
+      expect(screen.getByRole('button', { name: 'Today' })).toBeOnTheScreen();
+    });
+
+    it('never holds back a red', async () => {
+      await tapAnd({ messages: answered, result: resultOf('red') });
+      expect(screen.getByTestId('emergency-bar')).toBeOnTheScreen();
+      expect(screen.getByTestId('finished-card')).toBeOnTheScreen();
+      expect(lit()).toBeNull();
+    });
+
+    it('never holds back what went wrong', async () => {
+      await tapAnd({ options: SEVERITY, error: 'save' });
+      expect(screen.getByTestId('chat-notice')).toBeOnTheScreen();
+      expect(lit()).not.toBeSelected();
+    });
+
+    it('gives the next buttons their own moment from when they are drawn, so a double tap answers one question', async () => {
+      const pick = jest.fn().mockResolvedValue(true);
+      await tapAnd({ ...next, pick });
+      await wait(LIT_MS);
+
+      await wait(ANSWER_GUARD_MS - 20);
+      await fireEvent.press(screen.getByRole('button', { name: 'Today' }));
+      expect(pick).not.toHaveBeenCalled();
+
+      await wait(20);
+      await fireEvent.press(screen.getByRole('button', { name: 'Today' }));
+      expect(pick).toHaveBeenCalledWith('Today');
+    });
+  });
+
+  it('is felt and lit only for a tap that counts', async () => {
+    const pick = jest.fn().mockResolvedValue(true);
+    const view = await render(thread(chatWith({ options: SEVERITY, pick, canPick: () => false })));
+    await fireEvent.press(screen.getByRole('button', { name: 'Moderate, resting more' }));
+    expect(performAndroidHapticsAsync).not.toHaveBeenCalled();
+    expect(pick).not.toHaveBeenCalled();
+    expect(screen.getByRole('button', { name: 'Moderate, resting more' })).not.toBeSelected();
+
+    await view.rerender(thread(chatWith({ options: SEVERITY, pick })));
+    await fireEvent.press(screen.getByRole('button', { name: 'Moderate, resting more' }));
+    expect(performAndroidHapticsAsync).toHaveBeenCalledTimes(1);
+    expect(pick).toHaveBeenCalledTimes(1);
   });
 
   it('can be tapped again when it was not taken', async () => {
@@ -236,6 +333,9 @@ describe('a check-in that can only be read', () => {
     await render(thread(chatWith({ status: 'readonly', kind: 'ai', error: 'reply' })));
 
     expect(screen.getByText('How bad is it?')).toBeOnTheScreen();
+    expect(screen.getByLabelText('Not finished')).toBeOnTheScreen();
+    expect(screen.queryByText(/Still listening|questions answered/)).toBeNull();
+    expect(screen.queryByTestId('twig', hidden)).toBeNull();
     expect(screen.getByText(/You can read this smart chat/)).toBeOnTheScreen();
     expect(screen.queryByTestId('composer-input')).toBeNull();
     expect(screen.queryByTestId('chat-notice')).toBeNull();
@@ -324,5 +424,123 @@ describe('reporting a reply', () => {
     await render(thread(chatWith({ kind: 'ai', options: ['Yes', 'No'] })));
     expect(inside('chat-thread').getByRole('button', { name: 'Report a reply' })).toBeOnTheScreen();
     expect(inside('chat-pinned').queryByRole('button')).toBeNull();
+  });
+});
+
+describe('a red result on the page', () => {
+  it('is simply there: its card does not rise in, and the thread jumps to it', async () => {
+    const view = await render(thread(chatWith({})));
+    await contentGrew(); // the chat is open and in place, so other scrolling would be animated from here
+    scrolls.scrollTo.mockClear();
+
+    await view.rerender(thread(chatWith({ result: resultOf('red') })));
+    await placeAt('chat-result', 500);
+
+    expect(scrolls.scrollTo).toHaveBeenLastCalledWith({ y: 492, animated: false });
+    expect(mockRises).not.toContain('finished-card');
+  });
+
+  it('is unlike the calmer ones, which come in gently', async () => {
+    const view = await render(thread(chatWith({})));
+    await contentGrew();
+    await view.rerender(thread(chatWith({ result: resultOf('green') })));
+    await placeAt('chat-result', 500);
+    expect(scrolls.scrollTo).toHaveBeenLastCalledWith({ y: 492, animated: true });
+    expect(mockRises).toContain('finished-card');
+  });
+
+  it('keeps Call 112 clear of the phone\'s own buttons', async () => {
+    await render(thread(chatWith({ result: resultOf('red') })));
+    type Node = { props: Record<string, unknown>; children: (Node | string)[] | null };
+    const around = (node: Node): Node[] => [node, ...(node.children ?? []).flatMap((child) => (typeof child === 'string' ? [] : around(child)))];
+    const bar = around(screen.getByTestId('emergency-bar') as unknown as Node);
+    const kept = bar.filter(({ props }) => JSON.stringify(props.edges)?.includes('bottom'));
+    expect(kept).toHaveLength(1);
+    expect(JSON.stringify(kept[0].props.edges)).not.toContain('"bottom":"off"');
+    expect(around(kept[0]).some(({ props }) => props.accessibilityLabel === 'Call 112')).toBe(true);
+  });
+
+  it('has no way to the full result until it is saved on the phone', async () => {
+    const view = await render(thread(chatWith({ result: resultOf('red'), busy: true })));
+    expect(screen.getByRole('button', { name: 'See the full result' })).toBeDisabled();
+
+    await view.rerender(thread(chatWith({ result: resultOf('red'), unsaved: true })));
+    expect(screen.queryByRole('button', { name: 'See the full result' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Try again' })).toBeEnabled();
+
+    await view.rerender(thread(chatWith({ result: resultOf('red') })));
+    expect(screen.getByRole('button', { name: 'See the full result' })).toBeEnabled();
+  });
+});
+
+describe('scrolling to what is new', () => {
+  it.each([
+    [false, true],
+    [true, false],
+  ])('with reduce motion %s is animated: %s', async (reduced, animated) => {
+    mockReduced = reduced;
+    await render(thread(chatWith({})));
+    await contentGrew();
+    scrolls.scrollToEnd.mockClear();
+    await contentGrew();
+    expect(scrolls.scrollToEnd).toHaveBeenLastCalledWith({ animated });
+  });
+});
+
+describe('the note about voice typing', () => {
+  const NOTE = /Voice typing uses Google's speech service/;
+  const QUESTION = { options: SEVERITY };
+  beforeEach(() => {
+    resetRecognition();
+    recognition.available = true;
+  });
+  afterEach(() => resetRecognition());
+
+  async function speakFirst() {
+    const first = jest.fn().mockResolvedValue(true);
+    const view = await render(thread(chatWith(QUESTION), first));
+    await placeAt('question-3', 500);
+    await contentGrew();
+    scrolls.scrollTo.mockClear();
+    scrolls.scrollToEnd.mockClear();
+    await fireEvent.press(screen.getByRole('button', { name: 'Speak' }));
+    await screen.findByText(NOTE);
+    return { view, first };
+  }
+
+  it('is brought into view once, and after that the question is again', async () => {
+    await speakFirst();
+    await contentGrew();
+    expect(scrolls.scrollToEnd).toHaveBeenCalledTimes(1);
+
+    scrolls.scrollToEnd.mockClear();
+    await contentGrew();
+    expect(scrolls.scrollToEnd).not.toHaveBeenCalled();
+    expect(scrolls.scrollTo).toHaveBeenLastCalledWith(expect.objectContaining({ y: 492 }));
+  });
+
+  it('goes when an answer is tapped', async () => {
+    await speakFirst();
+    await fireEvent.press(screen.getByRole('button', { name: 'Moderate, resting more' }));
+    expect(screen.queryByText(NOTE)).toBeNull();
+  });
+
+  it('goes with its question, so the next one is brought to the top', async () => {
+    const { view, first } = await speakFirst();
+    const messages = [...HOW_BAD, user(4, 'a lot'), assistant(5, 'Worse?')];
+    await view.rerender(thread(chatWith({ messages, options: ['Yes', 'No'] }), first));
+    expect(screen.queryByText(NOTE)).toBeNull();
+
+    scrolls.scrollToEnd.mockClear();
+    await placeAt('question-5', 500);
+    await contentGrew();
+    expect(scrolls.scrollToEnd).not.toHaveBeenCalled();
+    expect(scrolls.scrollTo).toHaveBeenLastCalledWith(expect.objectContaining({ y: 492 }));
+  });
+
+  it('is not on the page of a red result', async () => {
+    const { view, first } = await speakFirst();
+    await view.rerender(thread(chatWith({ result: resultOf('red') }), first));
+    expect(screen.queryByText(NOTE)).toBeNull();
   });
 });

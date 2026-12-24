@@ -7,11 +7,13 @@ import {
   addPrescription,
   addPrescriptionHint,
   addSomeone,
+  addSomeoneYouLookAfter,
   familyDidNotOpen,
   nobodyYet,
   nobodyYetBody,
   startsAChat,
   tapAFace,
+  thenSukoonAsks,
   tryAgain,
   whoIsUnwell,
 } from '../../src/chat/chatCopy';
@@ -35,8 +37,11 @@ import { useOpenOnce } from '../../src/ui/useOpenOnce';
 const CROWN = tokens.touch * 2.5;
 const UNDER_CROWN = tokens.touch;
 
-/** Nobody to ask about: one warm lantern on a branch, and the way to add the first person. */
-function Nobody({ onAdd }: { onAdd: () => void }) {
+/**
+ * Nobody to ask about: one warm lantern on a branch, and the way to add someone. A family whose saved
+ * members have all died is not told that nobody was added.
+ */
+function Nobody({ first, onAdd }: { first: boolean; onAdd: () => void }) {
   const lang = useLang();
   const { largeText } = useTheme();
   const { width } = useWindowDimensions();
@@ -50,8 +55,8 @@ function Nobody({ onAdd }: { onAdd: () => void }) {
           <LogoLantern size={tokens.touch * 2} cord={tokens.space[4]} />
         </View>
       )}
-      <Text variant="title">{nobodyYet(lang)}</Text>
-      <Text>{nobodyYetBody(lang)}</Text>
+      <Text variant="title">{first ? nobodyYet(lang) : addSomeoneYouLookAfter(lang)}</Text>
+      <Text>{first ? nobodyYetBody(lang) : thenSukoonAsks(lang)}</Text>
       <Button label={addSomeone(lang)} icon={AddPersonIcon} size="large" onPress={onAdd} />
     </View>
   );
@@ -65,14 +70,14 @@ export default function Chat() {
   const lang = useLang();
   const { largeText } = useTheme();
   const { width } = useWindowDimensions();
-  const { data: members, error, reload } = useFocusLoad(async () => livingMembers(await listMembers(db)), [db]);
+  const { data: family, error, reload } = useFocusLoad(() => listMembers(db), [db]);
 
   // With large text each person has the whole width, with the face beside the words.
   const places = largeText ? 1 : perBranch(width);
   const rows = useMemo(() => {
-    const all = members ?? [];
+    const all = livingMembers(family ?? []);
     return Array.from({ length: Math.ceil(all.length / places) }, (_, row) => all.slice(row * places, (row + 1) * places));
-  }, [members, places]);
+  }, [family, places]);
   const open = (member: Member) => once(() => router.push(`/chat/${encodeURIComponent(member.id)}`));
 
   return (
@@ -99,8 +104,8 @@ export default function Chat() {
           </View>
         }
         ListEmptyComponent={
-          members !== null ? (
-            <Nobody onAdd={() => once(() => router.push('/member/edit'))} />
+          family !== null ? (
+            <Nobody first={family.length === 0} onAdd={() => once(() => router.push('/member/edit'))} />
           ) : error ? (
             <View style={styles.problem}>
               <Text>{familyDidNotOpen(lang)}</Text>

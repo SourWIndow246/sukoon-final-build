@@ -112,20 +112,39 @@ export async function persistTurn(db: Db, checkinId: string, turn: EngineTurn): 
   return saved;
 }
 
+/** What a check-in was, in case its row has gone by the time a red comes to be saved in it. */
+export type Lost = { memberId: string; practice: boolean; messages: SavedMessage[] };
+
+/**
+ * Write a check-in that has gone back under its own id, with what was said in it, so a red always has
+ * somewhere to be saved. Null when the person it was about is gone too. Call it inside a `tx`.
+ */
+async function bringBack(db: Db, checkinId: string, lost: Lost): Promise<Checkin | null> {
+  if ((await getMember(db, lost.memberId)) === null) return null;
+  await startCheckin(db, lost.memberId, lost.practice, { newId: () => checkinId, now: () => new Date().toISOString() });
+  for (const { role, text } of lost.messages) await addMessage(db, checkinId, { role, text });
+  const first = lost.messages.find((message) => message.role === 'user');
+  if (first !== undefined) await setComplaint(db, checkinId, first.text);
+  return getCheckin(db, checkinId);
+}
+
 /**
  * Save the reply to what the person just said, but only if the check-in is still open and what the
  * person just said is still the last thing stored. A slow smart reply can arrive after the person left
  * and came back, when the answer was already sent again and its reply saved; saving this one too would
- * leave two replies in a row, or put a green over a red. A red is the exception: it is always kept.
+ * leave two replies in a row, or put a green over a red. A red is the exception: it is always kept,
+ * also when the check-in has gone, if `lost` says what it was.
  * Returns whether the reply was saved.
  */
-export async function persistReply(db: Db, checkinId: string, turn: EngineTurn): Promise<boolean> {
+export async function persistReply(db: Db, checkinId: string, turn: EngineTurn, lost?: Lost): Promise<boolean> {
   let saved = false;
   await db.tx(async () => {
-    const checkin = await getCheckin(db, checkinId);
+    const red = turn.result?.light === 'red';
+    let checkin = await getCheckin(db, checkinId);
+    if (checkin === null && red && lost !== undefined) checkin = await bringBack(db, checkinId, lost);
     if (checkin === null || !takes(checkin, turn)) return;
     const stored = await messagesFor(db, checkinId);
-    if (turn.result?.light !== 'red' && stored[stored.length - 1]?.role !== 'user') return;
+    if (!red && stored[stored.length - 1]?.role !== 'user') return;
     await saveTurn(db, checkin, turn);
     saved = true;
   });
@@ -175,12 +194,20 @@ export async function emergencyTurn(
 }
 
 /**
- * Save an emergency and its red result as one step. A check-in that is already red is left as it is; one
- * that is gone is an error, so the screen can say the result is not saved.
+ * Save an emergency and its red result as one step. A check-in that is already red is left as it is. One
+ * that is gone is written again from `lost`; if it cannot be, that is an error, so the screen can say the
+ * result is not saved.
  */
-export async function saveEmergency(db: Db, checkinId: string, text: string, turn: EngineTurn): Promise<void> {
+export async function saveEmergency(
+  db: Db,
+  checkinId: string,
+  text: string,
+  turn: EngineTurn,
+  lost?: Lost,
+): Promise<void> {
   await db.tx(async () => {
-    const checkin = await getCheckin(db, checkinId);
+    let checkin = await getCheckin(db, checkinId);
+    if (checkin === null && lost !== undefined) checkin = await bringBack(db, checkinId, lost);
     if (checkin === null) throw new Error('The check-in is gone.');
     if (!takes(checkin, turn)) return;
     await addMessage(db, checkinId, { role: 'user', text });

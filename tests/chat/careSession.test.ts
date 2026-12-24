@@ -257,6 +257,32 @@ describe('a check-in that has its result', () => {
   it('that has been deleted makes saving an emergency fail loudly, so the screen can say so', async () => {
     await expect(saveEmergency(db, 'gone', 'worse', red)).rejects.toThrow();
   });
+
+  describe('or replaced meanwhile is written again for a red, with what was said', () => {
+    const said = [
+      { role: 'assistant', text: 'What is wrong?' },
+      { role: 'user', text: 'cough' },
+    ] as const;
+    const lost = { memberId: papa.id, practice: true, messages: [...said] };
+
+    it('for an emergency in the person\'s words', async () => {
+      await saveEmergency(db, 'gone', 'worse', red, lost);
+      expect(await getCheckin(db, 'gone')).toMatchObject({ light: 'red', complaint: 'cough', practice: true, memberId: papa.id });
+      expect((await messagesFor(db, 'gone')).map((m) => m.text)).toEqual(['What is wrong?', 'cough', 'worse', 'Get help.']);
+    });
+
+    it('for a red reply, and never for a calmer one', async () => {
+      expect(await persistReply(db, 'calm', green, lost)).toBe(false);
+      expect(await getCheckin(db, 'calm')).toBeNull();
+      expect(await persistReply(db, 'gone', red, lost)).toBe(true);
+      expect((await getCheckin(db, 'gone'))?.light).toBe('red');
+    });
+
+    it('but not for a person who is gone too', async () => {
+      await expect(saveEmergency(db, 'gone', 'worse', red, { ...lost, memberId: 'nobody' })).rejects.toThrow();
+      expect(await getCheckin(db, 'gone')).toBeNull();
+    });
+  });
 });
 
 describe('saveAnswer', () => {

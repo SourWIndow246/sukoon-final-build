@@ -17,6 +17,8 @@ type ChatStatusProps = {
   expected: number;
   /** The result has just come, so the lantern may be seen lighting. */
   play: boolean;
+  /** It can only be read: nobody is listening, and nothing more will be asked. */
+  readonly?: boolean;
 };
 
 /** From this height there is room for the twig to have the whole width to itself. */
@@ -26,15 +28,16 @@ const ROOMY = 740;
  * Where the check-in is: three small lanterns, unlit until there is a result, and a twig that opens a
  * leaf for each answer. A screen reader hears it as one thing, and hears it at once when a light comes on.
  */
-export function ChatStatus({ lang, result, answered, expected, play }: ChatStatusProps) {
+export function ChatStatus({ lang, result, answered, expected, play, readonly = false }: ChatStatusProps) {
   const { largeText } = useTheme();
   const { height } = useWindowDimensions();
   const roomy = height >= ROOMY;
   const light = result?.light ?? null;
 
-  const headline = light === null ? listeningLabel(lang) : lightHeadline(light, lang);
+  const waiting = readonly ? lightLabel(null, lang) : listeningLabel(lang);
+  const headline = light === null ? waiting : lightHeadline(light, lang);
   const tag = result === undefined ? null : result.practice ? PRACTICE_RESULT : AI_RESULT_TAG;
-  const progress = light !== null || expected === 0 ? null : progressLabel(lang, answered, expected);
+  const progress = light !== null || readonly || expected === 0 ? null : progressLabel(lang, answered, expected);
   const under = tag ?? progress;
   const name = light === null ? null : lightLabel(light, lang);
   const spoken = [name === headline ? null : name, headline, under].filter((part) => part !== null).join('. ');

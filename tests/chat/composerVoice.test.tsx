@@ -1,9 +1,10 @@
 // Voice typing in the composer. What is heard goes into the text box; nothing is ever sent until
 // the person taps Send. The recogniser is the fake from tests/voice/fakeRecognition.ts.
 
+import { createRef } from 'react';
 import { act, fireEvent, render, renderHook, screen, within } from '@testing-library/react-native';
 
-import { Composer } from '../../src/chat/Composer';
+import { Composer, type ComposerHandle } from '../../src/chat/Composer';
 import type { Lang } from '../../src/domain/types';
 import { ThemeProvider } from '../../src/theme/ThemeProvider';
 import { useDictation } from '../../src/voice/dictation';
@@ -184,5 +185,43 @@ describe('Composer listening ring', () => {
 
     await act(async () => emit('end'));
     expect(ring()).toBeNull();
+  });
+});
+
+describe('Composer when the question is answered another way', () => {
+  async function withHandle() {
+    const ref = createRef<ComposerHandle>();
+    const onListening = jest.fn();
+    await render(
+      <ThemeProvider>
+        <Composer ref={ref} lang="English" onSend={jest.fn(async () => true)} onListening={onListening} />
+      </ThemeProvider>,
+    );
+    return { onListening, stop: () => ref.current?.stopListening() };
+  }
+
+  it('closes the microphone, keeps the words heard so far, and takes no more', async () => {
+    const { onListening, stop } = await withHandle();
+    await fireEvent.press(mic());
+    await act(async () => heard('fever'));
+    expect(onListening).toHaveBeenLastCalledWith(true);
+
+    await act(async () => stop());
+    await act(async () => heard('fever since the next question'));
+
+    expect(recognition.aborted).toBe(1);
+    expect(input().props.value).toBe('fever');
+    expect(mic()).toBeOnTheScreen();
+    expect(onListening).toHaveBeenLastCalledWith(false);
+  });
+
+  it('also when it was only about to listen', async () => {
+    const { stop } = await withHandle();
+    await act(async () => {
+      (mic().props.onClick as (event: unknown) => void)({ nativeEvent: {}, currentTarget: mic(), target: mic() });
+      stop();
+    });
+    expect(mic()).toBeOnTheScreen();
+    expect(recognition.aborted).toBe(1);
   });
 });

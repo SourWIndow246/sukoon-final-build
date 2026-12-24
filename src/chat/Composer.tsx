@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useEffect, useImperativeHandle, useRef, useState, type Ref } from 'react';
 import { StyleSheet, TextInput, View } from 'react-native';
 
 import type { Lang } from '../domain/types';
@@ -15,7 +15,11 @@ import { composerPlaceholder, listeningNow, sendLabel, speakLabel, stopLabel } f
 /** Why voice typing did not work: the microphone is not allowed, or it would not start. */
 export type VoiceProblem = 'denied' | 'failed';
 
+/** For the thread to end voice typing when the question is answered another way. */
+export type ComposerHandle = { stopListening: () => void };
+
 type ComposerProps = {
+  ref?: Ref<ComposerHandle>;
   lang: Lang;
   /** Resolves false when nothing was sent, so the words can be put back. */
   onSend: (text: string) => Promise<boolean>;
@@ -23,6 +27,8 @@ type ComposerProps = {
   onNotice?: (problem: VoiceProblem) => void;
   /** Voice typing has begun listening. */
   onVoiceStart?: () => void;
+  /** Whether the microphone is open, each time that changes. */
+  onListening?: (listening: boolean) => void;
   /** Why the words in the box were not sent, when the thread knows. */
   held?: string | null;
 };
@@ -35,7 +41,7 @@ const EAR = tokens.space[5];
  * is off only while the box is empty, never while a reply is on its way or has failed: the next words
  * may be an emergency. `onSend` says which words it could not take, and those come back to the box.
  */
-export function Composer({ lang, onSend, onNotice, onVoiceStart, held = null }: ComposerProps) {
+export function Composer({ ref, lang, onSend, onNotice, onVoiceStart, onListening, held = null }: ComposerProps) {
   const { c, t, icon, largeText } = useTheme();
   const [text, setText] = useState('');
   // A ref, so a double tap on Send is already refused before the screen draws again.
@@ -44,18 +50,40 @@ export function Composer({ lang, onSend, onNotice, onVoiceStart, held = null }: 
   // What was in the box when listening began: what is heard goes after it.
   const before = useRef('');
 
+  const { listening, abort } = dictation;
+  useEffect(() => {
+    if (!listening) return undefined;
+    onListening?.(true);
+    return () => onListening?.(false);
+  }, [listening, onListening]);
+
+  // Counts the times listening was called off, so one that was still starting then does not go on.
+  const calledOff = useRef(0);
+  useImperativeHandle(
+    ref,
+    () => ({
+      stopListening: () => {
+        calledOff.current += 1;
+        if (listening) abort(); // what was heard so far stays in the box
+      },
+    }),
+    [abort, listening],
+  );
+
   const placeholder = composerPlaceholder(lang);
   const empty = text.trim() === '';
 
   async function toggleVoice() {
     if (dictation.listening) return dictation.stop();
     before.current = text.trim();
+    const asked = calledOff.current;
     const started = await dictation.start(
       lang,
       (heard) => setText(before.current === '' ? heard : `${before.current} ${heard}`),
       () => onNotice?.('failed'),
     );
     if (started === 'busy') return;
+    if (started === 'ok' && calledOff.current !== asked) return dictation.abort();
     if (started === 'ok') onVoiceStart?.();
     else onNotice?.(started);
   }
