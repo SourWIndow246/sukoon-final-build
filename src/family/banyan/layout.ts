@@ -23,7 +23,7 @@ import type {
 import { assignLanes, route, type Bend, type Net } from './wood';
 
 const FACE_AT = 0.36;
-/** Step limbs leave and arrive a little to the side, so they never lie on a birth limb. */
+/** Step limbs leave and arrive a little to the side of a birth limb, so they never lie on it. */
 const STEP_ASIDE = 0.22;
 
 /** Sizes of the wood, for a cell 80 wide. */
@@ -43,6 +43,7 @@ export function banyanLayout(people: readonly TreePerson[], size: TreeSize, opti
   const k = cellWidth / 80;
   const faceY = cellHeight * (size.faceAt ?? FACE_AT);
   const tuck = cellHeight * 0.05;
+  const radius = cellWidth * 0.6;
   const cell = { width: cellWidth, height: cellHeight };
   if (ids.length === 0) {
     const nothing = { x: 0, y: 0, width: 0, height: 0 };
@@ -113,7 +114,7 @@ export function banyanLayout(people: readonly TreePerson[], size: TreeSize, opti
       channelOf.set(union, ways);
     }
 
-    arrange(rows, family, blockOf, spacing, cellWidth);
+    arrange(rows, family, spacing, cellWidth);
 
     const all = rows.flat();
     const left = Math.min(...all.map((b) => b.x));
@@ -144,7 +145,7 @@ export function banyanLayout(people: readonly TreePerson[], size: TreeSize, opti
       lowArms[tie.row] = 1;
     }
     gaps.forEach((nets, row) => {
-      laneCount[row] = Math.max(laneCount[row], assignLanes(nets, cellWidth * 0.2));
+      laneCount[row] = Math.max(laneCount[row], assignLanes(nets, cellWidth * 0.2, radius * 1.3));
     });
   }
 
@@ -167,7 +168,6 @@ export function banyanLayout(people: readonly TreePerson[], size: TreeSize, opti
   }
   const laneY = (row: number, lane: number) => gapFloor[row] - gapY * 0.42 - lane * laneStep;
   const rowFoot = (row: number) => rowTop[row] + cellHeight;
-  const radius = cellWidth * 0.6;
 
   // ---- wood ----
   const couples: TreeCouple[] = [...tieOf.values()].map((tie) => {
@@ -224,7 +224,7 @@ export function banyanLayout(people: readonly TreePerson[], size: TreeSize, opti
         ids: members.map((i) => ids[i]),
         x,
         topY,
-        bottomY: grounded ? ground : rowFoot(row) + gapY * 0.35,
+        bottomY: grounded ? ground : rowFoot(row) + gapY * 0.2,
         width,
         topWidth: width * 0.5,
         grounded,
@@ -259,18 +259,18 @@ export function banyanLayout(people: readonly TreePerson[], size: TreeSize, opti
     to.block.below.push(edge);
   }
 
-  /** Where a family's limbs start. A step limb from one parent leaves on the side of the children. */
+  /** Where a family's limbs start. A step limb beside other limbs of the same parent leaves on the side of the children. */
   function baseX(union: Union): number {
     const x = spotX(baseOf.get(union) as Spot);
-    if (union.kind === 'birth' || union.parents.length === 2) return x;
+    if (union.kind === 'birth' || union.parents.length === 2 || !family.unions.some((u) => u !== union && u.parents.includes(union.parents[0]))) return x;
     const middle = union.children.reduce((sum, c) => sum + spotX(spotOf[c]), 0) / union.children.length;
     return x + (middle < x ? -1 : 1) * cellWidth * STEP_ASIDE;
   }
 
-  /** Where a limb reaches the child: in the middle, or for a step limb on the side it comes from. */
+  /** Where a limb reaches the child: in the middle, or for a step limb beside a birth limb on the side it comes from. */
   function childX(union: Union, child: number): number {
     const x = spotX(spotOf[child]);
-    if (union.kind === 'birth') return x;
+    if (union.kind === 'birth' || family.birth[child].length === 0) return x;
     return x + (spotX(baseOf.get(union) as Spot) < x ? -1 : 1) * cellWidth * STEP_ASIDE;
   }
 

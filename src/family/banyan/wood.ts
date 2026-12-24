@@ -6,14 +6,17 @@ import type { CurvePath, Point } from './types';
 /** One family's ends in one gap between rows: x of the ends at the lower and the upper side. */
 export type Net = { low: number[]; high: number[]; lane: number };
 
-/** Gives every net a lane, 0 being the lowest, and returns how many lanes the gap needs. */
-export function assignLanes(nets: Net[], margin: number): number {
+/** Gives every net a lane, 0 being the lowest, and returns how many lanes the gap needs. `bend` is how wide a corner is. */
+export function assignLanes(nets: Net[], margin: number, bend: number): number {
   const spans = nets.map((n) => {
     const xs = [...n.low, ...n.high];
     return { net: n, from: Math.min(...xs), to: Math.max(...xs) };
   });
   const bent = spans.filter((s) => s.to - s.from >= 1);
   const inside = (xs: number[], s: { from: number; to: number }) => xs.filter((x) => x > s.from - margin && x < s.to + margin).length;
+
+  // One family going up and another coming down at nearly the same place would lie on each other: worse than any crossing.
+  const sameLine = (low: number[], high: number[]) => (low.some((x) => high.some((y) => Math.abs(x - y) < bend)) ? 1000 : 0);
 
   // For each pair in each other's way: which one should be lower, and how much it matters.
   const meets = bent.map(() => new Set<number>());
@@ -24,8 +27,8 @@ export function assignLanes(nets: Net[], margin: number): number {
       if (a.from > b.to + margin || b.from > a.to + margin) continue;
       meets[i].add(j);
       meets[j].add(i);
-      const aAbove = inside(a.net.low, b) + inside(b.net.high, a);
-      const bAbove = inside(b.net.low, a) + inside(a.net.high, b);
+      const aAbove = inside(a.net.low, b) + inside(b.net.high, a) + sameLine(a.net.low, b.net.high);
+      const bAbove = inside(b.net.low, a) + inside(a.net.high, b) + sameLine(b.net.low, a.net.high);
       if (aAbove < bAbove) wants[i].set(j, bAbove - aAbove);
       if (bAbove < aAbove) wants[j].set(i, aAbove - bAbove);
     }
@@ -61,11 +64,12 @@ export function route(start: Point, bends: Bend[], radius: number, sway: number)
     path.push(a, b, end);
     at = end;
   };
+  const straightTo = (y: number) => {
+    const rise = y - at.y;
+    if (Math.abs(rise) > 0.01) curve({ x: at.x, y: at.y + rise / 3 }, { x: at.x, y: at.y + (rise * 2) / 3 }, { x: at.x, y });
+  };
   for (const { fromY, lane, toX, toY } of bends) {
-    if (Math.abs(fromY - at.y) > 0.01) {
-      const rise = fromY - at.y;
-      curve({ x: at.x, y: at.y + rise / 3 }, { x: at.x, y: at.y + (rise * 2) / 3 }, { x: at.x, y: fromY });
-    }
+    straightTo(fromY);
     const dx = toX - at.x;
     const x0 = at.x;
     if (Math.abs(dx) < radius * 0.75) {
@@ -83,6 +87,9 @@ export function route(start: Point, bends: Bend[], radius: number, sway: number)
     const climb = Math.min(sway, run * 0.05);
     const inX = x0 + side * r;
     const outX = toX - side * r;
+    // Corners stay round however far away the lane is: a long lean would lie along a neighbour.
+    straightTo(Math.min(at.y, lane + climb + radius * 1.3));
+    const cornerY = Math.max(toY, lane - climb - radius);
     curve(
       { x: x0, y: lane + (at.y - lane) * 0.4 },
       { x: inX - side * r * 0.5, y: Math.min(at.y, lane + climb + lean) },
@@ -93,9 +100,10 @@ export function route(start: Point, bends: Bend[], radius: number, sway: number)
     }
     curve(
       { x: outX + side * r * 0.5, y: Math.max(toY, lane - climb - lean) },
-      { x: toX, y: toY + (lane - toY) * 0.6 },
-      { x: toX, y: toY },
+      { x: toX, y: cornerY + (lane - cornerY) * 0.6 },
+      { x: toX, y: cornerY },
     );
+    straightTo(toY);
   }
   return path;
 }

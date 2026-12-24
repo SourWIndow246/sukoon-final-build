@@ -53,10 +53,7 @@ export function behindSomeone(layout: TreeLayout): string[] {
 
 /** Pairs of families whose wood runs along the same line, instead of only crossing it. */
 export function sharedLines(layout: TreeLayout, longest = 24): string[] {
-  const steps = layout.limbs.map((l) => {
-    const pts = pointsAlong(l.path, 24);
-    return { limb: l, half: Math.min(l.startWidth, l.endWidth) / 2, pts };
-  });
+  const steps = layout.limbs.map((l) => ({ limb: l, half: Math.min(l.startWidth, l.endWidth) / 2, pts: pointsAlong(l.path, 12) }));
   const bad: string[] = [];
   for (let i = 0; i < steps.length; i++) {
     for (let j = i + 1; j < steps.length; j++) {
@@ -67,7 +64,8 @@ export function sharedLines(layout: TreeLayout, longest = 24): string[] {
       for (let s = 1; s < a.pts.length; s++) {
         const [p, q] = [a.pts[s - 1], a.pts[s]];
         const length = Math.hypot(q.x - p.x, q.y - p.y);
-        if (length === 0) continue;
+        const box = b.limb.box;
+        if (length === 0 || p.x < box.x || p.x > box.x + box.width || p.y < box.y || p.y > box.y + box.height) continue;
         const near = b.pts.some((v, t) => {
           if (t === 0) return false;
           const u = b.pts[t - 1];

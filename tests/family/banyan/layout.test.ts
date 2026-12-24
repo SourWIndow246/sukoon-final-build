@@ -78,6 +78,15 @@ describe('banyanLayout', () => {
     expect(at(CASES.adopted).layout.limbs).toMatchObject([{ kind: 'step', childId: 'me' }]);
   });
 
+  test('a step limb with no birth limb beside it goes to the middle', () => {
+    for (const people of [CASES.adopted, [P('ma'), P('me', ['ma'], { parentKinds: { ma: 'step' } })]]) {
+      const { layout, node } = at(people);
+      const { path } = layout.limbs[0];
+      expect(path[path.length - 1].x).toBeCloseTo(node.get('me')!.x + SIZE.cellWidth / 2);
+      expect(path[0].x).toBeCloseTo(path[path.length - 1].x);
+    }
+  });
+
   test('a step limb leaves and arrives on the side it comes from', () => {
     const { layout, node } = at(CASES.stepMother);
     const limb = layout.limbs.find((l) => l.kind === 'step')!;
@@ -138,6 +147,7 @@ describe('banyanLayout', () => {
     // Meena stands between Rajesh and her mother's side.
     expect(Math.sign(x('Meena') - x('Rajesh'))).toBe(Math.sign(x('Shanta') - x('Vinod')));
     expect(Math.sign(x('Rajesh') - x('Suresh'))).toBe(Math.sign(x('Meena') - x('Rajesh')));
+    for (const t of layout.trunks) expect(t.bottomY).toBe(layout.height);
     // Two trunks reach the ground, as in the drawing: the eldest couple and Shanta.
     expect(layout.trunks.map((t) => [t.ids, t.grounded])).toEqual([
       [['Raghu', 'Savitri'], true],
@@ -193,8 +203,8 @@ describe('banyanLayout', () => {
   test('few limbs cross in a big family, in any entry order', () => {
     for (const shuffle of [false, true]) {
       const counts = Array.from({ length: 11 }, (_, seed) => crossings(banyanLayout(family(120, seed + 1, { shuffle }), SIZE))).sort((a, b) => a - b);
-      expect(counts[5]).toBeLessThanOrEqual(6);
-      expect(counts[10]).toBeLessThanOrEqual(16);
+      expect(counts[5]).toBeLessThanOrEqual(5);
+      expect(counts[10]).toBeLessThanOrEqual(10);
     }
   });
 

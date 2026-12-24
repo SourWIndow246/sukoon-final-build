@@ -26,7 +26,7 @@ export const spotX = ({ block, offset }: Spot) => block.x + (block.mirrored ? bl
 export type Spacing = { siblings: number; others: number; channel: number };
 
 /** Orders and spreads the rows in place. `rows[0]` is the eldest. */
-export function arrange(rows: Block[][], family: Family, blockOf: Block[], spacing: Spacing, cell: number): void {
+export function arrange(rows: Block[][], family: Family, spacing: Spacing, cell: number): void {
   if (rows.length === 0) return;
   const start = rows.map((r) => [...r]);
   let best: { score: number; state: State } | null = null;
@@ -35,12 +35,12 @@ export function arrange(rows: Block[][], family: Family, blockOf: Block[], spaci
     if (best === null || score < best.score - 1e-6) best = { score, state: save(rows) };
   };
 
-  for (const edgesLast of [false, true]) {
-    load(rows, { order: walk(start, family, blockOf, edgesLast), mirrored: new Map(), x: new Map() });
+  for (const way of ['plain', 'right', 'both'] as const) {
+    load(rows, { order: walk(start, way), mirrored: new Map(), x: new Map() });
     for (const row of rows) pack(row, spacing);
     settle(rows, spacing, 3);
     keep();
-    for (let pass = 0; pass < 8; pass++) {
+    for (let pass = 0; pass < 5; pass++) {
       const upwards = pass % 2 === 0;
       for (let k = 1; k < rows.length; k++) {
         const row = rows[upwards ? k : rows.length - 1 - k];
@@ -63,29 +63,46 @@ export function arrange(rows: Block[][], family: Family, blockOf: Block[], spaci
 
 // ---- the first order ----
 
-/** Walks the family from the eldest: a couple, then their children, then the other partner's side. */
-function walk(start: Block[][], family: Family, blockOf: Block[], edgesLast: boolean): Block[][] {
+type Walk = 'plain' | 'right' | 'both';
+
+/**
+ * Walks the family from the eldest: a couple, then their children, then the other partner's side.
+ * Someone who married into another family here should stand at the edge of their brothers and
+ * sisters, with that family beyond them: all on the right ('right'), or in turn on both sides.
+ */
+function walk(start: Block[][], way: Walk): Block[][] {
   const rows: Block[][] = start.map(() => []);
   const rowOf = new Map(start.flatMap((row, i) => row.map((b) => [b, i] as const)));
   const seen = new Set<Block>();
-  const marriedOut = (block: Block) => block.bornTo.some((u) => !seen.has(blockOf[u.parents[0]]));
-  const visit = (first: Block) => {
-    const stack = [first];
-    while (stack.length > 0) {
-      const block = stack.pop() as Block;
-      if (seen.has(block)) continue;
-      seen.add(block);
-      rows[rowOf.get(block) as number].push(block);
-      const next: Block[] = [];
-      const children = block.above.map((e) => e.to.block);
-      // Someone who married into another family here goes to the side where that family will stand.
-      if (edgesLast) children.sort((a, b) => Number(marriedOut(a)) - Number(marriedOut(b)));
-      next.push(...children, ...block.below.map((e) => e.from.block));
-      for (const b of next.reverse()) if (!seen.has(b)) stack.push(b);
+  const size = new Map<Block, number>();
+  for (const row of [...start].reverse()) for (const b of row) size.set(b, b.above.reduce((sum, e) => sum + (size.get(e.to.block) ?? 0), 1));
+
+  const visit = (block: Block) => {
+    if (seen.has(block)) return;
+    seen.add(block);
+    const children = [...new Set(block.above.map((e) => e.to.block))];
+    const otherSide = (child: Block) => child.below.map((e) => e.from.block).filter((b) => !seen.has(b));
+    const left: Block[] = [];
+    const right: Block[] = [];
+    if (way !== 'plain') {
+      for (const child of children) {
+        if (seen.has(child) || otherSide(child).length === 0) continue;
+        (way === 'both' && left.length < right.length ? left : right).push(child);
+      }
     }
+    // The families on the left have to stand before this one, but the child they share comes after.
+    for (const child of left) {
+      const theirs = otherSide(child);
+      seen.add(child);
+      theirs.forEach(visit);
+      seen.delete(child);
+    }
+    rows[rowOf.get(block) as number].push(block);
+    for (const child of [...left, ...children.filter((c) => !left.includes(c) && !right.includes(c)), ...right]) visit(child);
+    for (const e of block.below) visit(e.from.block);
   };
   // The eldest row first, and in it the one with the most people above.
-  for (const row of start) for (const block of [...row].sort((a, b) => b.above.length - a.above.length)) visit(block);
+  for (const row of start) for (const b of [...row].sort((p, q) => (size.get(q) as number) - (size.get(p) as number))) visit(b);
   return rows;
 }
 

@@ -49,12 +49,13 @@ export function family(n: number, seed: number, options: FamilyOptions = {}): Tr
         const child = add([a.id, b.id]);
         const cousin = next() < cousins ? born.find((c) => c.parentIds[0] !== a.id) : undefined;
         if (cousin) {
+          child.partnerIds = [cousin.id];
           nextCouples.push([child, cousin]);
         } else if (people.length < n) {
           if (next() < inLawParents && people.length + 3 <= n) {
             const x = add();
             const y = add();
-            nextCouples.push([child, add([x.id, y.id])]);
+            nextCouples.push([child, add([x.id, y.id], [child.id])]);
           } else nextCouples.push([child, add([], [child.id])]);
         }
         if (next() < secondMarriage && people.length < n) nextCouples.push([child, add([], [child.id])]);
