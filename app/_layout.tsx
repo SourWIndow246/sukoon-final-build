@@ -1,5 +1,5 @@
 import { useEffect, useState, type ReactElement, type ReactNode } from 'react';
-import { StyleSheet, View } from 'react-native';
+import { StyleSheet, useWindowDimensions, View } from 'react-native';
 import { Laila_600SemiBold } from '@expo-google-fonts/laila/600SemiBold';
 import { Laila_700Bold } from '@expo-google-fonts/laila/700Bold';
 import { Mukta_400Regular } from '@expo-google-fonts/mukta/400Regular';
@@ -23,7 +23,9 @@ import { ThemeProvider, useTheme } from '../src/theme/ThemeProvider';
 import { ThemeSync } from '../src/theme/ThemeSync';
 import { ThemeVeil } from '../src/theme/ThemeVeil';
 import { tokens } from '../src/theme/tokens';
+import { Foliage } from '../src/ui/art';
 import { Button } from '../src/ui/Button';
+import { LogoutIcon, RetryIcon } from '../src/ui/icons';
 import { Screen } from '../src/ui/Screen';
 import { Text } from '../src/ui/Text';
 import { ToastProvider, useToast } from '../src/ui/Toast';
@@ -77,9 +79,19 @@ function guardScreen({ route, children }: { route: { name: string }; children: R
   return <RouteGuard routeName={route.name}>{children}</RouteGuard>;
 }
 
+/**
+ * The start-up pages and the tabs take over from each other in place. The rest of the app goes deeper, so a
+ * page slides in from the side and Back slides it away.
+ */
+const IN_PLACE = ['index', 'consent', 'sign-in', '(tabs)'];
+/** Forms come up over the screen that asked for them, and go back down. */
+const FORMS = ['member/edit', 'prescription/new', 'prescription/edit'];
+
 function ThemedRoot() {
   const { c, mode } = useTheme();
   const reduced = useReduceMotion();
+  // All native, so they stay smooth while a page is still being made ready.
+  const moves = (animation: 'fade' | 'slide_from_bottom' | 'ios_from_right') => (reduced ? 'none' : animation);
   return (
     <GestureHandlerRootView style={[styles.root, { backgroundColor: c.bg }]}>
       <StatusBar style={mode === 'dark' ? 'light' : 'dark'} />
@@ -88,14 +100,17 @@ function ThemedRoot() {
           screenOptions={{
             headerShown: false,
             contentStyle: { backgroundColor: c.bg },
-            animation: reduced ? 'none' : 'default',
+            // The same on every Android; the phone's own is a zoom on old ones and a slide on new ones.
+            animation: moves('ios_from_right'),
           }}
           screenLayout={guardScreen}
         >
-          {/* Adding or editing a family member opens over the screen that asked for it. */}
-          <Stack.Screen name="member/edit" options={{ presentation: 'modal' }} />
-          {/* So does adding a prescription from the Care chat tab. */}
-          <Stack.Screen name="prescription/new" options={{ presentation: 'modal' }} />
+          {IN_PLACE.map((name) => (
+            <Stack.Screen key={name} name={name} options={{ animation: moves('fade') }} />
+          ))}
+          {FORMS.map((name) => (
+            <Stack.Screen key={name} name={name} options={{ presentation: 'modal', animation: moves('slide_from_bottom') }} />
+          ))}
         </Stack>
       </AccountDb>
       <ThemeVeil />
@@ -130,10 +145,13 @@ export default function RootLayout() {
   );
 }
 
+const CROWN = tokens.touch * 3.5;
+
 /** What the error boundary shows: plain words, then try again or log out. */
 function StartupProblem({ retry }: { retry: () => Promise<void> }) {
   const { signOut } = useSession();
   const lang = useLang();
+  const { width } = useWindowDimensions();
   const [leaving, setLeaving] = useState(false);
 
   async function leave() {
@@ -148,13 +166,14 @@ function StartupProblem({ retry }: { retry: () => Promise<void> }) {
   }
 
   return (
-    <Screen>
+    // It scrolls: with the largest text, Log out would be below the edge.
+    <Screen scroll backdrop={<Foliage variant="crown" width={width} height={CROWN} />}>
       <View style={styles.problem}>
         <Text variant="title" accessibilityRole="header">
           {couldNotOpen(lang)}
         </Text>
-        <Button label={openAgain(lang)} disabled={leaving} onPress={() => void retry()} />
-        <Button label={logOut(lang)} variant="secondary" loading={leaving} onPress={() => void leave()} />
+        <Button label={openAgain(lang)} icon={RetryIcon} size="large" disabled={leaving} onPress={() => void retry()} />
+        <Button label={logOut(lang)} icon={LogoutIcon} variant="secondary" loading={leaving} onPress={() => void leave()} />
       </View>
     </Screen>
   );
@@ -183,5 +202,6 @@ export function ErrorBoundary({ retry }: ErrorBoundaryProps) {
 
 const styles = StyleSheet.create({
   root: { flex: 1 },
-  problem: { gap: tokens.space[3] },
+  // Below the leaves.
+  problem: { gap: tokens.space[3], paddingTop: tokens.touch * 2 },
 });
