@@ -84,16 +84,27 @@ function ToastBubble({ message, onGone }: { message: Message; onGone: () => void
     clock.current = setTimeout(then, ms);
   }, []);
 
+  // Once it is on its way out, a finger no longer stops the clock: that is now what takes it away.
+  const leaving = useRef(false);
+  const goAfter = useCallback(
+    (ms: number) => {
+      leaving.current = true;
+      wait(ms, onGone);
+    },
+    [wait, onGone],
+  );
+
   const leave = useCallback(() => {
+    if (leaving.current) return;
     fade.set(timingTo(0, FAST));
     lift.set(timingTo(-RISE, FAST));
-    wait(reduced ? 0 : FAST, onGone);
-  }, [fade, lift, timingTo, wait, reduced, onGone]);
+    goAfter(reduced ? 0 : FAST);
+  }, [fade, lift, timingTo, goAfter, reduced]);
 
   // Android can be told that someone needs longer to read or to act; it answers a little later.
   const time = useRef(readingTime(text));
   const startClock = useCallback(() => {
-    if (!stays) wait(time.current, leave);
+    if (!stays && !leaving.current) wait(time.current, leave);
   }, [stays, wait, leave]);
 
   const first = useRef(true);
@@ -101,6 +112,7 @@ function ToastBubble({ message, onGone }: { message: Message; onGone: () => void
     let current = true;
     time.current = readingTime(text);
     sent.set(false);
+    leaving.current = false;
     lift.set(timingTo(0, tokens.motion.base));
     fade.set(timingTo(1, tokens.motion.base));
     if (!first.current && !reduced) {
@@ -127,8 +139,10 @@ function ToastBubble({ message, onGone }: { message: Message; onGone: () => void
     // A new message is a new id, even when it says the same thing again.
   }, [id, text, stays, reduced, lift, fade, words, sent, timingTo, startClock]);
 
-  const hold = useCallback(() => clearTimeout(clock.current), []);
-  const flicked = useCallback(() => wait(reduced ? 0 : FAST, onGone), [wait, reduced, onGone]);
+  const hold = useCallback(() => {
+    if (!leaving.current) clearTimeout(clock.current);
+  }, []);
+  const flicked = useCallback(() => goAfter(reduced ? 0 : FAST), [goAfter, reduced]);
 
   const pan = usePanGesture({
     testID: 'toast-pull',

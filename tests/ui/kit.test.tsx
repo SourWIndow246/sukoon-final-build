@@ -530,6 +530,46 @@ describe('Chip', () => {
       expect(scaleOf(chip)).toBeGreaterThan(tokens.motion.pressScale);
       await settle();
       expect(scaleOf(chip)).toBeCloseTo(0.97, 5);
+      await fireEvent(chip, 'pressOut');
+      await settle();
+
+      mockReducedMotion = true;
+      await renderUi(<Chip label="Asthma" onPress={jest.fn()} />);
+      const still = screen.getByRole('button', { name: 'Asthma' });
+      await fireEvent(still, 'pressIn');
+      await nextFrame();
+      expect(scaleOf(still)).toBe(tokens.motion.pressScale);
+    });
+  });
+
+  describe('its tick', () => {
+    beforeEach(() => jest.useFakeTimers());
+    afterEach(() => jest.useRealTimers());
+    const tickOf = (name: string) => screen.getByRole('button', { name }).children[0];
+    const chip = (selected: boolean) => (
+      <ThemeProvider>
+        <Chip label="Diabetes" onPress={jest.fn()} selected={selected} />
+      </ThemeProvider>
+    );
+
+    it('is simply there on a chip that was chosen before the screen opened', async () => {
+      await render(chip(true));
+      expect(opacityOf(tickOf('Diabetes'))).toBe(1);
+      await nextFrame();
+      expect(opacityOf(tickOf('Diabetes'))).toBe(1);
+    });
+
+    it('comes in each time the chip is chosen', async () => {
+      const { rerender } = await render(chip(true));
+      for (let time = 0; time < 2; time += 1) {
+        await rerender(chip(false));
+        await settle();
+        await rerender(chip(true));
+        await nextFrame();
+        expect(opacityOf(tickOf('Diabetes'))).toBeLessThan(1);
+        await settle();
+        expect(opacityOf(tickOf('Diabetes'))).toBe(1);
+      }
     });
   });
 });
@@ -1005,10 +1045,10 @@ describe('Toast', () => {
   });
 
   describe('under a finger', () => {
-    async function shown() {
+    async function shown(stays = false) {
       await renderUi(
         <ToastProvider>
-          <Trigger text="Saved" />
+          <Trigger text="Saved" stays={stays} />
         </ToastProvider>,
       );
       await say('Saved');
@@ -1026,6 +1066,56 @@ describe('Toast', () => {
       });
       await pass(tokens.motion.fast + frameMs);
       expect(screen.queryByText('Saved')).toBeNull();
+    });
+
+    // A double tap or a second flick can land while the message is on its way out.
+    describe('touched again as it leaves', () => {
+      const touch = (finger: Awaited<ReturnType<typeof shown>>) =>
+        act(async () => {
+          finger.begin();
+          finger.fail();
+        });
+
+      it('still goes after a flick', async () => {
+        const finger = await shown();
+        await act(async () => {
+          finger.begin();
+          finger.activate({ translationY: 0, velocityY: 0 });
+          finger.update({ translationY: -10, velocityY: -900 });
+          finger.end({ translationY: -10, velocityY: -900 });
+        });
+        await pass(frameMs * 2);
+        await touch(createGestureController('toast-pull'));
+        await pass(tokens.motion.fast);
+        expect(screen.queryByText('Saved')).toBeNull();
+      });
+
+      it('still goes after OK', async () => {
+        const finger = await shown(true);
+        await fireEvent.press(screen.getByRole('button', { name: 'OK' }));
+        await pass(frameMs * 2);
+        await touch(finger);
+        await pass(tokens.motion.fast);
+        expect(screen.queryByText('Saved')).toBeNull();
+      });
+
+      it('still goes when its time is up', async () => {
+        const finger = await shown();
+        // Tiny steps up to the first frame in which it starts to fade.
+        while (opacityOf(screen.getByTestId('toast')) === 1) await pass(frameMs);
+        await touch(finger);
+        await pass(tokens.motion.fast);
+        expect(screen.queryByText('Saved')).toBeNull();
+      });
+
+      it('gives a new message its full time', async () => {
+        await shown(true);
+        await fireEvent.press(screen.getByRole('button', { name: 'OK' }));
+        await pass(frameMs * 2);
+        await say('Saved');
+        await pass(60_000);
+        expect(opacityOf(screen.getByTestId('toast'))).toBe(1);
+      });
     });
 
     it('waits while it is held, and settles back when it is let go of', async () => {

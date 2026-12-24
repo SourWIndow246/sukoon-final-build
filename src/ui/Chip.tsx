@@ -1,6 +1,6 @@
 import { useEffect } from 'react';
 import { StyleSheet, View } from 'react-native';
-import Animated, { useAnimatedStyle, useSharedValue } from 'react-native-reanimated';
+import Animated, { useAnimatedStyle, useSharedValue, type SharedValue } from 'react-native-reanimated';
 
 import { useTheme } from '../theme/ThemeProvider';
 import { leafCorner, tokens } from '../theme/tokens';
@@ -10,7 +10,6 @@ import { CheckIcon } from './icons';
 import { useTimingTo } from './motion';
 import { PressableScale } from './PressableScale';
 import { Text } from './Text';
-import { useReduceMotion } from './useReduceMotion';
 
 type ChipProps = {
   label: string;
@@ -29,14 +28,7 @@ type ChipProps = {
 // never shoves its neighbours.
 const TICK_EDGE = tokens.space[0];
 
-/** The tick of a chip that has just been chosen. One that was chosen all along simply has it. */
-function Tick({ color, size }: { color: string; size: number }) {
-  const reduced = useReduceMotion();
-  const timingTo = useTimingTo();
-  const drawn = useSharedValue(reduced ? 1 : 0);
-  useEffect(() => {
-    drawn.value = timingTo(1, tokens.motion.fast);
-  }, [drawn, timingTo]);
+function Tick({ color, size, drawn }: { color: string; size: number; drawn: SharedValue<number> }) {
   const style = useAnimatedStyle(() => ({
     opacity: drawn.value,
     transform: [{ scale: 0.8 + 0.2 * drawn.value }],
@@ -64,6 +56,14 @@ export function Chip({
 }: ChipProps) {
   const { c, icon, easyReading } = useTheme();
   const [fill, onFill] = tone === 'kin' ? [c.kin, c.onKin] : [c.primary, c.onPrimary];
+
+  // The tick comes in when the chip is chosen; a chip that was chosen all along simply has it.
+  const timingTo = useTimingTo();
+  const drawn = useSharedValue(selected ? 1 : 0);
+  useEffect(() => {
+    drawn.set(selected ? timingTo(1, tokens.motion.fast) : 0);
+  }, [drawn, selected, timingTo]);
+
   const labelColor = selected ? onFill : disabled ? c.textMuted : c.text;
   // A label that cannot be pressed is filled, not outlined, so it does not look like a choice.
   const idle =
@@ -80,7 +80,7 @@ export function Chip({
 
   const content = (
     <>
-      {selected ? <Tick color={labelColor} size={icon.small} /> : null}
+      {selected ? <Tick color={labelColor} drawn={drawn} size={icon.small} /> : null}
       {Icon ? <Icon color={labelColor} size={icon.small} /> : null}
       <Text variant="label" style={[styles.label, { color: labelColor }]}>
         {label}
