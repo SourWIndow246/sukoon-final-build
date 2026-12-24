@@ -17,4 +17,8 @@ export const secureStoreMock = {
     orThrow();
     stored.set(name, value);
   },
+  deleteItemAsync: async (name: string) => {
+    orThrow();
+    stored.delete(name);
+  },
 };

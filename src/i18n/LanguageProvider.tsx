@@ -1,11 +1,23 @@
 import { createContext, useCallback, useContext, useMemo, useRef, useState, type ReactNode } from 'react';
 
 import type { Lang } from '../domain/types';
-import { readStoredLanguage, storeLanguage } from './languageStore';
+import {
+  readStoredLanguage,
+  readUnsavedChoice,
+  storeLanguage,
+  storeUnsavedChoice,
+  type UnsavedChoice,
+} from './languageStore';
 import { phoneLanguage } from './phoneLanguage';
 
-/** Keeps a choice in the signed-in account's settings. LanguageSync supplies it. */
-type SaveToAccount = (lang: Lang) => Promise<void>;
+/** The signed-in account, as LanguageSync describes it. */
+type Account = {
+  userId: string;
+  /** Keeps a language in the account's settings. */
+  save: (lang: Lang) => Promise<void>;
+  /** Called the moment someone picks a language, before it is saved anywhere. */
+  onPick: () => void;
+};
 
 type Language = {
   lang: Lang;
@@ -13,10 +25,12 @@ type Language = {
   chosen: boolean;
   setLang: (lang: Lang) => Promise<boolean>;
   restoreLang: (lang: Lang) => void;
-  /** For LanguageSync: where choices are saved while an account is open. Returns the way to stop. */
-  saveWith: (save: SaveToAccount) => () => void;
-  /** For LanguageSync: the choice made since the app opened that no account has saved yet, once. */
-  takeUnsaved: () => Lang | null;
+  /** For LanguageSync: show a language and remember it on the phone, without it being anyone's new choice. */
+  show: (lang: Lang) => void;
+  /** For LanguageSync: save choices in this account from now on. Returns the way to stop. */
+  join: (account: Account) => () => void;
+  /** For LanguageSync: show and save the choice waiting for this account. Resolves to whether there was one. */
+  saveWaiting: (account: Account) => Promise<boolean>;
 };
 
 /** Without a provider everything is in English and nothing is saved, so a test needs no wrapper. */
@@ -25,8 +39,9 @@ const ENGLISH_ONLY: Language = {
   chosen: false,
   setLang: async () => true,
   restoreLang: () => undefined,
-  saveWith: () => () => undefined,
-  takeUnsaved: () => null,
+  show: () => undefined,
+  join: () => () => undefined,
+  saveWaiting: async () => false,
 };
 
 const LanguageContext = createContext<Language>(ENGLISH_ONLY);
@@ -43,47 +58,73 @@ export function LanguageProvider({ children, initialLang }: LanguageProviderProp
     const stored = initialLang ?? readStoredLanguage();
     return { lang: stored ?? phoneLanguage(), chosen: stored !== null };
   });
-  const unsaved = useRef<Lang | null>(null);
-  const saver = useRef<SaveToAccount | null>(null);
+  const [waitingAtStart] = useState(readUnsavedChoice);
+  const waiting = useRef<UnsavedChoice | null>(waitingAtStart);
+  const joined = useRef<Account | null>(null);
 
-  const restoreLang = useCallback((next: Lang) => {
+  const show = useCallback((next: Lang) => {
     setState({ lang: next, chosen: true });
     void storeLanguage(next);
   }, []);
 
+  /** Save a choice in the account. It is on the phone first, and stays there until the account has it. */
+  const saveChoice = useCallback(async (choice: UnsavedChoice, account: Account | null) => {
+    waiting.current = choice;
+    await storeUnsavedChoice(choice);
+    if (account === null || waiting.current !== choice) return; // nobody is signed in, or a newer choice took over
+    await account.save(choice.lang);
+    if (waiting.current !== choice) return;
+    waiting.current = null;
+    await storeUnsavedChoice(null);
+  }, []);
+
   const setLang = useCallback(
     async (next: Lang) => {
-      restoreLang(next);
-      if (saver.current === null) {
-        unsaved.current = next; // nobody is signed in yet: LanguageSync saves it when they are
-        return true;
-      }
+      const account = joined.current;
+      account?.onPick();
+      show(next);
       try {
-        await saver.current(next);
+        await saveChoice({ lang: next, userId: account?.userId ?? null }, account);
         return true;
       } catch {
-        return false;
+        return false; // it stays waiting, and is tried again when the account is next opened
       }
     },
-    [restoreLang],
+    [saveChoice, show],
   );
 
-  const saveWith = useCallback((save: SaveToAccount) => {
-    saver.current = save;
+  const restoreLang = useCallback(
+    (next: Lang) => {
+      show(next);
+      if (waiting.current === null) return;
+      waiting.current = null; // the backup's language is newer than a choice that never got saved
+      void storeUnsavedChoice(null);
+    },
+    [show],
+  );
+
+  const join = useCallback((account: Account) => {
+    joined.current = account;
     return () => {
-      if (saver.current === save) saver.current = null;
+      if (joined.current === account) joined.current = null;
     };
   }, []);
 
-  const takeUnsaved = useCallback(() => {
-    const waiting = unsaved.current;
-    unsaved.current = null;
-    return waiting;
-  }, []);
+  const saveWaiting = useCallback(
+    async (account: Account) => {
+      const choice = waiting.current;
+      if (choice === null) return false;
+      if (choice.userId !== null && choice.userId !== account.userId) return false; // someone else's
+      show(choice.lang);
+      await saveChoice({ lang: choice.lang, userId: account.userId }, account);
+      return true;
+    },
+    [saveChoice, show],
+  );
 
   const value = useMemo<Language>(
-    () => ({ lang, chosen, setLang, restoreLang, saveWith, takeUnsaved }),
-    [lang, chosen, setLang, restoreLang, saveWith, takeUnsaved],
+    () => ({ lang, chosen, setLang, restoreLang, show, join, saveWaiting }),
+    [lang, chosen, setLang, restoreLang, show, join, saveWaiting],
   );
 
   return <LanguageContext.Provider value={value}>{children}</LanguageContext.Provider>;
@@ -102,7 +143,8 @@ export function useLangChosen(): boolean {
 /**
  * Change the language of the whole app. It shows at once and is saved on this phone and, when
  * someone is signed in, in their settings. Resolves to false when their settings could not be
- * saved, so the screen can say so; it never throws. The function never changes identity.
+ * saved, so the screen can say so; it is then tried again the next time the account is opened. It
+ * never throws, and the function never changes identity.
  */
 export function useSetLang(): (lang: Lang) => Promise<boolean> {
   return useContext(LanguageContext).setLang;
@@ -117,6 +159,6 @@ export function useRestoreLang(): (lang: Lang) => void {
 }
 
 /** What LanguageSync needs from the provider. Screens use the hooks above. */
-export function useLanguageSaving(): Pick<Language, 'saveWith' | 'takeUnsaved'> {
+export function useLanguageSaving(): Pick<Language, 'show' | 'join' | 'saveWaiting'> {
   return useContext(LanguageContext);
 }

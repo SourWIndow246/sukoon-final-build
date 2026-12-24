@@ -11,10 +11,15 @@ import { LanguageProvider, LanguageSync, useLang, useLangChosen, useRestoreLang,
 import { closeDb, freshDb } from '../screens/currentDb';
 import { keystore, stored } from './fakeSecureStore';
 
-jest.mock('../../src/db/DbProvider', () => jest.requireActual('../screens/currentDb').dbProviderMock);
+jest.mock('../../src/db/DbProvider', () => ({
+  ...jest.requireActual('../screens/currentDb').dbProviderMock,
+  useAccountId: () => mockAccount.id,
+}));
 jest.mock('expo-secure-store', () => jest.requireActual('./fakeSecureStore').secureStoreMock);
 
+const mockAccount = { id: 'papa' };
 const KEY = 'appLanguage';
+const UNSAVED = 'appLanguageUnsaved';
 let db: OpenDb;
 let setLang: (lang: Lang) => Promise<boolean>;
 let restoreLang: (lang: Lang) => void;
@@ -41,6 +46,7 @@ const settle = () => act(async () => {});
 beforeEach(async () => {
   stored.clear();
   keystore.broken = false;
+  mockAccount.id = 'papa';
   db = await freshDb();
   jest
     .spyOn(I18nManager, 'getConstants')
@@ -134,13 +140,34 @@ describe('LanguageSync', () => {
     await view.rerender(app(true));
     await waitFor(async () => expect(await getSetting(db, 'language')).toBe('Hindi'));
     expect(shown()).toBe('Hindi/chosen');
+    await waitFor(() => expect(stored.has(UNSAVED)).toBe(false));
   });
 
-  it('saves a language chosen on this phone in an earlier run when the account has none', async () => {
-    stored.set(KEY, 'Hinglish');
-    await render(app(true));
-    await waitFor(async () => expect(await getSetting(db, 'language')).toBe('Hinglish'));
-    expect(shown()).toBe('Hinglish/chosen');
+  // Fetching the code from the mail app can take long enough for Android to close Sukoon.
+  it('still gives it that language when the app was closed between picking and signing in', async () => {
+    await setSetting(db, 'language', 'English');
+    const first = await render(app(false));
+    await act(async () => void (await setLang('Hindi')));
+    await first.unmount();
+
+    const again = await render(app(false));
+    expect(shown()).toBe('Hindi/chosen');
+    await again.rerender(app(true));
+    await waitFor(async () => expect(await getSetting(db, 'language')).toBe('Hindi'));
+    expect(shown()).toBe('Hindi/chosen');
+  });
+
+  it('shows the phone\'s language to a second person without saving it as their choice', async () => {
+    await setSetting(db, 'language', 'Hindi');
+    const view = await render(app(true));
+    await waitFor(() => expect(shown()).toBe('Hindi/chosen'));
+    await view.rerender(app(false)); // signed out
+    db = await freshDb(); // someone who has never chosen
+    mockAccount.id = 'mummy';
+    await view.rerender(app(true));
+    await settle();
+    expect(shown()).toBe('Hindi/chosen');
+    expect(await getSetting(db, 'language')).toBeNull();
   });
 
   it('saves a choice made while signed in to the account', async () => {
@@ -160,6 +187,44 @@ describe('LanguageSync', () => {
       expect(await setLang('Hindi')).toBe(false);
     });
     expect(shown()).toBe('Hindi/chosen');
+  });
+
+  it('saves it the next time the app opens when the account could not save it', async () => {
+    await setSetting(db, 'language', 'English');
+    const view = await render(app(true));
+    await waitFor(() => expect(shown()).toBe('English/chosen'));
+    const run = jest.spyOn(db, 'run').mockRejectedValue(new Error('disk full'));
+    await act(async () => void (await setLang('Hindi')));
+    await view.unmount();
+    run.mockRestore();
+
+    await render(app(true));
+    await waitFor(async () => expect(await getSetting(db, 'language')).toBe('Hindi'));
+    expect(shown()).toBe('Hindi/chosen');
+  });
+
+  it("keeps a choice one account could not save out of another person's account", async () => {
+    const view = await render(app(true));
+    await settle();
+    const run = jest.spyOn(db, 'run').mockRejectedValue(new Error('disk full'));
+    await act(async () => void (await setLang('Hindi')));
+    await view.rerender(app(false));
+    run.mockRestore();
+    db = await freshDb();
+    await setSetting(db, 'language', 'English');
+    mockAccount.id = 'mummy';
+    await view.rerender(app(true));
+    await waitFor(() => expect(shown()).toBe('English/chosen'));
+    expect(await getSetting(db, 'language')).toBe('English');
+  });
+
+  it('saves the last of two quick choices', async () => {
+    await render(app(true));
+    await settle();
+    await act(async () => void (await Promise.all([setLang('Hindi'), setLang('Hinglish')])));
+    expect(shown()).toBe('Hinglish/chosen');
+    expect(await getSetting(db, 'language')).toBe('Hinglish');
+    expect(stored.has(UNSAVED)).toBe(false);
   });
 
   it("does not carry one person's choice over the next person's saved language", async () => {
@@ -197,5 +262,15 @@ describe('LanguageSync', () => {
     await act(async () => restoreLang('Hindi'));
     expect(shown()).toBe('Hindi/chosen');
     expect(run).not.toHaveBeenCalled();
+  });
+
+  it('lets a language that came with a backup replace a choice that was never saved', async () => {
+    await render(app(true));
+    await settle();
+    jest.spyOn(db, 'run').mockRejectedValue(new Error('disk full'));
+    await act(async () => void (await setLang('Hindi')));
+    await act(async () => restoreLang('Hinglish'));
+    expect(shown()).toBe('Hinglish/chosen');
+    expect(stored.has(UNSAVED)).toBe(false);
   });
 });

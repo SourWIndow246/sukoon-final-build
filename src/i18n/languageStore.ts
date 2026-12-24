@@ -8,6 +8,7 @@ import type { Lang } from '../domain/types';
 import { isLang } from './say';
 
 const LANGUAGE_KEY = 'appLanguage';
+const UNSAVED_KEY = 'appLanguageUnsaved';
 
 /** The saved choice, or null when nobody has chosen or it cannot be read. Read at once, so the first screen is right. */
 export function readStoredLanguage(): Lang | null {
@@ -25,5 +26,35 @@ export async function storeLanguage(lang: Lang): Promise<void> {
     await SecureStore.setItemAsync(LANGUAGE_KEY, lang);
   } catch {
     // The account's own settings keep it too, once someone is signed in.
+  }
+}
+
+/** A language someone picked that is not in an account's settings yet. */
+export type UnsavedChoice = {
+  lang: Lang;
+  /** Whose settings it is for, or null when it was picked before anyone signed in. */
+  userId: string | null;
+};
+
+/**
+ * The choice still waiting to be saved in an account, or null. It is kept on the phone because Android
+ * can close the app while the person is in their mail app fetching the sign-in code.
+ */
+export function readUnsavedChoice(): UnsavedChoice | null {
+  try {
+    const { lang, userId } = JSON.parse(SecureStore.getItem(UNSAVED_KEY) ?? '{}') as Partial<UnsavedChoice>;
+    return isLang(lang) ? { lang, userId: typeof userId === 'string' ? userId : null } : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Remember the waiting choice, or forget it (null) once an account has it. */
+export async function storeUnsavedChoice(choice: UnsavedChoice | null): Promise<void> {
+  try {
+    if (choice === null) await SecureStore.deleteItemAsync(UNSAVED_KEY);
+    else await SecureStore.setItemAsync(UNSAVED_KEY, JSON.stringify(choice));
+  } catch {
+    // The app still holds it until it closes.
   }
 }
