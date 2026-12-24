@@ -2,7 +2,7 @@
 // navigation and a real in-memory database. The result and chat are stand-ins, so the
 // tests check where a tap sent the user. Print and share are native, so they are mocks.
 
-import { Text as NativeText } from 'react-native';
+import { Dimensions, Text as NativeText } from 'react-native';
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react-native';
 import { router, useLocalSearchParams, useRouter } from 'expo-router';
 import { testRouter } from 'expo-router/testing-library';
@@ -73,8 +73,11 @@ function ChatStandIn() {
   return <NativeText>{`Chat for ${memberId}, check-in ${checkin}`}</NativeText>;
 }
 
+const FamilyStandIn = () => <NativeText>The Family tab</NativeText>;
+
 const routes = {
   ...tabRoutes,
+  '(tabs)/family': FamilyStandIn,
   'result/[checkinId]': ResultStandIn,
   'chat/[memberId]': ChatStandIn,
 };
@@ -210,6 +213,37 @@ describe('History: the list', () => {
   });
 });
 
+describe('History: small phones and large text', () => {
+  const untouched = Dimensions.get('window');
+  const phone = (change: { width?: number; fontScale?: number }) =>
+    Dimensions.set({ window: { ...untouched, ...change }, screen: { ...untouched, ...change } });
+  afterEach(() => Dimensions.set({ window: untouched, screen: untouched }));
+
+  it('puts the lamp and its word under the rest of the row at 320 dp, and keeps the vine', async () => {
+    phone({ width: 320 });
+    await checkin('papa', 1, 'yellow');
+    await openHistory();
+
+    const row = (await screen.findAllByTestId('history-row'))[0];
+    const tree = JSON.stringify(row.children, ['children', 'props', 'testID']);
+    expect(tree).toContain('light-badge-yellow');
+    expect(within(row).getByText('Watch closely')).toBeOnTheScreen();
+    expect(screen.getAllByTestId('vine', HIDDEN).length).toBeGreaterThan(0);
+  });
+
+  it('goes to one column without the vine or the branch when text is large, and loses no words', async () => {
+    phone({ width: 320, fontScale: Math.fround(1.3) });
+    const id = await checkin('papa', 1, 'yellow');
+    await setComplaint(db, id, 'Fever and headache');
+    await openHistory();
+
+    const row = (await screen.findAllByTestId('history-row'))[0];
+    expect(row).toHaveStyle({ flexDirection: undefined });
+    for (const words of ['Papa', 'Fever and headache', 'Watch closely']) expect(within(row).getByText(words)).toBeOnTheScreen();
+    expect(screen.queryByTestId('vine', HIDDEN)).toBeNull();
+  });
+});
+
 describe('History: choosing a person', () => {
   beforeEach(async () => {
     await checkin('papa', 1, 'yellow');
@@ -310,7 +344,7 @@ describe('History: choosing a person', () => {
     await waitFor(() => expect(screen.getByRole('button', { name: 'Dadi' })).toBeSelected());
 
     await fireEvent.press(screen.getByRole('tab', { name: 'Family' }));
-    await screen.findByRole('header', { name: 'Who is not feeling well today?' });
+    await screen.findByText('The Family tab');
     await fireEvent.press(screen.getByRole('tab', { name: 'History' }));
 
     await waitFor(() => expect(rowLabels()).toHaveLength(1));
@@ -529,7 +563,7 @@ describe('History: reading again on return', () => {
 
     await checkin('papa', 1, 'red');
     await fireEvent.press(screen.getByRole('tab', { name: 'Family' }));
-    await screen.findByRole('header', { name: 'Who is not feeling well today?' });
+    await screen.findByText('The Family tab');
     await fireEvent.press(screen.getByRole('tab', { name: 'History' }));
 
     await waitFor(() => expect(rowLabels()).toHaveLength(1));

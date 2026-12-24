@@ -54,6 +54,7 @@ function ChatStandIn() {
 
 const routes = {
   ...tabRoutes,
+  '(tabs)/family': () => <NativeText>The Family tab</NativeText>,
   'result/[checkinId]': ResultRoute,
   'chat/[memberId]': ChatStandIn,
 };

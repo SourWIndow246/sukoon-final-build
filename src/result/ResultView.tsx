@@ -123,10 +123,11 @@ export function ResultView({
   return (
     <Screen backdrop={red ? undefined : <Foliage variant="quiet" width={width} height={LEAVES} />}>
       {red ? (
-        <View style={styles.bar} testID="result-red-bar">
+        // It scrolls inside itself only if the largest text on the smallest phone makes it taller than its share.
+        <ScrollView style={styles.barHolder} contentContainerStyle={styles.bar} testID="result-red-bar">
           <ResultHeader member={member} lang={lang} onBack={onBack} backOnly={largeText} />
           <CallButton lang={lang} />
-        </View>
+        </ScrollView>
       ) : null}
       <ScrollView style={styles.scroll} contentContainerStyle={styles.page} testID="result-page">
         {red ? null : <ResultHeader member={member} lang={lang} onBack={onBack} />}
@@ -222,6 +223,7 @@ export function ResultView({
 }
 
 const styles = StyleSheet.create({
+  barHolder: { flexGrow: 0, flexShrink: 0, maxHeight: '75%' },
   bar: { gap: tokens.space[1], paddingBottom: tokens.space[2] },
   // Out to the edges of the screen, so the branch and the light of the lantern are not cut off.
   scroll: { flex: 1, marginHorizontal: -tokens.space[3] },

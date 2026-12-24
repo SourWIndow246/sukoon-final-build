@@ -38,7 +38,7 @@ function useHandOver(open: () => Promise<boolean>) {
  * once, and when the phone cannot open the dialler, the number to dial stays on the page under it.
  */
 export function CallButton({ lang = 'English' }: RedActionProps) {
-  const { c, icon } = useTheme();
+  const { c, icon, largeText } = useTheme();
   const { refused, go } = useHandOver(callEmergency);
   const label = call112(lang);
 
@@ -52,7 +52,8 @@ export function CallButton({ lang = 'English' }: RedActionProps) {
         testID="red-call"
       >
         <CallIcon color={c.onDanger} size={icon.large} />
-        <Text variant="title" style={[styles.callWords, { color: c.onDanger }]}>
+        {/* Already big when all text is: a heading on top of that would push the button off a small phone. */}
+        <Text variant={largeText ? 'label' : 'title'} style={[styles.callWords, { color: c.onDanger }]}>
           {label}
         </Text>
       </PressableScale>
