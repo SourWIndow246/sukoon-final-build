@@ -1,14 +1,17 @@
 import { useDb } from '../db/DbProvider';
 import { setSetting } from '../db/settings';
+import { useLang } from '../i18n';
 import { useTheme } from '../theme/ThemeProvider';
+import { lookNotSaved } from '../theme/themeCopy';
+import { TextSizeIcon } from '../ui/icons';
 import { useToast } from '../ui/Toast';
-import { Section } from './Section';
-import { EASY_READING, EASY_READING_HINT, SAVE_FAILED } from './settingsCopy';
+import { easyReading as title, easyReadingHint } from './settingsCopy';
 import { SwitchRow } from './SwitchRow';
 
 /** Bigger, bolder text and taller buttons. The choice is saved, then the whole app changes at once. */
-export function EasyReadingSection() {
+export function EasyReadingRow() {
   const db = useDb();
+  const lang = useLang();
   const toast = useToast();
   const { easyReading, setEasyReading } = useTheme();
 
@@ -17,21 +20,20 @@ export function EasyReadingSection() {
     try {
       await setSetting(db, 'easyReading', next ? 'on' : 'off');
     } catch {
-      toast.show(SAVE_FAILED);
+      toast.show(lookNotSaved(lang), 'error');
       return;
     }
     setEasyReading(next);
   }
 
   return (
-    <Section title={EASY_READING}>
-      <SwitchRow
-        label={EASY_READING}
-        hint={EASY_READING_HINT}
-        value={easyReading}
-        onToggle={() => void toggle()}
-        testID="easy-reading-switch"
-      />
-    </Section>
+    <SwitchRow
+      label={title(lang)}
+      hint={easyReadingHint(lang)}
+      icon={TextSizeIcon}
+      value={easyReading}
+      onToggle={() => void toggle()}
+      testID="easy-reading-switch"
+    />
   );
 }

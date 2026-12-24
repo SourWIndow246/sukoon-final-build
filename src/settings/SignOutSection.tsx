@@ -1,18 +1,13 @@
 import { useState } from 'react';
-import { LogOut } from 'lucide-react-native';
 
 import { useSession } from '../auth/SessionProvider';
 import { useDb } from '../db/DbProvider';
 import { deleteSavedReports } from '../export/reportFiles';
+import { useLang } from '../i18n';
 import { Button } from '../ui/Button';
+import { LogoutIcon } from '../ui/icons';
 import { ConfirmSheet } from './ConfirmSheet';
-import {
-  SIGN_OUT,
-  SIGN_OUT_FAILED,
-  SIGN_OUT_NO,
-  SIGN_OUT_QUESTION,
-  SIGN_OUT_YES,
-} from './settingsCopy';
+import { signOut as title, signOutFailed, signOutNo, signOutQuestion, signOutYes } from './settingsCopy';
 
 /**
  * Sign out of this phone, after asking. It deletes the doctor-report PDF made last (so the next
@@ -22,21 +17,22 @@ import {
  */
 export function SignOutSection() {
   const db = useDb();
+  const lang = useLang();
   const { signOut } = useSession();
   const [asking, setAsking] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [failed, setFailed] = useState(false);
 
   async function confirm() {
     if (busy) return;
     setBusy(true);
-    setError(null);
+    setFailed(false);
     // Never throws, and a file that will not go must not keep anyone signed in.
     await deleteSavedReports(db);
     try {
       await signOut();
     } catch {
-      setError(SIGN_OUT_FAILED);
+      setFailed(true);
       setBusy(false);
       return;
     }
@@ -47,23 +43,24 @@ export function SignOutSection() {
   return (
     <>
       <Button
-        label={SIGN_OUT}
+        label={title(lang)}
         variant="secondary"
-        icon={LogOut}
+        icon={LogoutIcon}
         onPress={() => {
-          setError(null);
+          setFailed(false);
           setAsking(true);
         }}
       />
       <ConfirmSheet
         visible={asking}
-        question={SIGN_OUT_QUESTION}
-        confirmLabel={SIGN_OUT_YES}
-        cancelLabel={SIGN_OUT_NO}
+        title={title(lang)}
+        question={signOutQuestion(lang)}
+        confirmLabel={signOutYes(lang)}
+        cancelLabel={signOutNo(lang)}
         onConfirm={() => void confirm()}
         onCancel={() => setAsking(false)}
         busy={busy}
-        error={error}
+        error={failed ? signOutFailed(lang) : null}
       />
     </>
   );

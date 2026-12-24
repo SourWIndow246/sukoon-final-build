@@ -1,39 +1,47 @@
-import { StyleSheet, View } from 'react-native';
+import { useCallback, useState } from 'react';
+import { StyleSheet, View, useWindowDimensions } from 'react-native';
 
+import { useLang } from '../i18n';
 import { tokens } from '../theme/tokens';
+import { Foliage } from '../ui/art';
 import { Screen } from '../ui/Screen';
 import { AboutSection } from './AboutSection';
 import { AccountSection } from './AccountSection';
-import { AiChatSection } from './AiChatSection';
 import { AppearanceSection } from './AppearanceSection';
 import { BackupSection } from './BackupSection';
+import { CareChatSection } from './CareChatSection';
 import { DemoSection } from './DemoSection';
-import { EasyReadingSection } from './EasyReadingSection';
 import { LanguageSection } from './LanguageSection';
-import { SETTINGS_TITLE } from './settingsCopy';
-import { SignOutSection } from './SignOutSection';
-import { VoiceSection } from './VoiceSection';
-import { WeatherSection } from './WeatherSection';
+import { settingsTitle } from './settingsCopy';
+
+/** How far down the leaves behind the title reach, in dp. */
+const LEAVES = tokens.touch * 3;
 
 /**
- * Settings: Log out first, then how the app looks, how big the text is, and whether chats check the
- * local weather, whether chats may use the smart (AI) chat, then the app's language, backups, the
- * sample family, what Sukoon is, and the account (privacy policy, delete). The look, the text size and
- * the language are held for the whole app, so they need no reading here.
+ * Settings, in the order people look for things: the language and the look first, then what a care chat
+ * may use, the backup, the sample family, what Sukoon is, and the account last. The language, the look and
+ * the text size are held for the whole app, so they need no reading here; the other parts read their own
+ * choices, and again when a backup has replaced them.
  */
 export function SettingsScreen() {
+  const lang = useLang();
+  const { width } = useWindowDimensions();
+  const [revision, setRevision] = useState(0);
+  const restored = useCallback(() => setRevision((n) => n + 1), []);
+
   return (
-    <Screen scroll title={SETTINGS_TITLE} edges={['top', 'left', 'right']}>
+    <Screen
+      scroll
+      title={settingsTitle(lang)}
+      edges={['top', 'left', 'right']}
+      backdrop={<Foliage variant="crown" width={width} height={LEAVES} />}
+    >
       <View style={styles.page}>
-        <SignOutSection />
-        <AppearanceSection />
-        <EasyReadingSection />
-        <VoiceSection />
-        <WeatherSection />
-        <AiChatSection />
         <LanguageSection />
-        <BackupSection />
-        <DemoSection />
+        <AppearanceSection />
+        <CareChatSection revision={revision} />
+        <BackupSection onRestored={restored} />
+        <DemoSection revision={revision} />
         <AboutSection />
         <AccountSection />
       </View>
@@ -42,5 +50,6 @@ export function SettingsScreen() {
 }
 
 const styles = StyleSheet.create({
-  page: { gap: tokens.space[4] },
+  // The branch of the tab bar lies over the foot of the page.
+  page: { gap: tokens.space[5], paddingTop: tokens.space[2], paddingBottom: tokens.space[3] },
 });

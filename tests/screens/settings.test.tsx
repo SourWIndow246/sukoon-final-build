@@ -3,7 +3,7 @@
 // the sign-in screen is the route guard's job and is proved in tests/auth/settingsSignOut.test.tsx.
 
 
-import { Linking } from 'react-native';
+import { Dimensions, Linking } from 'react-native';
 import { act, fireEvent, screen, waitFor } from '@testing-library/react-native';
 
 import { DISCLAIMER } from '../../src/auth/consent';
@@ -11,7 +11,9 @@ import { readStartLanguage } from '../../src/chat/careSession';
 import type { OpenDb } from '../../src/db/Db';
 import { getSetting, setSetting } from '../../src/db/settings';
 import { LANGUAGE_NAMES } from '../../src/i18n';
+import { deleteAccount, languageTitle, settingsTitle, signOut } from '../../src/settings/settingsCopy';
 import { tokens } from '../../src/theme/tokens';
+import { tabLabels } from '../../src/ui/TabBar';
 import { deleted, files, resetFiles, stuck } from '../export/fakeFileSystem';
 import { closeDb, freshDb } from './currentDb';
 import { layoutIn, renderScreens, tabRoutes } from './harness';
@@ -29,6 +31,11 @@ let db: OpenDb;
 
 const routes = tabRoutes;
 
+const wholePhone = { window: Dimensions.get('window'), screen: Dimensions.get('screen') };
+function phone(over: { width: number; fontScale: number }) {
+  Dimensions.set({ ...wholePhone, window: { ...wholePhone.window, ...over } });
+}
+
 async function openSettings() {
   const view = await renderScreens(routes, '/settings');
   await screen.findByRole('header', { name: 'Settings' });
@@ -44,6 +51,7 @@ beforeEach(async () => {
 
 afterEach(async () => {
   jest.restoreAllMocks();
+  Dimensions.set(wholePhone);
   await closeDb();
 });
 
@@ -55,32 +63,55 @@ describe('Settings: what is on the page', () => {
     const headings = screen.getAllByRole('header').map((heading) => heading.props.children);
     expect(headings).toEqual([
       'Settings',
-      'Appearance',
-      'Easy reading',
-      'Voice',
-      'Use local weather',
-      'Smart chat (AI)',
       'Language',
+      'Look and text size',
+      'What care chats may use',
       'Backup',
-      'Demo',
+      'Sample family',
       'About Sukoon',
       'Your account',
     ]);
     expect(screen.getByRole('tab', { name: 'Settings' })).toBeSelected();
   });
 
-  it('Log out is the first section', async () => {
+  it.each(['English', 'Hinglish', 'Hindi'] as const)('starts with the language, each in its own words, when the app is in %s', async (lang) => {
+    await setSetting(db, 'language', lang);
+    await renderScreens({ ...routes, _layout: layoutIn(lang) }, '/settings');
+    await screen.findByRole('header', { name: languageTitle(lang) });
+
+    const names = screen.getAllByRole('button').map((button) => button.props.accessibilityLabel);
+    expect(names.slice(0, 3)).toEqual(['English', 'Hinglish', 'हिन्दी']);
+    expect(names.slice(-2)).toEqual([signOut(lang), deleteAccount(lang)]);
+  });
+
+  it('is in Hindi from top to bottom', async () => {
+    await setSetting(db, 'language', 'Hindi');
+    await renderScreens({ ...routes, _layout: layoutIn('Hindi') }, '/settings');
+    await screen.findByRole('header', { name: settingsTitle('Hindi') });
+    await waitFor(() => expect(screen.getAllByText('बंद')).toHaveLength(4));
+
+    const left = screen
+      .getAllByText(/[a-z]/i)
+      .map((text) => String(text.props.children).replace(/AI|Groq|Google|Drive|112/g, ''))
+      .filter((text) => /[a-z]/i.test(text));
+    expect(left).toEqual(['English', 'Hinglish']);
+  });
+
+  it.each([1, Math.fround(1.3), 2])('fits a small phone with text at %s: one thing to a line when it is large', async (fontScale) => {
+    phone({ width: 320, fontScale });
     await openSettings();
 
-    const [first] = screen.getAllByRole('button').filter((button) => {
-      const name = button.props.accessibilityLabel;
-      return ['Log out', 'Dark', 'Light', 'Phone setting'].includes(name);
-    });
-    expect(first.props.accessibilityLabel).toBe('Log out');
+    const large = fontScale > 1.2;
+    expect(screen.queryByTestId('screen-backdrop', { includeHiddenElements: true }) === null).toBe(large);
+    const row = screen.getByTestId('easy-reading-switch');
+    expect(row).toHaveStyle({ flexDirection: large ? 'column' : 'row', minHeight: tokens.touch });
+    // Nothing is cut short but the names of the tabs, which have two lines.
+    const cut = screen.getAllByText(/./).filter((text) => text.props.numberOfLines !== undefined);
+    expect(cut.map((text) => text.props.children)).toEqual(Object.values(tabLabels('English')));
   });
 });
 
-describe('Settings: Appearance', () => {
+describe('Settings: the look', () => {
   it('offers Dark, Light and Phone setting, starting on Dark', async () => {
     await openSettings();
 
@@ -191,7 +222,7 @@ describe('Settings: no plan', () => {
 
 describe('Settings: Your account', () => {
   const BODY =
-    'This deletes your Sukoon account and everything Sukoon keeps on this phone: your family, check-ins, prescriptions and photos. It cannot be undone. Make a backup first if you want to keep anything.';
+    'This deletes your Sukoon account and everything Sukoon keeps on this phone: your family, check-ins, prescriptions and photos. It cannot be undone.';
 
   async function openDeleteSheet() {
     await openSettings();
@@ -208,8 +239,35 @@ describe('Settings: Your account', () => {
     expect(open).toHaveBeenCalledWith('https://sourwindow246.github.io/sukoon-privacy/');
   });
 
+  it('says when the page could not be opened', async () => {
+    jest.spyOn(Linking, 'openURL').mockRejectedValue(new Error('no browser'));
+    await openSettings();
+
+    await fireEvent.press(screen.getByRole('button', { name: 'Privacy policy' }));
+
+    expect(await screen.findByText('The page could not be opened. Check your internet and try again.')).toBeOnTheScreen();
+  });
+
+  it.each([
+    ['हटाएँ', true],
+    ['hatao', true],
+    ['DELETE', true],
+    ['वापस', false],
+  ])('in Hindi, typing "%s" is accepted: %s', async (word, accepted) => {
+    await setSetting(db, 'language', 'Hindi');
+    await renderScreens({ ...routes, _layout: layoutIn('Hindi') }, '/settings');
+    await fireEvent.press(await screen.findByRole('button', { name: deleteAccount('Hindi') }));
+
+    await fireEvent.changeText(await screen.findByLabelText('पक्का करने के लिए “हटाएँ” लिखें'), word);
+
+    const button = screen.getByRole('button', { name: 'सब कुछ हटाएँ' });
+    if (accepted) expect(button).toBeEnabled();
+    else expect(button).toBeDisabled();
+  });
+
   it('says what deleting removes, and waits for DELETE to be typed', async () => {
     await openDeleteSheet();
+    expect(screen.getByText('If you want to keep anything, close this and make a backup first.')).toBeOnTheScreen();
 
     expect(screen.getByRole('button', { name: 'Delete everything' })).toBeDisabled();
     await fireEvent.changeText(screen.getByLabelText('Type DELETE to confirm'), 'delete');

@@ -59,14 +59,7 @@ describe('Settings: Easy reading', () => {
 
     expect(easySwitch()).toBeOnTheScreen();
     expect(easySwitch()).not.toBeChecked();
-    expect(screen.getByText('Bigger, bolder text that is easier to read.')).toBeOnTheScreen();
-  });
-
-  it('sits directly after Appearance', async () => {
-    await openSettings();
-
-    const headings = screen.getAllByRole('header').map((heading) => heading.props.children);
-    expect(headings.slice(0, 3)).toEqual(['Settings', 'Appearance', 'Easy reading']);
+    expect(screen.getByText('Bigger, bolder text and taller buttons on every screen.')).toBeOnTheScreen();
   });
 
   it('turning it on saves easyReading=on and enlarges text at once', async () => {
