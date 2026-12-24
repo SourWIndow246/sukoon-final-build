@@ -29,6 +29,7 @@ export function useDictation() {
   const subscriptions = useRef<Subscription[]>([]);
   // Asking for the microphone takes a moment; a second tap in that time must not start twice.
   const starting = useRef(false);
+  const mounted = useRef(true);
 
   const release = useCallback(() => {
     for (const subscription of subscriptions.current) subscription.remove();
@@ -48,6 +49,8 @@ export function useDictation() {
       release();
       try {
         const permission = await recogniser.requestPermissionsAsync();
+        // The composer can go while the microphone is being asked for (Back, or a red): never open it then.
+        if (!mounted.current) return 'busy';
         if (!permission.granted) return 'denied';
         subscriptions.current = [
           recogniser.addListener('result', (event) => {
@@ -99,12 +102,13 @@ export function useDictation() {
   // Nothing goes on listening once the chat has closed.
   const active = useRef(false);
   active.current = listening;
-  useEffect(
-    () => () => {
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
       if (active.current || subscriptions.current.length > 0) abort();
-    },
-    [abort],
-  );
+    };
+  }, [abort]);
 
   return { available, listening, start, stop, abort };
 }

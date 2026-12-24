@@ -88,9 +88,9 @@ export function changeLastAnswer(lang: Lang): string {
 export function notSavedYet(lang: Lang): string {
   return pick(
     lang,
-    'This result is not saved on the phone yet.',
-    'यह नतीजा अभी फ़ोन में सेव नहीं हुआ है।',
-    'Yeh nateeja abhi phone mein save nahi hua hai.',
+    'This result is not saved on the phone yet. If you leave this chat now, it may be lost.',
+    'यह नतीजा अभी फ़ोन में सेव नहीं हुआ है। अभी बातचीत से बाहर गए तो यह खो सकता है।',
+    'Yeh nateeja abhi phone mein save nahi hua hai. Abhi baatcheet se bahar gaye toh yeh kho sakta hai.',
   );
 }
 

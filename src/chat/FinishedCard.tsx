@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react';
+import { useRef, type ReactNode } from 'react';
 import { StyleSheet, View } from 'react-native';
 
 import { lightLabel } from '../domain/lightWords';
@@ -13,6 +13,7 @@ import { PlusIcon, RetryIcon } from '../ui/icons';
 import { Rise } from '../ui/Rise';
 import { Text } from '../ui/Text';
 import { notSavedYet, seeFullResult, startNewCheckin, tryAgain } from './chatCopy';
+import { ANSWER_GUARD_MS } from './useCareChat';
 
 type FinishedCardProps = {
   result: TriageSuggestion;
@@ -48,6 +49,13 @@ export function FinishedCard({ result, lang, busy, unsaved, onOpenResult, onStar
   const { icon } = useTheme();
   const red = result.light === 'red';
   const name = lightLabel(result.light, lang);
+  // A red card appears at once, where the answer buttons were, so the second tap of a double tap on an
+  // answer must not start a new chat over it.
+  const shownAt = useRef(Date.now());
+  const startNew = () => {
+    if (red && Date.now() - shownAt.current < ANSWER_GUARD_MS) return;
+    onStartNew?.();
+  };
 
   return (
     <Arrive red={red}>
@@ -64,6 +72,13 @@ export function FinishedCard({ result, lang, busy, unsaved, onOpenResult, onStar
           </Text>
         )}
         {red ? <NearestButton lang={lang} /> : null}
+        {/* After what to do now, which always comes first on red. */}
+        {unsaved ? (
+          <View style={styles.unsaved} testID="not-saved">
+            <Text accessibilityLiveRegion="polite">{notSavedYet(lang)}</Text>
+            <Button label={tryAgain(lang)} icon={RetryIcon} variant="ghost" loading={busy} onPress={onSaveAgain} />
+          </View>
+        ) : null}
         {/* The full result is read from the phone, so there is no way to it before it is saved there. */}
         {unsaved ? null : (
           <Button
@@ -73,15 +88,9 @@ export function FinishedCard({ result, lang, busy, unsaved, onOpenResult, onStar
             onPress={onOpenResult}
           />
         )}
-        {unsaved ? (
-          <View style={styles.unsaved} testID="not-saved">
-            <Text accessibilityLiveRegion="polite">{notSavedYet(lang)}</Text>
-            <Button label={tryAgain(lang)} icon={RetryIcon} variant="ghost" loading={busy} onPress={onSaveAgain} />
-          </View>
-        ) : null}
       </Card>
       {onStartNew === undefined ? null : (
-        <Button label={startNewCheckin(lang)} icon={PlusIcon} variant="ghost" disabled={busy} onPress={onStartNew} />
+        <Button label={startNewCheckin(lang)} icon={PlusIcon} variant="ghost" disabled={busy} onPress={startNew} />
       )}
     </Arrive>
   );

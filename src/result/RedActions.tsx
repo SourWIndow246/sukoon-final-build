@@ -9,9 +9,16 @@ import { Button } from '../ui/Button';
 import { CallIcon, HospitalIcon, WarningIcon } from '../ui/icons';
 import { PressableScale } from '../ui/PressableScale';
 import { Text } from '../ui/Text';
+import { stopSpeaking } from '../voice/speech';
 import { call112, callFailed, emergencyCall, nearestEmergency as nearestLabel, nearestFailed } from './resultCopy';
 
 type RedActionProps = { lang?: Lang };
+
+/** Ring 112, with nothing being read aloud over the call. */
+function ring() {
+  stopSpeaking();
+  return callEmergency();
+}
 
 /** What to do by hand when the phone would not. It stays on the page: a message that goes away is not enough here. */
 function ByHand({ text, testID }: { text: string; testID: string }) {
@@ -39,7 +46,7 @@ function useHandOver(open: () => Promise<boolean>) {
  */
 export function CallButton({ lang = 'English' }: RedActionProps) {
   const { c, icon, largeText } = useTheme();
-  const { refused, go } = useHandOver(callEmergency);
+  const { refused, go } = useHandOver(ring);
   const label = call112(lang);
 
   return (
@@ -75,7 +82,7 @@ export function NearestButton({ lang = 'English' }: RedActionProps) {
 
 /** A quiet way to 112 for a screen that has gone wrong, where nobody knows how the person is. */
 export function EmergencyCall({ lang = 'English' }: RedActionProps) {
-  const { refused, go } = useHandOver(callEmergency);
+  const { refused, go } = useHandOver(ring);
   return (
     <View style={styles.actions}>
       <Button label={emergencyCall(lang)} variant="secondary" icon={CallIcon} onPress={go} testID="emergency-call" />

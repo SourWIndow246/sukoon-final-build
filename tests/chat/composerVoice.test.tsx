@@ -8,7 +8,7 @@ import { Composer, type ComposerHandle } from '../../src/chat/Composer';
 import type { Lang } from '../../src/domain/types';
 import { ThemeProvider } from '../../src/theme/ThemeProvider';
 import { useDictation } from '../../src/voice/dictation';
-import { heard, emit, listenerCount, recognition, resetRecognition } from '../voice/fakeRecognition';
+import { heard, emit, listenerCount, recognition, recognitionMock, resetRecognition } from '../voice/fakeRecognition';
 
 function renderComposer(over: { lang?: Lang; onSend?: jest.Mock; onNotice?: jest.Mock; onVoiceStart?: jest.Mock } = {}) {
   const props = {
@@ -223,5 +223,25 @@ describe('Composer when the question is answered another way', () => {
     });
     expect(mic()).toBeOnTheScreen();
     expect(recognition.aborted).toBe(1);
+  });
+});
+
+describe('voice typing that is still starting', () => {
+  it('does not open the microphone once the composer has gone', async () => {
+    const hook = await renderHook(() => useDictation());
+    // The answer to "may Sukoon use the microphone?" comes only after the composer has gone.
+    let allow: () => void = () => undefined;
+    jest
+      .spyOn(recognitionMock.ExpoSpeechRecognitionModule, 'requestPermissionsAsync')
+      .mockImplementationOnce(() => new Promise((resolve) => (allow = () => resolve({ granted: true, status: 'granted' }))));
+    const started = hook.result.current.start('English', () => undefined);
+    await hook.unmount();
+    await act(async () => {
+      allow();
+      await started;
+    });
+
+    expect(recognition.started).toHaveLength(0);
+    expect(listenerCount('result')).toBe(0);
   });
 });
