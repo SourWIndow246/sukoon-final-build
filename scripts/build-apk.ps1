@@ -1,7 +1,8 @@
 <#
 .SYNOPSIS
   Builds the Sukoon preview APK (release mode, debug-signed) for arm64-v8a and x86_64, or with
-  -Bundle the Play Store AAB (all phone architectures, signed with your upload key).
+  -Bundle the Play Store AAB (all phone architectures, signed with your upload key), or with
+  -Release the official APK for GitHub (signed with the same key).
 
 .DESCRIPTION
   1. Checks .env has the two public Supabase values (they are baked into the JS bundle at build time),
@@ -24,12 +25,19 @@
   %USERPROFILE%\.sukoon\upload-signing.properties and hands them to Gradle for this build only. It
   refuses to make a store bundle without them, so a debug-signed bundle can never be uploaded.
 
+  With -Release it builds releases\Sukoon-<version>.apk, signed with the same key in the same way.
+  Afterwards it checks the signature and stops if it is Android's debug key: that key is
+  public, so anyone could sign an "update" to an app that uses it.
+
 .PARAMETER Prebuild
   Regenerate the /android folder (expo prebuild --clean) even if it already exists. Needed after
   changing app.json (package name, version, permissions, plugins).
 
 .PARAMETER Bundle
   Build the signed Play Store AAB instead of the preview APK.
+
+.PARAMETER Release
+  Build the official APK, signed with your upload key, instead of the preview APK.
 
 .PARAMETER Tools
   Folder that holds java\jdk-*, android-sdk and gradle-cache. Defaults to $env:SUKOON_TOOLS,
@@ -41,10 +49,12 @@
 param(
   [switch]$Prebuild,
   [switch]$Bundle,
+  [switch]$Release,
   [string]$Tools = $(if ($env:SUKOON_TOOLS) { $env:SUKOON_TOOLS } else { 'C:\D\sukoon\.tools' })
 )
 
 $ErrorActionPreference = 'Stop'
+if ($Bundle -and $Release) { throw 'Choose -Bundle (Google Play) or -Release (GitHub), not both.' }
 $root = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..'))
 $apkName = 'Sukoon-stage1-preview.apk'
 $version = (Get-Content -LiteralPath (Join-Path $root 'app.json') -Raw | ConvertFrom-Json).expo.version
@@ -103,8 +113,9 @@ if ($googleLine -and $googleLine.Substring($googleName.Length + 1).Trim().Trim('
   Write-Host 'Google sign-in: off (no EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID in .env; email sign-in only)'
 }
 
-# A store bundle must be signed with the upload key. Its file and passwords live outside the repo.
-if ($Bundle) {
+# A store bundle and an official APK must be signed with the upload key. Its file and passwords live
+# outside the repo.
+if ($Bundle -or $Release) {
   $signingFile = Join-Path $env:USERPROFILE '.sukoon\upload-signing.properties'
   if (-not (Test-Path -LiteralPath $signingFile)) {
     throw "No upload key set up ($signingFile is missing). Run scripts\make-upload-key.ps1 once first."
@@ -153,6 +164,7 @@ try {
   } else {
     $apk = Join-Path $root 'android\app\build\outputs\apk\release\app-release.apk'
     $bundleEntry = 'assets/index.android.bundle'
+    if ($Release) { $apkName = "Sukoon-$version.apk" }
   }
   if (-not (Test-Path -LiteralPath $apk)) { throw "Gradle finished but $apk does not exist" }
 
@@ -170,6 +182,17 @@ try {
   $urlHost = ([Uri]$supabaseUrl).Host
   if ($text.IndexOf($urlHost, [StringComparison]::Ordinal) -lt 0) { throw 'The Supabase host is NOT inside the built bundle. Check .env and rebuild.' }
   Write-Host 'Supabase host found in the built bundle: yes'
+
+  if ($Release) {
+    # Never hand out an official APK signed with the debug key, and say which key it was.
+    $buildTools = Get-ChildItem -LiteralPath (Join-Path $sdk 'build-tools') -Directory | Sort-Object Name | Select-Object -Last 1
+    $certs = & "$($jdk.FullName)\bin\java.exe" -jar (Join-Path $buildTools.FullName 'lib\apksigner.jar') verify --print-certs $apk
+    if ($LASTEXITCODE -ne 0) { throw 'The APK signature could not be verified.' }
+    if (($certs -join "`n") -match 'CN=Android Debug') {
+      throw 'This APK is signed with the public debug key, so it was not kept. Run again with -Prebuild.'
+    }
+    $certs | Where-Object { $_ -match 'certificate (DN|SHA-1|SHA-256)' } | Write-Host
+  }
 
   $outDir = Join-Path $root 'releases'
   New-Item -ItemType Directory -Force $outDir | Out-Null

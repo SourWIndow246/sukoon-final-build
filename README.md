@@ -3,9 +3,10 @@ Sukoon production app
 
 ## Run / build / demo
 
-Stage 1 is an Android-only Expo (SDK 58) app. Health data stays on the phone; only the email
-sign-in talks to the network (Supabase). The care chat is a practice conversation, not a medical
-assessment. This is a preview build, not a store build: it is signed with the debug key.
+Sukoon is an Android-only Expo (SDK 58) app. Family records stay on the phone, in an encrypted database.
+The network is used to sign in (Supabase) and, only if the person allows them, for the smart chat and
+prescription reading (Groq, through Sukoon's server) and local weather (Open-Meteo). It is not a doctor
+and does not diagnose. Download the official app from the [latest release](https://github.com/SourWIndow246/sukoon-final-build/releases/latest).
 
 ### Prerequisites
 
@@ -59,6 +60,9 @@ Supabase address ended up inside the JS bundle, and writes:
 
 The first build downloads Gradle and the Android dependencies and takes a while. The APK is not
 committed (`releases/*.apk` is gitignored); the `.sha256` file is.
+
+For the official APK, signed with the owner's own key, add `-Release`: see `docs/play-store.md`. Without
+it the APK is a preview, signed with Android's public debug key, and is only for testing.
 
 ### Install on a phone or emulator
 

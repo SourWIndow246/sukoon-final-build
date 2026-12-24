@@ -8,7 +8,7 @@ checked on 6 November 2026; Google changes them often, so read each form's own h
 | Play requirement | Where |
 |---|---|
 | Permanent package name | `in.sukoon.app` (app.json). Preview installs (`in.sukoon.finalbuild`) become a separate app: move data with a backup and restore. |
-| Version | 1.5.0, versionCode 15. Raise `versionCode` by at least 1 for every upload. |
+| Version | 2.0.0, versionCode 16. Raise `versionCode` by at least 1 for every upload. |
 | Target Android 16 (API 36), needed from 31 Aug 2026 | Expo SDK 58 / React Native already target 36. |
 | Signed AAB, not APK | `scripts\build-apk.ps1 -Bundle -Prebuild` (needs your upload key, below). |
 | Delete account inside the app | Settings → Your account → Delete my account (server function `delete-account`). |
@@ -35,7 +35,7 @@ checked on 6 November 2026; Google changes them often, so read each form's own h
    ```
    powershell -ExecutionPolicy Bypass -File scripts\build-apk.ps1 -Bundle -Prebuild
    ```
-   Upload `releases\Sukoon-1.5.0.aab`. Afterwards run `git checkout -- package.json` (prebuild edits it).
+   Upload `releases\Sukoon-2.0.0.aab`. Afterwards run `git checkout -- package.json` (prebuild edits it).
 4. **Closed test**: new personal accounts need at least **12 testers opted in for 14 days in a row**
    before production. Create a closed testing track, add testers' Gmail addresses (or a Google Group),
    share the opt-in link, and ask them to keep the app installed and open it now and then.
@@ -55,11 +55,26 @@ Google provider are both free.
    - **Android** OAuth clients, one per package name and signing certificate SHA-1:
      `in.sukoon.app` with the upload key's SHA-1, and again with Play App Signing's SHA-1 (Play
      Console → Test and release → App integrity); and `in.sukoon.finalbuild` (preview builds) with the
-     debug keystore's SHA-1. Get a SHA-1 with `keytool -list -v -keystore <file> -alias <alias>`.
+     debug keystore's SHA-1. The upload key's SHA-1 (public, it is in every signed file) is
+     `A1:AB:E6:3D:39:57:59:4D:EB:95:05:F7:B2:A8:5F:53:BA:11:A2:48`. It covers the official APK on GitHub. Get a SHA-1 with `keytool -list -v -keystore <file> -alias <alias>`.
      Never share the key file or its passwords.
 2. **Supabase dashboard → Authentication → Sign In / Providers → Google.** Enable it. Client ID = the
    Web client id, and add the Android client ids to the same comma-separated list ("Authorized Client
    IDs"). Client Secret = the Web client's secret. Leave "Skip nonce check" off.
+
+3. **Google Auth Platform → Audience.** The publishing status must be "In production". While it says
+   "Testing", only the test users listed there can sign in.
+
+## The official APK on GitHub
+
+```
+powershell -ExecutionPolicy Bypass -File scripts\build-apk.ps1 -Release -Prebuild
+```
+
+It makes `releases\Sukoon-<version>.apk`, signed with your upload key, and refuses a debug-signed one.
+Attach that file to the GitHub release. Because Google re-signs Play Store installs with its own key,
+someone who installed the GitHub APK must make a backup, uninstall and restore to move to the Play Store
+version. The same goes for older previews, which were signed with the debug key.
 
 ## Server, before going public
 
