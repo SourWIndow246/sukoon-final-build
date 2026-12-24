@@ -82,7 +82,6 @@ Nothing here has run on a phone yet.
 | `ListeningRing` | `size` |
 | `Rise` | `index afterMs? style? testID? children` |
 | `Wordmark` | `style? centered? markStyle? still? color?` |
-| `TrafficLight`, `Meter` | Old wrappers. New code uses `LanternRow`. |
 | `useFocusLoad(load, deps)` | `{ data, error, loading, reload }`: reads again each time the screen comes back |
 | `useReduceMotion()` | boolean |
 | `haptics` | `tick() snap() success() failure() warning()`. `warning` only for a red result. |
@@ -205,7 +204,7 @@ What the screen still has to do:
 5. Pass `?checkin=<id>` from History and the result through `app/chat/[memberId].tsx` as the third argument.
 6. `result.light === 'red'`: a fixed Call 112 footer.
 
-`Composer` is `lang onSend onNotice? onVoiceStart?`. It has no `busy` any more. `ResultCards` has no `afterMs`, `Meter` no `delayMs`.
+`Composer` is `lang onSend onNotice? onVoiceStart?`. It has no `busy` any more.
 
 ## Tree: `src/family/banyan`
 
@@ -247,7 +246,7 @@ The checked fix for each is in the audit report of that name. Findings not liste
 | Person form | bugs-4 and layout-4 (`onDraftChange`), bugs-13, layout-8, 21 (months and birth date), 22, 23, icons-5 (`defaultFace`), tree-3 (partners), tree-12, 13, 14, 17, 20, motion-22, motion-24, words-10, 11, 15 |
 | Care chat tab | access-12 (one column with large text), words-8 |
 | Chat | access-1, layout-1 and motion-3 (fixed Call 112), access-2 and layout-3, access-3, 16, 17, 24, bugs-8 (undo button), bugs-11, bugs-19, layout-6 and motion-15 (the loading view), layout-29 (voice note in the thread), layout-33, icons-2, 9, 13, motion-12, 13, 27, words-4 (the question in the app's language), words-6, words-34 |
-| Result | access-5 and layout-2 (Call 112 first), access-13 (failed dial stays), bugs-12, layout-16, layout-31, layout-33, icons-11, 14, 18, words-27, 29, 36. It still shows both `TrafficLight` and `Meter`: use one `LanternRow`. |
+| Result | access-5 and layout-2 (Call 112 first), access-13 (failed dial stays), bugs-12, layout-16, layout-31, layout-33, icons-11, 14, 18, words-27, 29, 36. |
 | History | access-18, bugs-11 and layout-15 (`?checkin=`), bugs-23, layout-11, 12, 13 and motion-8 (`pageCheckins`), layout-17, layout-18, motion-24, 25, 26, words-17, 18, 27 |
 | Prescriptions | access-14, layout-30 and motion-11 (zoom), access-15, bugs-5, bugs-13, bugs-14, layout-9, layout-22, icons-10, icons-11, motion-23, motion-31, words-25, words-34 |
 | Settings | bugs-9, bugs-10 (look, text size and the AI switch after a restore: `restoreMode`, `restoreEasyReading`; the language is done), layout-28, icons-11, 12, 14, motion-28, privacy-7, words-19, 21, 22, 23 |

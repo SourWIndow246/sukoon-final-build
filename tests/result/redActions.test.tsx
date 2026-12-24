@@ -7,7 +7,7 @@ import { StyleSheet } from 'react-native';
 
 import { callEmergency, nearestEmergency } from '../../src/actions/emergency';
 import type { Lang } from '../../src/domain/types';
-import { CallButton, EmergencyCall, NearestButton, RedActions } from '../../src/result/RedActions';
+import { CallButton, EmergencyCall, NearestButton } from '../../src/result/RedActions';
 import { ThemeProvider } from '../../src/theme/ThemeProvider';
 import { tokens } from '../../src/theme/tokens';
 
@@ -69,11 +69,6 @@ describe('the nearest emergency department', () => {
     await show(<NearestButton />);
     await fireEvent.press(screen.getByTestId('red-nearest'));
     expect(screen.getByText('Please open Maps and search for the nearest hospital.')).toBeOnTheScreen();
-  });
-
-  it('comes after Call 112 when both are shown together', async () => {
-    await show(<RedActions />);
-    expect(screen.getAllByRole('button').map((button) => button.props.testID)).toEqual(['red-call', 'red-nearest']);
   });
 });
 

@@ -75,23 +75,6 @@ export function useTimingTo() {
 }
 
 /**
- * Returns a function that gives a dial needle its next angle: a sweep of `motion.meter` that eases
- * in and out, so the needle picks up gently and settles without a jolt, or the end angle at once.
- * An optional `delayMs` holds the sweep back; it is skipped along with the sweep.
- */
-export function useSweepTo() {
-  const reduced = useReduceMotion();
-  return useCallback(
-    (to: number, delayMs = 0) => {
-      if (reduced) return to;
-      const sweep = withTiming(to, { duration: tokens.motion.meter, easing: Easing.inOut(Easing.cubic), ...DECIDED });
-      return delayMs > 0 ? withDelay(delayMs, sweep) : sweep;
-    },
-    [reduced],
-  );
-}
-
-/**
  * Returns a function that gives a shared value a pulse: it swells from 1 to `peak` and settles back,
  * `times` over, each swell and settle taking `motion.base`. With reduce motion it stays at 1.
  */

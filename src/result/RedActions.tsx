@@ -72,16 +72,6 @@ export function NearestButton({ lang = 'English' }: RedActionProps) {
   );
 }
 
-/** Both, in the order to use them, for where there is no fixed bar with Call 112 on the screen. */
-export function RedActions({ lang = 'English' }: RedActionProps) {
-  return (
-    <View style={styles.both}>
-      <CallButton lang={lang} />
-      <NearestButton lang={lang} />
-    </View>
-  );
-}
-
 /** A quiet way to 112 for a screen that has gone wrong, where nobody knows how the person is. */
 export function EmergencyCall({ lang = 'English' }: RedActionProps) {
   const { refused, go } = useHandOver(callEmergency);
@@ -94,7 +84,6 @@ export function EmergencyCall({ lang = 'English' }: RedActionProps) {
 }
 
 const styles = StyleSheet.create({
-  both: { gap: tokens.space[2] },
   actions: { gap: tokens.space[1] },
   call: {
     minHeight: tokens.touch + tokens.space[3],
