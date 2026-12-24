@@ -67,6 +67,8 @@ type ThemeProviderProps = {
   children: ReactNode;
   /** Starting choice. Defaults to dark; ThemeSync restores the saved one once the database is open. */
   initialMode?: ThemeMode;
+  /** Whether to start in Easy reading. */
+  initialEasyReading?: boolean;
   /** Called whenever the user changes the choice with `setMode` (never by `restoreMode`). */
   onModeChange?: (mode: ThemeMode) => void;
   /** Called whenever the user changes Easy reading with `setEasyReading` (never by `restoreEasyReading`). */
@@ -110,11 +112,12 @@ const ThemeContext = createContext<Theme | null>(null);
 export function ThemeProvider({
   children,
   initialMode = DEFAULT_THEME_MODE,
+  initialEasyReading = false,
   onModeChange,
   onEasyReadingChange,
 }: ThemeProviderProps) {
   const [preference, setPreference] = useState<ThemeMode>(initialMode);
-  const [easyReading, setEasyReadingState] = useState(false);
+  const [easyReading, setEasyReadingState] = useState(initialEasyReading);
   const [chosen, setChosen] = useState(0);
   const systemScheme = useColorScheme();
   // Android holds the setting as a 32-bit float, so 1.3 arrives as 1.2999999523162842.

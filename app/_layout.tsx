@@ -19,6 +19,8 @@ import { takeFreshStart } from '../src/db/open';
 import { LanguageProvider, LanguageSync, useLang } from '../src/i18n';
 import { couldNotOpen, logOut, openAgain, startedFresh } from '../src/i18n/startupCopy';
 import { PhotoSweep } from '../src/prescriptions/PhotoSweep';
+import { KeepLook } from '../src/theme/KeepLook';
+import { readStoredLook } from '../src/theme/lookStore';
 import { ThemeProvider, useTheme } from '../src/theme/ThemeProvider';
 import { ThemeSync } from '../src/theme/ThemeSync';
 import { ThemeVeil } from '../src/theme/ThemeVeil';
@@ -121,6 +123,8 @@ function ThemedRoot() {
 export default function RootLayout() {
   const [fontsLoaded, fontError] = useFonts(fonts);
   const ready = fontsLoaded || fontError !== null;
+  // Read before the first frame, so nothing is drawn dark and small for someone who chose otherwise.
+  const [look] = useState(readStoredLook);
 
   useEffect(() => {
     if (ready) SplashScreen.hideAsync();
@@ -133,7 +137,8 @@ export default function RootLayout() {
     // Lets KeyboardAware and the sheets follow the keyboard frame by frame.
     <KeyboardProvider>
       <LanguageProvider>
-        <ThemeProvider>
+        <ThemeProvider initialMode={look.mode} initialEasyReading={look.easyReading}>
+          <KeepLook />
           <ToastProvider>
             <SessionProvider>
               <ThemedRoot />
@@ -188,10 +193,11 @@ export function ErrorBoundary({ retry }: ErrorBoundaryProps) {
   useEffect(() => {
     void SplashScreen.hideAsync(); // in case the problem came before the splash went away
   }, []);
+  const [look] = useState(readStoredLook);
 
   return (
     <LanguageProvider>
-      <ThemeProvider>
+      <ThemeProvider initialMode={look.mode} initialEasyReading={look.easyReading}>
         <SessionProvider>
           <StartupProblem retry={retry} />
         </SessionProvider>
