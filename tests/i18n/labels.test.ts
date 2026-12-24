@@ -4,12 +4,13 @@ import { FAMILY_FLAGS, familyCondition } from '../../src/domain/family';
 import { ALLERGY_SUGGESTIONS, CONDITION_SUGGESTIONS, GENDERS, KINDS, QUICK_RELATIONS } from '../../src/domain/memberForm';
 import type { Lang } from '../../src/domain/types';
 import { LANGS, allergyLabel, conditionLabel, genderLabel, kindLabel, relationLabel } from '../../src/i18n';
+import { MORE_RELATIONS } from '../../src/member/relations';
 
 const DEVANAGARI = /[ऀ-ॿ]/;
 type Label = (stored: string, lang: Lang) => string;
 
 const CHOICES: [string, Label, readonly string[]][] = [
-  ['relation', relationLabel, [...QUICK_RELATIONS, 'Brother', 'Sister', 'Father', 'Mother', 'Grandfather', 'Grandmother']],
+  ['relation', relationLabel, [...QUICK_RELATIONS, ...MORE_RELATIONS, 'Father', 'Mother', 'Grandfather', 'Grandmother']],
   ['gender', genderLabel, GENDERS],
   ['kind', kindLabel, KINDS],
   ['condition', conditionLabel, [...CONDITION_SUGGESTIONS, ...FAMILY_FLAGS, 'High BP']],
