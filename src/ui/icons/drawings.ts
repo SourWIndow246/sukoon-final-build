@@ -92,9 +92,9 @@ export const DRAWINGS = {
     line: 'M8 8.7A11 11 0 1 0 16 5.5M16 11v5.7l4 2.5',
     solid: leaf(18, 5.5, 10.5, -88, 0.42),
     filled: {
-      line: 'M8 8.7A11 11 0 1 0 16 5.5',
+      // No stroke: its round end stood proud of the fill and left a step beside the leaf.
       solid: leaf(18, 5.5, 10.5, -88, 0.42),
-      cut: `M8 8.7A11 11 0 1 0 16 5.5ZM14.7 11a1.3 1.3 0 0 1 2.6 0v5l3.5 2.2a1.3 1.3 0 0 1-1.4 2.2l-4.1-2.6a1.3 1.3 0 0 1-.6-1.1Z`,
+      cut: `${disc(16, 16.5, 12.2)}M14.7 11a1.3 1.3 0 0 1 2.6 0v5l3.5 2.2a1.3 1.3 0 0 1-1.4 2.2l-4.1-2.6a1.3 1.3 0 0 1-.6-1.1Z`,
     },
   },
   settings: {
@@ -170,8 +170,8 @@ export const DRAWINGS = {
     solid: disc(23.5, 14.5, 3.6),
   },
   temperature: {
-    line: 'M12.5 18V7.5a3.5 3.5 0 0 1 7 0V18a6 6 0 1 1-7 0ZM16 12v9M23.5 8H27M23.5 13H27',
-    solid: disc(16, 22.8, 3),
+    line: 'M10 18V7.5a3.5 3.5 0 0 1 7 0V18a6 6 0 1 1-7 0ZM13.5 12v9M21 8h3.5M21 13h3.5',
+    solid: disc(13.5, 22.8, 3),
   },
   water: {
     line: 'M7 5.5h18l-2.3 22H9.3Z',
@@ -214,12 +214,12 @@ export const DRAWINGS = {
       'M16 11.5c-3-2.2-4-3.5-4-5a2.05 2.05 0 0 1 4-.9 2.05 2.05 0 0 1 4 .9c0 1.5-1 2.8-4 5Z',
   },
   parent: {
-    line: outline(24, 27, 4.2),
-    solid: bust(11, 28, 8),
+    line: outline(24, 25.3, 4.2),
+    solid: bust(11, 26.3, 8),
   },
   child: {
-    line: outline(11, 27, 7.2),
-    solid: bust(24.5, 28, 4.6),
+    line: outline(11, 25, 7.2),
+    solid: bust(24.5, 26, 4.6),
   },
   sibling: {
     line: `${outline(8.8, 27, 5.2)}M8.8 8V6.5a2 2 0 0 1 2-2h10.4a2 2 0 0 1 2 2V8`,
@@ -287,8 +287,8 @@ export const DRAWINGS = {
     line: 'M9.3 27h12.7a4.9 4.9 0 0 0 .5-9.8 7 7 0 0 0-13.5 1.3 4.3 4.3 0 0 0 .3 8.5ZM20.5 3v1.5M28.8 11h-1.5M26.4 5.1l-1.1 1.1',
     solid: 'M15.3 11.5a5.2 5.2 0 1 1 9.7 2.5 9.5 9.5 0 0 0-9.7-2.5Z',
   },
-  back: { line: 'M19.5 6 9.5 16l10 10', weight: 3 },
-  forward: { line: 'M12.5 6l10 10-10 10', weight: 3 },
+  back: { line: 'M21 6 11 16l10 10', weight: 3 },
+  forward: { line: 'M11 6l10 10-10 10', weight: 3 },
   check: { line: 'M5.5 17l7 7L26.5 8.5', weight: 3 },
   plus: { line: plus(16, 16, 10.5), weight: 3 },
   close: { line: 'M7.5 7.5l17 17M24.5 7.5l-17 17', weight: 3 },
