@@ -46,6 +46,16 @@ describe('the faces', () => {
     expect(faceLabel(2, 'Hinglish')).toMatch(/^Chehra 3: /);
   });
 
+  it('uses words that fit whoever a face is given to', () => {
+    // The toddler starts off girls and boys alike, so nothing in its words may be only for a boy.
+    expect(defaultFace(3, 'Female')).toBe(defaultFace(3, 'Male'));
+    const toddler = defaultFace(3);
+    expect(faceLabel(toddler, 'Hindi')).not.toMatch(/बच्चा|बच्ची|लड़का|लड़की|वाला|वाली/);
+    expect(faceLabel(toddler, 'Hinglish')).not.toMatch(/bachcha|bachchi|ladka|ladki|wala|wali/);
+    // "Bow" is not a word in Hindi.
+    expect(faceLabel(defaultFace(0, 'Female'), 'Hindi')).toMatch(/रिबन/);
+  });
+
   it('draws no two faces the same, with no broken shapes', () => {
     const drawings = FACES.map((face) => JSON.stringify(faceParts(face)));
     expect(new Set(drawings).size).toBe(FACES.length);

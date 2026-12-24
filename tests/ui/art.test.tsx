@@ -2,13 +2,13 @@
 // colours can be told apart, and that it moves by opacity and transform alone or, when the phone asks
 // for less motion, not at all.
 
-import type { ReactNode } from 'react';
-import { act, render, screen } from '@testing-library/react-native';
+import { useEffect, type ReactNode } from 'react';
+import { act, fireEvent, render, screen } from '@testing-library/react-native';
 import { getAnimatedStyle } from 'react-native-reanimated';
 
 import { blendHex, contrastRatio } from '../../src/domain/contrast';
 import type { Light } from '../../src/domain/types';
-import { ThemeProvider } from '../../src/theme/ThemeProvider';
+import { ThemeProvider, useTheme } from '../../src/theme/ThemeProvider';
 import { tokens } from '../../src/theme/tokens';
 import {
   Branch,
@@ -53,6 +53,13 @@ async function advance(ms: number) {
 const themed = (children: ReactNode, mode: 'dark' | 'light' = 'dark') => (
   <ThemeProvider initialMode={mode}>{children}</ThemeProvider>
 );
+
+/** Easy reading switched on, as Settings does it. */
+function EasyReading({ children }: { children: ReactNode }) {
+  const { restoreEasyReading } = useTheme();
+  useEffect(() => restoreEasyReading(true), [restoreEasyReading]);
+  return children;
+}
 
 /** The path data of everything drawn, in order. */
 function drawn(): string[] {
@@ -127,6 +134,9 @@ describe('Lantern', () => {
     expect(query('lamp-green-on')).toBeNull();
 
     await view.rerender(ui(true));
+    // Not even for one frame is it fully lit before it starts.
+    expect(opacityOf('lamp-green-on')).toBeLessThan(0.5);
+    expect(opacityOf('glow')).toBeLessThan(0.5);
     await advance(DONE_MS);
     expect(opacityOf('lamp-green-on')).toBe(1);
   });
@@ -163,14 +173,19 @@ describe('Lantern', () => {
     expect(new Set(LIGHTS.map((light) => SIGNS[light].d)).size).toBe(3);
   });
 
-  it('can be made out in both themes, lit and unlit', () => {
-    // How strongly an unlit ring and its sign are drawn on the housing.
-    const UNLIT = 0.8;
+  it('can be made out in both themes, lit and unlit', async () => {
     for (const mode of ['dark', 'light'] as const) {
       const c = tokens.color[mode];
       for (const light of LIGHTS) {
         expect(contrastRatio(c[light], c.lantern)).toBeGreaterThanOrEqual(4.5);
-        expect(contrastRatio(blendHex(c[light], c.lantern, UNLIT), c.lantern)).toBeGreaterThanOrEqual(3);
+        // How strongly the ring and the sign of an unlit lamp are really drawn on the housing.
+        const { unmount } = await render(themed(<Lantern light={light} lit={false} size={72} />, mode));
+        const ring = get(`lamp-${light}-ring`).props.strokeOpacity as number;
+        const sign = get(`lamp-${light}-sign`).props.fillOpacity as number;
+        for (const strength of [ring, sign]) {
+          expect(contrastRatio(blendHex(c[light], c.lantern, strength), c.lantern)).toBeGreaterThanOrEqual(3);
+        }
+        await unmount();
       }
       // The housing's edge is what sets it apart from the page.
       expect(contrastRatio(c.outline, c.bg)).toBeGreaterThanOrEqual(3);
@@ -213,6 +228,66 @@ describe('LanternRow', () => {
     expect(screen.getByLabelText('Urgent')).toBeOnTheScreen();
     expect(new Set(LIGHTS.map((light) => get(`lamp-${light}`).props.style.width as number)).size).toBe(1);
   });
+
+  it('goes to one line for each lantern with big text, the lit one first and biggest, with no branch', async () => {
+    await render(
+      themed(
+        <EasyReading>
+          <LanternRow light="red" lang="Hinglish" />
+        </EasyReading>,
+      ),
+    );
+
+    expect(screen.getByTestId('lantern-lines')).toHaveStyle({ flexDirection: 'column' });
+    expect(screen.getAllByText(/\S/).map((node) => node.props.children as string)).toEqual([
+      'Turant madad ki zaroorat',
+      'Ghar par dekhbhal',
+      'Nazar rakhein',
+    ]);
+    const width = (light: Light) => get(`lamp-${light}`).props.style.width as number;
+    expect(width('red')).toBeGreaterThan(width('green'));
+    expect(width('green')).toBe(width('yellow'));
+    expect(query('branch')).toBeNull();
+  });
+
+  it('stays one small row in the chat, however big the text is', async () => {
+    await render(
+      themed(
+        <EasyReading>
+          <LanternRow light={null} lang="English" compact />
+        </EasyReading>,
+      ),
+    );
+
+    expect(screen.getByTestId('lantern-lines')).toHaveStyle({ flexDirection: 'row' });
+    expect(query('branch')).not.toBeNull();
+  });
+
+  it('can say what to do, not only the name of the light', async () => {
+    await render(themed(<LanternRow light="red" lang="English" label="Go to hospital now" />));
+
+    expect(screen.getByRole('image', { name: 'Go to hospital now' })).toBeOnTheScreen();
+    expect(screen.getByTestId('lantern-row').props.accessibilityLiveRegion).toBeUndefined();
+  });
+
+  it.each([
+    ['green', 'polite'],
+    ['yellow', 'polite'],
+    ['red', 'assertive'],
+  ] as const)('announces %s when it is asked to: %s', async (light, region) => {
+    await render(themed(<LanternRow light={light} lang="English" announce />));
+
+    expect(screen.getByTestId('lantern-row').props.accessibilityLiveRegion).toBe(region);
+  });
+
+  it('is no stop of its own for a screen reader inside something that already speaks for it', async () => {
+    await render(themed(<LanternRow light="red" lang="English" decorative />));
+
+    const row = screen.getByTestId('lantern-row');
+    expect(row.props.accessible).toBe(false);
+    expect(row.props.accessibilityLabel).toBeUndefined();
+    expect(screen.queryByRole('image')).toBeNull();
+  });
 });
 
 describe('Twig', () => {
@@ -248,6 +323,25 @@ describe('Twig', () => {
     await advance(DONE_MS);
     expect(opacityOf('twig-new-leaf')).toBeCloseTo(1, 2);
     expect(moveOf('twig-new-leaf', 'scale')).toBeCloseTo(1, 2);
+  });
+
+  it.each([280, 361, 398])('fills %i dp, and opens each leaf exactly where its stem is', async (width) => {
+    for (const done of [1, 2, 8]) {
+      const { unmount } = await render(themed(<Twig done={done} total={8} />));
+      await fireEvent(get('twig'), 'layout', { nativeEvent: { layout: { x: 0, y: 0, width, height: 40 } } });
+
+      const paths = drawn();
+      // The wood runs from one end to the other.
+      expect(paths[0]).toMatch(/^M4 /);
+      expect(paths[0]).toMatch(new RegExp(` ${width - 4} [\\d.]+$`));
+      // The newest leaf is drawn last, and its path starts at its stem.
+      const stem = /^M([\d.]+) ([\d.]+)/.exec(paths[paths.length - 1])?.slice(1).map(Number) ?? [];
+      const [x, y] = styleOf(get('twig-new-leaf')).transformOrigin as number[];
+      expect(x).toBeCloseTo(stem[0], 1);
+      expect(y).toBeCloseTo(stem[1], 1);
+      expect(x).toBeCloseTo(((done - 0.5) * width) / 8, 1);
+      await unmount();
+    }
   });
 
   it('has the leaf already open with reduce motion', async () => {

@@ -1,6 +1,6 @@
 import { memo, useEffect, useRef } from 'react';
 import { StyleSheet, View } from 'react-native';
-import Animated, { useAnimatedStyle, useSharedValue, withDelay, withTiming } from 'react-native-reanimated';
+import Animated, { useAnimatedStyle, useSharedValue, withDelay, withTiming, type SharedValue } from 'react-native-reanimated';
 import Svg, { Circle, G, Path } from 'react-native-svg';
 
 import type { Light } from '../../domain/types';
@@ -47,6 +47,25 @@ const SIGN_OFF_OPACITY = 0.8;
 const DROP = 0.55;
 const CATCH_MS = tokens.motion.slow * 0.6;
 
+/**
+ * The lit lamp, laid over the unlit one. A piece of its own, so each time it appears it starts from
+ * how lit it is right then: a lamp lit a second time must not flash on for a frame first.
+ */
+function LitLamp({ light, size, level }: { light: Light; size: number; level: SharedValue<number> }) {
+  const { c } = useTheme();
+  const style = useAnimatedStyle(() => ({ opacity: level.value }));
+  return (
+    <Animated.View style={[StyleSheet.absoluteFill, style]} testID={`lamp-${light}-on`}>
+      <Svg width={size} height={size} viewBox={VIEW_BOX}>
+        <Circle cx={LAMP.x} cy={LAMP.y} r={LAMP.r} fill={c[light]} />
+        <G transform={SIGN_ON}>
+          <Path d={SIGNS[light].d} fill={c.lantern} fillRule="evenodd" />
+        </G>
+      </Svg>
+    </Animated.View>
+  );
+}
+
 /** One of the three lamps, in its dark housing with a sign in it. */
 export const Lantern = memo(function Lantern({ light, lit, size, play = false, cord = 0 }: LanternProps) {
   const { c } = useTheme();
@@ -83,7 +102,6 @@ export const Lantern = memo(function Lantern({ light, lit, size, play = false, c
   const up = cord * DROP;
   const hangStyle = useAnimatedStyle(() => ({ transform: [{ translateY: -up * (1 - hung.value) }] }));
   const cordStyle = useAnimatedStyle(() => ({ transform: [{ scaleY: 1 - DROP * (1 - hung.value) }] }));
-  const onStyle = useAnimatedStyle(() => ({ opacity: on.value }));
 
   return (
     <View
@@ -111,21 +129,19 @@ export const Lantern = memo(function Lantern({ light, lit, size, play = false, c
             stroke={c[light]}
             strokeWidth={RING.width}
             strokeOpacity={RING.opacity}
+            testID={`lamp-${light}-ring`}
           />
           <G transform={SIGN_OFF}>
-            <Path d={SIGNS[light].d} fill={c[light]} fillRule="evenodd" fillOpacity={SIGN_OFF_OPACITY} />
+            <Path
+              d={SIGNS[light].d}
+              fill={c[light]}
+              fillRule="evenodd"
+              fillOpacity={SIGN_OFF_OPACITY}
+              testID={`lamp-${light}-sign`}
+            />
           </G>
         </Svg>
-        {lit ? (
-          <Animated.View style={[StyleSheet.absoluteFill, onStyle]} testID={`lamp-${light}-on`}>
-            <Svg width={size} height={size} viewBox={VIEW_BOX}>
-              <Circle cx={LAMP.x} cy={LAMP.y} r={LAMP.r} fill={c[light]} />
-              <G transform={SIGN_ON}>
-                <Path d={SIGNS[light].d} fill={c.lantern} fillRule="evenodd" />
-              </G>
-            </Svg>
-          </Animated.View>
-        ) : null}
+        {lit ? <LitLamp light={light} size={size} level={on} /> : null}
       </Animated.View>
     </View>
   );

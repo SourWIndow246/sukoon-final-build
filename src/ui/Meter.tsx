@@ -10,6 +10,8 @@ type MeterProps = {
   delayMs?: number;
   /** The language its words are in: the chat's, on a result. */
   lang?: Lang;
+  /** Show the light coming on: only for a result that has just come, not one opened again. */
+  play?: boolean;
 };
 
 /**
@@ -17,7 +19,7 @@ type MeterProps = {
  * the same thing with less in it, so this is now only `LanternRow` with a spoken headline. New code
  * uses `LanternRow` itself.
  */
-export function Meter({ light, lang = 'English' }: MeterProps) {
+export function Meter({ light, lang = 'English', play = false }: MeterProps) {
   return (
     <View
       accessible
@@ -25,7 +27,7 @@ export function Meter({ light, lang = 'English' }: MeterProps) {
       style={{ alignSelf: 'stretch' }}
       testID="meter"
     >
-      <LanternRow light={light} lang={lang} play />
+      <LanternRow light={light} lang={lang} play={play} decorative />
     </View>
   );
 }

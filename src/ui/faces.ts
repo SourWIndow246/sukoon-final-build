@@ -270,8 +270,8 @@ export const FACES: FaceSpec[] = [
   },
   {
     label: 'baby girl with a bow',
-    hindi: 'बो लगाए नन्ही बच्ची',
-    hinglish: 'bow lagaye nanhi bachchi',
+    hindi: 'बालों में रिबन वाली नन्ही बच्ची',
+    hinglish: 'baalon mein ribbon wali nanhi bachchi',
     ageGroup: 'child',
     build: 'baby',
     skin: '#E9BE98',
@@ -295,9 +295,10 @@ export const FACES: FaceSpec[] = [
     trim: '#5F9CC5',
   },
   {
+    // Girls and boys both start with this one, so its words fit either.
     label: 'toddler with a fringe',
-    hindi: 'माथे पर बालों वाला छोटा बच्चा',
-    hinglish: 'maathe par baalon wala chhota bachcha',
+    hindi: 'नन्हा चेहरा, माथे पर बाल',
+    hinglish: 'nanha chehra, maathe par baal',
     ageGroup: 'child',
     build: 'toddler',
     skin: '#C68D60',

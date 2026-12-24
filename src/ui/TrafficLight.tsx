@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 
 import type { Lang, Light } from '../domain/types';
@@ -16,6 +17,11 @@ type TrafficLightProps = {
   sub: string;
   /** The language of what a screen reader says around those words. */
   lang?: Lang;
+  /**
+   * Show the lamp coming on. Without it, a lamp that lights while this is on screen plays, and one
+   * that was already lit when this opened, as from History, is simply lit.
+   */
+  play?: boolean;
 };
 
 /** The colour is said too, so what a screen reader says matches what the family sees. */
@@ -36,8 +42,11 @@ function spoken(light: Light | undefined, label: string, lang: Lang): string {
  * of them hang unlit until the chat ends; then the chosen one lights. The words always say what the
  * lamp says, so colour is never the only cue.
  */
-export function TrafficLight({ light, label, sub, lang = 'English' }: TrafficLightProps) {
+export function TrafficLight({ light, label, sub, lang = 'English', play }: TrafficLightProps) {
   const { largeText } = useTheme();
+  const [openedLit, setOpenedLit] = useState(light !== undefined);
+  // Once the old light is put away, the next one is new.
+  if (openedLit && light === undefined) setOpenedLit(false);
 
   return (
     <View
@@ -48,7 +57,7 @@ export function TrafficLight({ light, label, sub, lang = 'English' }: TrafficLig
       style={largeText ? styles.stacked : styles.box}
       testID="traffic-light"
     >
-      <LanternRow light={light ?? null} lang={lang} compact play />
+      <LanternRow light={light ?? null} lang={lang} compact decorative play={play ?? !openedLit} />
       <View style={largeText ? null : styles.words}>
         <Text variant="label">{label}</Text>
         {sub === '' ? null : (
