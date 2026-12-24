@@ -425,6 +425,33 @@ describe('Chip', () => {
     expect(JSON.stringify(other.children)).not.toContain('RNSVGSvgView');
   });
 
+  it('keeps its width when it is chosen, so its neighbours never move', async () => {
+    await renderUi(
+      <>
+        <Chip label="Chosen" selected onPress={jest.fn()} />
+        <Chip label="Not chosen" onPress={jest.fn()} />
+      </>,
+    );
+    const boxOf = (name: string) => StyleSheet.flatten(screen.getByRole('button', { name }).props.style);
+    expect(boxOf('Chosen').paddingHorizontal).toBe(boxOf('Not chosen').paddingHorizontal);
+    expect(boxOf('Chosen').borderWidth).toBe(boxOf('Not chosen').borderWidth);
+    // The tick lies in that padding, outside the row that the words are laid out in.
+    const tick = screen.getByRole('button', { name: 'Chosen' }).children[0] as unknown as { props: { style: unknown } };
+    expect(tick).toHaveStyle({ position: 'absolute' });
+  });
+
+  it('gives a label that wraps room above and below, and never grows past its row', async () => {
+    await renderUi(<Chip label="More serious than Sukoon said" onPress={jest.fn()} />);
+    expect(screen.getByRole('button')).toHaveStyle({ paddingVertical: tokens.space[1], maxWidth: '100%' });
+    expect(screen.getByText('More serious than Sukoon said')).toHaveStyle({ flexShrink: 1 });
+  });
+
+  it('marks what runs in the family in the colour kept for it', async () => {
+    await renderUi(<Chip label="Diabetes" tone="kin" selected onPress={jest.fn()} />);
+    expect(screen.getByRole('button')).toHaveStyle({ backgroundColor: tokens.color.dark.kin });
+    expect(screen.getByText('Diabetes')).toHaveStyle({ color: tokens.color.dark.onKin });
+  });
+
   it('is only a label, not a button a screen reader offers, when it has nothing to do', async () => {
     await renderUi(<Chip label="Diabetes" />);
 
@@ -475,6 +502,25 @@ describe('Screen', () => {
     expect(screen.getByTestId('screen')).toHaveStyle({ backgroundColor: tokens.color.light.bg });
     expect(screen.getByRole('header', { name: 'Family' })).toBeOnTheScreen();
     expect(screen.getByText('Members')).toBeOnTheScreen();
+  });
+
+  it('draws a backdrop behind everything, for the eye only, and drops it when text is large', async () => {
+    const page = (
+      <Screen backdrop={<RNText>leaves</RNText>}>
+        <Text>Members</Text>
+      </Screen>
+    );
+    const { unmount } = await renderUi(page);
+    expect(screen.queryByText('leaves')).toBeNull(); // hidden from screen readers
+    const backdrop = screen.getByTestId('screen-backdrop', { includeHiddenElements: true });
+    expect(backdrop).toHaveProp('pointerEvents', 'none');
+    await unmount();
+
+    const before = Dimensions.get('window');
+    await act(async () => Dimensions.set({ window: { ...before, fontScale: 2 } }));
+    await renderUi(page);
+    expect(screen.queryByTestId('screen-backdrop', { includeHiddenElements: true })).toBeNull();
+    await act(async () => Dimensions.set({ window: before }));
   });
 
   it('has no heading without a title', async () => {

@@ -103,7 +103,7 @@ export type Tokens = {
   space: number[];
   radius: { sm: number; md: number; lg: number };
   /** The two radii of a leaf corner; use `leafCorner()`. */
-  leaf: Record<LeafKind, { big: number; small: number }>;
+  leaf: Record<LeafKind | 'bubble', { big: number; small: number }>;
   motion: {
     /** Press feedback, in ms. */
     press: number;
@@ -244,6 +244,7 @@ export const tokens: Tokens = {
     card: { big: 32, small: 10 },
     chip: { big: 18, small: 6 },
     sheet: { big: 32, small: 10 },
+    bubble: { big: 24, small: 6 },
   },
   motion: {
     press: 140,
@@ -279,5 +280,16 @@ export function leafCorner(kind: LeafKind) {
     borderTopRightRadius: small,
     borderBottomRightRadius: kind === 'sheet' ? 0 : big,
     borderBottomLeftRadius: kind === 'sheet' ? 0 : small,
+  };
+}
+
+/** A chat bubble is round but for the one corner that points back at who said it. */
+export function bubbleCorner(mine: boolean) {
+  const { big, small } = tokens.leaf.bubble;
+  return {
+    borderTopLeftRadius: mine ? big : small,
+    borderTopRightRadius: big,
+    borderBottomRightRadius: mine ? small : big,
+    borderBottomLeftRadius: big,
   };
 }
