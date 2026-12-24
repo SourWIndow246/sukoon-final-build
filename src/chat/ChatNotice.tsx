@@ -2,13 +2,13 @@ import { StyleSheet } from 'react-native';
 
 import { aiCarryOn, aiResting } from '../ai/aiCopy';
 import type { Lang } from '../domain/types';
+import { EmergencyCall } from '../result/RedActions';
 import { tokens } from '../theme/tokens';
 import { Button } from '../ui/Button';
 import { Card } from '../ui/Card';
 import { PracticeIcon, RetryIcon } from '../ui/icons';
 import { Text } from '../ui/Text';
 import { couldNotReply, couldNotSave, tryAgain } from './chatCopy';
-import { EmergencyLine } from './Emergency';
 import type { ChatError } from './useCareChat';
 
 type ChatNoticeProps = {
@@ -45,7 +45,7 @@ export function ChatNotice({ error, lang, busy, onRetry, onCarryOn, canCarryOn }
           onPress={onCarryOn}
         />
       ) : null}
-      <EmergencyLine lang={lang} />
+      <EmergencyCall lang={lang} />
     </Card>
   );
 }

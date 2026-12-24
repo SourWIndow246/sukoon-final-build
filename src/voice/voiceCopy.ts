@@ -67,9 +67,4 @@ export function openPhoneSettings(lang: Lang): string {
 
 // The same words in English, for the screens that do not pass a language yet. They go once none does.
 export const VOICE = voiceTitle('English');
-export const READ_MESSAGES = readMessages('English');
 export const VOICE_TYPING_NOTE = voiceTypingNote('English');
-export const START_VOICE = startVoice('English');
-export const STOP_VOICE = stopVoice('English');
-export const MIC_DENIED = micDenied('English');
-export const VOICE_FAILED = voiceFailed('English');

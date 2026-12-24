@@ -8,6 +8,7 @@ import { getMember } from '../db/members';
 import { getSetting, setSetting } from '../db/settings';
 import { useLang } from '../i18n';
 import { CONTACT_EMAIL } from '../legal/links';
+import { EmergencyCall } from '../result/RedActions';
 import { tokens } from '../theme/tokens';
 import { Foliage } from '../ui/art';
 import { Button } from '../ui/Button';
@@ -24,7 +25,6 @@ import { firstVoiceUse } from '../voice/voiceNotice';
 import { AiConsentSheet } from './AiConsentSheet';
 import { ChatHeader } from './ChatHeader';
 import { ChatThread } from './ChatThread';
-import { EmergencyLine } from './Emergency';
 import { ResumePrompt } from './ResumePrompt';
 import { makeEngine, needsAiConsent } from './engineChoice';
 import {
@@ -54,7 +54,7 @@ function Problem({ title, onBack, onRetry, retrying = false }: ProblemProps) {
           <Button label={tryAgain(lang)} icon={RetryIcon} loading={retrying} onPress={onRetry} />
         )}
         <Button label={backLabel(lang)} variant={onRetry === undefined ? 'primary' : 'secondary'} onPress={onBack} />
-        <EmergencyLine lang={lang} />
+        <EmergencyCall lang={lang} />
       </ScrollView>
     </Screen>
   );

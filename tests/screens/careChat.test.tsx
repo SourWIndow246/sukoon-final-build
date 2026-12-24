@@ -1570,7 +1570,7 @@ describe('Care chat: in Hindi from end to end', () => {
 
     await renderScreens(inHindi, '/chat/nobody');
     await screen.findByText('यह व्यक्ति नहीं मिला।');
-    expect(screen.getByRole('button', { name: 'इमरजेंसी हो तो 112 पर कॉल करें' })).toBeOnTheScreen();
+    expect(screen.getByRole('button', { name: 'इमरजेंसी में 112 पर कॉल करें' })).toBeOnTheScreen();
     expect(latin()).toEqual([]);
   });
 

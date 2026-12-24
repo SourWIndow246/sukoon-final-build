@@ -3,6 +3,7 @@ import { StyleSheet, View } from 'react-native';
 
 import { lightLabel } from '../domain/lightWords';
 import type { Lang, TriageSuggestion } from '../domain/types';
+import { NearestButton } from '../result/RedActions';
 import { useTheme } from '../theme/ThemeProvider';
 import { tokens } from '../theme/tokens';
 import { LightBadge } from '../ui/art';
@@ -12,7 +13,6 @@ import { PlusIcon, RetryIcon } from '../ui/icons';
 import { Rise } from '../ui/Rise';
 import { Text } from '../ui/Text';
 import { notSavedYet, seeFullResult, startNewCheckin, tryAgain } from './chatCopy';
-import { NearestEmergency } from './Emergency';
 
 type FinishedCardProps = {
   result: TriageSuggestion;
@@ -62,7 +62,7 @@ export function FinishedCard({ result, lang, busy, unsaved, onOpenResult, onStar
             {result.heading}
           </Text>
         )}
-        {red ? <NearestEmergency lang={lang} /> : null}
+        {red ? <NearestButton lang={lang} /> : null}
         <Button label={seeFullResult(lang)} variant={red ? 'secondary' : 'primary'} onPress={onOpenResult} />
         {unsaved ? (
           <View style={styles.unsaved} testID="not-saved">

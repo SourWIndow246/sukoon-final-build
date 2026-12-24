@@ -75,8 +75,4 @@ export function aiConsentDeclineNote(lang: Lang): string {
 
 // The English lines under their older names, for the screens that do not pass a language yet.
 export const AI_RESTING = aiResting('English');
-export const AI_CARRY_ON = aiCarryOn('English');
-export const AI_REPORT = aiReport('English');
 export const AI_CONSENT_TITLE = aiConsentTitle('English');
-export const AI_CONSENT_ALLOW = aiConsentAllow('English');
-export const AI_CONSENT_DECLINE = aiConsentDecline('English');

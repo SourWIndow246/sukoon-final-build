@@ -221,11 +221,6 @@ export function noEmailApp(lang: Lang, address: string): string {
   );
 }
 
-/** On a page or notice where something went wrong: a way to help that does not need the chat. */
-export function inAnEmergency(lang: Lang): string {
-  return pick(lang, 'In an emergency, call 112', 'इमरजेंसी हो तो 112 पर कॉल करें', 'Emergency ho toh 112 par call karein');
-}
-
 /** Under an unfinished check-in from days ago, because its answers may no longer be true. */
 export function resumeIsOld(lang: Lang): string {
   return pick(

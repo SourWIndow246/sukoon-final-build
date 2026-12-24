@@ -3,6 +3,7 @@ import { Keyboard, ScrollView, StyleSheet, useWindowDimensions, View, type Scrol
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { aiReport } from '../ai/aiCopy';
+import { CallButton } from '../result/RedActions';
 import { useTheme } from '../theme/ThemeProvider';
 import { tokens } from '../theme/tokens';
 import { Bubble } from '../ui/Bubble';
@@ -18,7 +19,6 @@ import { Band } from './Band';
 import { ChatNotice } from './ChatNotice';
 import { ChatStatus } from './ChatStatus';
 import { Composer } from './Composer';
-import { Call112 } from './Emergency';
 import { FinishedCard } from './FinishedCard';
 import { KindNotice, kindNote } from './KindNotice';
 import { VoiceNoteCard, type VoiceNote } from './VoiceNoteCard';
@@ -322,7 +322,7 @@ export function ChatThread({ chat, onOpenResult, onStartNew, onReport, onVoiceSt
 
       {red ? (
         <Band testID="emergency-bar">
-          <Call112 lang={lang} />
+          <CallButton lang={lang} />
         </Band>
       ) : status === 'chatting' && result === undefined ? (
         <Band>
