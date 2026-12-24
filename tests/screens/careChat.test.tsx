@@ -2,7 +2,7 @@
 // real in-memory database. The result screen belongs to a later step, so a stand-in route takes
 // its place and the tests check where "See the full result" sent the user.
 
-import { AccessibilityInfo, Linking, ScrollView, StyleSheet, Text as NativeText } from 'react-native';
+import { AccessibilityInfo, AppState, Linking, ScrollView, StyleSheet, Text as NativeText } from 'react-native';
 import { router, useLocalSearchParams } from 'expo-router';
 import * as Speech from 'expo-speech';
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react-native';
@@ -957,13 +957,13 @@ describe('Care chat: emergency buttons in the chat', () => {
 
     await say('he cannot breathe');
 
-    await screen.findByText('This result is not saved on the phone yet.');
+    await screen.findByText('This result is not saved on the phone yet. If you leave this chat now, it may be lost.');
     expect(screen.getByRole('button', { name: 'Call 112' })).toBeOnTheScreen();
 
     run.mockRestore();
     await fireEvent.press(screen.getByRole('button', { name: 'Try again' }));
 
-    await waitFor(() => expect(screen.queryByText('This result is not saved on the phone yet.')).toBeNull());
+    await waitFor(() => expect(screen.queryByText('This result is not saved on the phone yet. If you leave this chat now, it may be lost.')).toBeNull());
     expect((await listCheckins(db))[0]).toMatchObject({ light: 'red' });
   });
 
@@ -976,7 +976,7 @@ describe('Care chat: emergency buttons in the chat', () => {
       return real(sql, args);
     });
     await say('he cannot breathe');
-    await screen.findByText('This result is not saved on the phone yet.');
+    await screen.findByText('This result is not saved on the phone yet. If you leave this chat now, it may be lost.');
 
     // The result page would find nothing, and its "Finish the chat" would begin a calm new one.
     expect(screen.queryByRole('button', { name: 'See the full result' })).toBeNull();
@@ -999,6 +999,127 @@ describe('Care chat: emergency buttons in the chat', () => {
 
     expect(screen.queryByRole('button', { name: 'Call 112' })).not.toBeOnTheScreen();
     expect(screen.queryByRole('button', { name: 'Nearest emergency department' })).not.toBeOnTheScreen();
+  });
+});
+
+describe('Care chat: a red that must not slip away', () => {
+  /** A smart chat whose next reply is held back until the test lets it go. */
+  async function smartChatWaiting() {
+    mockSupabase.mockReturnValue({} as ReturnType<typeof getSupabase>);
+    mockUser.mockResolvedValue('user-1');
+    await setSetting(db, 'aiChat', 'on');
+    let answer: (turn: Awaited<ReturnType<typeof sendCareChat>>) => void = () => undefined;
+    mockSend.mockImplementationOnce(() => new Promise((resolve) => (answer = resolve)));
+    await openPapa();
+    await say('something feels very wrong inside');
+    await waitFor(() => expect(mockSend).toHaveBeenCalled());
+    await fireEvent.press(screen.getByRole('button', { name: 'Back' }));
+    expect(screen).toHavePathname('/family');
+    return (light: 'red' | 'green') =>
+      act(async () => {
+        answer({
+          message: 'Please get help.',
+          options: [],
+          done: true,
+          result: { light, heading: 'Heading', reasons: [], doNow: ['Call 112'], watchFor: [], howToWatch: [], doctor: 'Now' },
+        });
+        await jest.advanceTimersByTimeAsync(100);
+      });
+  }
+
+  it('shows the result when a red reply arrives after the person has left the chat', async () => {
+    const answer = await smartChatWaiting();
+    await answer('red');
+
+    const [{ id, light }] = await allCheckins();
+    expect(light).toBe('red');
+    expect(await screen.findByText(`Result stand-in for ${id}`)).toBeOnTheScreen();
+  });
+
+  it('shows the way to 112 even when that late red could not be saved', async () => {
+    const answer = await smartChatWaiting();
+    const real = db.run.bind(db);
+    jest.spyOn(db, 'run').mockImplementation(async (sql, args) => {
+      if (/SET ended_at/.test(sql)) throw new Error('SQLITE_FULL');
+      return real(sql, args);
+    });
+    await answer('red');
+
+    const [{ id }] = await allCheckins();
+    expect(await screen.findByText(`Result stand-in for ${id}`)).toBeOnTheScreen();
+  });
+
+  it('interrupts nothing for a calm reply that arrives after the person has left', async () => {
+    mockSend.mockReset();
+    const answer = await smartChatWaiting();
+    await answer('green');
+    expect(screen).toHavePathname('/family');
+  });
+
+  it('does not let the second tap of a double tap start a new chat over a red that has just appeared', async () => {
+    await openPapa();
+    await say('he cannot breathe');
+    const again = await screen.findByRole('button', { name: 'Start a new check-in' });
+
+    await fireEvent.press(again);
+    expect(screen.getByTestId('emergency-bar')).toBeOnTheScreen();
+    expect(await allCheckins()).toHaveLength(1);
+
+    await act(async () => {
+      jest.advanceTimersByTime(ANSWER_GUARD_MS);
+    });
+    await fireEvent.press(again);
+    await waitFor(() => expect(screen.queryByTestId('emergency-bar')).toBeNull());
+    expect(await allCheckins()).toHaveLength(2);
+  });
+
+  it('says what leaving would cost, above everything else in the card, and saves when the app is put away', async () => {
+    const listeners: ((state: string) => void)[] = [];
+    jest.spyOn(AppState, 'addEventListener').mockImplementation((_type, listener) => {
+      listeners.push(listener as (state: string) => void);
+      return { remove: () => listeners.splice(listeners.indexOf(listener as (state: string) => void), 1) } as never;
+    });
+    await openPapa();
+    const real = db.run.bind(db);
+    const run = jest.spyOn(db, 'run').mockImplementation(async (sql, args) => {
+      if (/INSERT INTO messages/.test(sql)) throw new Error('SQLITE_FULL');
+      return real(sql, args);
+    });
+    await say('he cannot breathe');
+
+    await screen.findByText('This result is not saved on the phone yet. If you leave this chat now, it may be lost.');
+    const tree = JSON.stringify(screen.toJSON());
+    expect(tree.indexOf('"testID":"not-saved"')).toBeLessThan(tree.indexOf('"testID":"red-nearest"'));
+
+    run.mockRestore();
+    await act(async () => {
+      for (const listener of [...listeners]) listener('background');
+      await jest.advanceTimersByTimeAsync(100);
+    });
+    expect((await listCheckins(db))[0]).toMatchObject({ light: 'red' });
+    await waitFor(() => expect(screen.queryByTestId('not-saved')).toBeNull());
+  });
+
+  it('offers 112 while an unfinished check-in is waiting to be carried on', async () => {
+    const open = jest.spyOn(Linking, 'openURL').mockResolvedValue(undefined);
+    const id = await startCheckin(db, 'papa', true);
+    await addMessage(db, id, { role: 'user', text: 'a mild cold' });
+    await openChat();
+
+    await fireEvent.press(await screen.findByRole('button', { name: 'In an emergency, call 112' }));
+    expect(open).toHaveBeenCalledWith('tel:112');
+  });
+
+  it('stops reading aloud when 112 is pressed, so nothing talks over the call', async () => {
+    jest.spyOn(Linking, 'openURL').mockResolvedValue(undefined);
+    await openPapa();
+    await say('he cannot breathe');
+    const call = await screen.findByRole('button', { name: 'Call 112' });
+    const stop = jest.spyOn(Speech, 'stop');
+    stop.mockClear();
+
+    await fireEvent.press(call);
+    expect(stop).toHaveBeenCalled();
   });
 });
 

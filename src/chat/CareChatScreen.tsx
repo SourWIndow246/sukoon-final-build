@@ -91,7 +91,8 @@ function CareChat({ memberId, checkinId, close }: CareChatProps) {
   const db = useDb();
   const toast = useToast();
   const appLang = useLang();
-  const chat = useCareChat(memberId, makeEngine, checkinId);
+  // A red that arrives after the person has left this chat brings them to its result.
+  const chat = useCareChat(memberId, makeEngine, checkinId, (id) => router.push(`/result/${encodeURIComponent(id)}`));
   const { lang, status } = chat;
   // The speaker at the top: off until turned on, and remembered for the next chat.
   const [autoRead, setAutoRead] = useState(false);

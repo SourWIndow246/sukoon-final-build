@@ -7,7 +7,7 @@
 // phone, and it is on the screen before it is saved.
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { AccessibilityInfo } from 'react-native';
+import { AccessibilityInfo, AppState } from 'react-native';
 
 import { useDb } from '../db/DbProvider';
 import { deleteCheckin, getCheckin, type MessageRole } from '../db/checkins';
@@ -224,14 +224,18 @@ function lostFrom({ member, kind }: Live, messages: SavedMessage[]): Lost | unde
  * Run one check-in for `memberId`. `makeEngine` gives a fresh engine of a kind: a new check-in uses
  * the kind chosen at that moment (the AI only when it is allowed and reachable), and one carried on
  * uses the kind it was begun with. `checkinId` opens one unfinished check-in in particular, for a row in
- * History; without it the newest unfinished one is offered.
+ * History; without it the newest unfinished one is offered. `onRedAfterLeaving` hears of a red reply that
+ * came only after the chat had been left, so it can still be shown.
  */
 export function useCareChat(
   memberId: string,
   makeEngine: (kind: EngineKind) => CareEngine,
   checkinId?: string,
+  onRedAfterLeaving?: (checkinId: string) => void,
 ): CareChat {
   const db = useDb();
+  const redAfterLeaving = useRef(onRedAfterLeaving);
+  redAfterLeaving.current = onRedAfterLeaving;
   // What the app speaks, for an account that never chose a language. A ref: a change of language must
   // not open the chat again.
   const appLanguage = useLang();
@@ -460,19 +464,29 @@ export function useCareChat(
 
       let saved: boolean;
       const before = here.thread;
+      // A reply can take most of a minute, and the person may have gone by then. A red is still shown to
+      // them; the page for one that could not be saved has Call 112 first.
+      const red = turn.result?.light === 'red';
+      const left = () => !run.current.alive || run.current.id !== runId;
       try {
         saved = await persistReply(db, openId, turn, lostFrom(here, before));
       } catch {
         if (task.overtaken) return;
         here.pending = { kind: 'turn', turn, before };
         // A red is shown whether or not it could be saved.
-        if (turn.result?.light === 'red') showTurn(runId, turn, { unsaved: true });
-        else patch(runId, { error: 'reply' });
+        if (!red) patch(runId, { error: 'reply' });
+        else if (!left()) showTurn(runId, turn, { unsaved: true });
+        else {
+          // The last try on leaving has gone by already, so this is one more.
+          await persistReply(db, openId, turn, lostFrom(here, before)).catch(() => false);
+          redAfterLeaving.current?.(openId);
+        }
         return;
       }
       if (task.overtaken) return;
 
       here.pending = null;
+      if (saved && red && left()) return redAfterLeaving.current?.(openId);
       if (saved) return showTurn(runId, turn);
       // Not saved when another reply to this answer is already stored (a slow reply that landed after
       // the person came back), or the check-in has its result: show what is stored, not this one.
@@ -538,6 +552,14 @@ export function useCareChat(
       void saveWaitingRed(mine.id); // the last chance for a red that is not in the database yet
     };
   }, [open, saveWaitingRed]);
+
+  // A red still waiting to be saved is tried again when the app is put away, where Android may end it.
+  useEffect(() => {
+    const subscription = AppState.addEventListener('change', (next) => {
+      if (next !== 'active') void saveWaitingRed(run.current.id);
+    });
+    return () => subscription.remove();
+  }, [saveWaitingRed]);
 
   /**
    * Take the words of an emergency, whatever else is being done: a reply on its way is overtaken and

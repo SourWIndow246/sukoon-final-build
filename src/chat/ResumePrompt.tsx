@@ -5,6 +5,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { formatDate } from '../domain/dateText';
 import { timeAgo } from '../domain/timeAgo';
 import type { Lang } from '../domain/types';
+import { EmergencyCall } from '../result/RedActions';
 import { useTheme } from '../theme/ThemeProvider';
 import { tokens } from '../theme/tokens';
 import { Branch } from '../ui/art';
@@ -77,6 +78,11 @@ export function ResumePrompt({ lang, complaint, startedAt, busy, onContinue, onS
             }}
           />
         </Rise>
+        {/* For someone who cannot wait: there is no text box here to say so in, and the chat left behind
+            may be one whose red was never saved. */}
+        <View style={styles.emergency}>
+          <EmergencyCall lang={lang} />
+        </View>
       </SafeAreaView>
     </ScrollView>
   );
@@ -88,4 +94,5 @@ const styles = StyleSheet.create({
   branch: { marginHorizontal: -tokens.space[3], marginBottom: tokens.space[2] },
   words: { gap: tokens.space[1] },
   buttons: { gap: tokens.space[2], marginTop: tokens.space[4] },
+  emergency: { marginTop: tokens.space[4] },
 });
