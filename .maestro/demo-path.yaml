@@ -7,20 +7,30 @@
 #   * the disclaimer was accepted and the app is signed in with an account whose family is EMPTY
 #     (the Family tab shows "Add your first family member"). Sign in once by hand with the emailed
 #     code; the session is kept on the phone, so every later run starts signed in.
+#   * the app speaks English (Settings, Language): the words below are the English ones.
 #   * Do NOT run "clearState": it would sign the account out.
+#
+# Brought in line with the banyan screens on 24 December 2026 by reading them. NOT RUN since then.
 #
 # What it does: add Papa (54) -> his page -> Start a care chat -> answer the eight questions with
 # "Severe" and "Getting worse" -> red result ("Go to hospital now") -> full result ("Call 112")
 # -> History shows exactly one Urgent (red) check-in.
 #
-# The practice chat opens in Hinglish by default, but the engine follows the language of what the
-# person types. The complaint below is typed in English, so every question after it is English.
+# The practice chat opens in the app's language, and the engine follows the language of what the person
+# types. The complaint below is typed in English, so every question after it is English.
 # Menu words that contain a middle dot (U+00B7) are matched with ".*" so no special character is
 # needed in this file.
-appId: in.sukoon.finalbuild
+appId: in.sukoon.app
 name: Demo path - add Papa, red check-in, see it in History
 ---
 - launchApp
+
+# The language is asked once, before anything else.
+- runFlow:
+    when:
+      visible: "Choose your language"
+    commands:
+      - tapOn: "English.*"
 
 # The disclaimer is shown once. If this install has not accepted it yet, accept it; otherwise this
 # step is skipped. (It is not a sign-in bypass: a signed-out app still stops at Sign in.)
@@ -32,7 +42,7 @@ name: Demo path - add Papa, red check-in, see it in History
 
 # --- Family: add Papa, 54 ---------------------------------------------------------------------
 - extendedWaitUntil:
-    visible: "Who is not feeling well today?"
+    visible: "Add your first family member"
     timeout: 20000
 - takeScreenshot: 01-family-empty
 - tapOn: "Add your first family member"
@@ -41,6 +51,7 @@ name: Demo path - add Papa, red check-in, see it in History
 - tapOn:
     id: "field-name"
 - inputText: "Papa"
+- hideKeyboard
 # The age box is the only one with the "In years" hint.
 - tapOn: "In years"
 - inputText: "54"
@@ -49,11 +60,18 @@ name: Demo path - add Papa, red check-in, see it in History
 - tapOn: "Save"
 
 # --- Family: open Papa's page --------------------------------------------------------------------
+# He is the only leaf on the tree. A tap opens his sheet, and "Open page" is on it.
 - extendedWaitUntil:
-    visible: "Papa, 54 years"
+    visible:
+      id: "tree-person-.*"
     timeout: 10000
 - takeScreenshot: 03-family-with-papa
-- tapOn: "Papa, 54 years"
+- tapOn:
+    id: "tree-person-.*"
+- extendedWaitUntil:
+    visible: "Open page"
+    timeout: 10000
+- tapOn: "Open page"
 - extendedWaitUntil:
     visible: "Start a care chat"
     timeout: 10000
@@ -167,7 +185,7 @@ name: Demo path - add Papa, red check-in, see it in History
 # Scoped to the row on purpose. The words "Papa" and "Urgent" are also on the filter chips above the
 # list ("Papa" in the person filter, "Urgent" in the colour filter), so a bare assertVisible on
 # either would pass with a green or yellow row. The row (testID "history-row") has the screen-reader
-# label "<name>, <light word>, <date>, <ago>[, practice check-in]" (HistoryRow.tsx), and Maestro's
+# label "<name>, <light word>, <complaint>, <date>, ..." (HistoryRow.tsx), and Maestro's
 # `text` also matches that accessibility label, so this only passes for a row that is Papa's AND Urgent.
 - assertVisible:
     id: "history-row"

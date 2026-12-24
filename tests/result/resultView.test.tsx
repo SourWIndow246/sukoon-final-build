@@ -1,20 +1,18 @@
-// The result as a person sees it, without the database: the lamp glows, the needle sweeps, then
-// the cards rise in. Motion runs on Reanimated's real engine under fake timers, so the order of
-// the sequence and "everything at once with reduce motion" are checked for real.
+// The result as a person sees it, without the database. Motion runs on Reanimated's real engine under fake
+// timers, so "every word is there from the first frame" and "the lantern plays once" are checked for real.
 
-import { StyleSheet } from 'react-native';
+import { Dimensions, StyleSheet } from 'react-native';
 import { act, fireEvent, render, screen, within } from '@testing-library/react-native';
 import { getAnimatedStyle } from 'react-native-reanimated';
 
 import { callEmergency, nearestEmergency } from '../../src/actions/emergency';
 import { DISCLAIMER } from '../../src/auth/consent';
-import { weatherLine } from '../../src/domain/careCopy';
 import type { Lang, Light } from '../../src/domain/types';
 import { ResultView } from '../../src/result/ResultView';
 import { ThemeProvider } from '../../src/theme/ThemeProvider';
 import { tokens } from '../../src/theme/tokens';
-import type { Weather } from '../../src/weather/weather';
 import { ToastProvider } from '../../src/ui/Toast';
+import type { Weather } from '../../src/weather/weather';
 import { member, suggestion } from '../db/fixtures';
 
 let mockReducedMotion = false;
@@ -31,18 +29,7 @@ jest.mock('../../src/actions/emergency', () => ({
 // Reanimated's typings describe this Jest helper as taking nothing; at run time it reads the
 // style a component is showing right now, animation included.
 const animatedStyleOf = getAnimatedStyle as unknown as (element: unknown) => Record<string, unknown>;
-const opacityOf = (element: unknown) => animatedStyleOf(element).opacity as number;
-const translateYOf = (element: unknown) =>
-  (animatedStyleOf(element).transform as { translateY: number }[])[0].translateY;
-const turnOf = (element: unknown) =>
-  Number.parseFloat((animatedStyleOf(element).transform as { rotate: string }[])[0].rotate);
-
-const frameMs = 16;
-// The lamp glows in first, the needle then sweeps, and the cards come in once it has settled.
-const NEEDLE_START_MS = tokens.motion.slow;
-const NEEDLE_END_MS = NEEDLE_START_MS + tokens.motion.meter;
-const SETTLE_MS = tokens.motion.slow * 4;
-const DIM = tokens.opacity.tint;
+const HIDDEN = { includeHiddenElements: true } as const;
 
 async function advance(ms: number) {
   await act(async () => {
@@ -52,15 +39,12 @@ async function advance(ms: number) {
 
 const papa = member({ id: 'papa', name: 'Papa', age: 62, face: 2, relation: 'Father' });
 const onBack = jest.fn();
+const onShare = jest.fn();
+const onDelete = jest.fn();
 
-type Options = {
-  practice?: boolean;
-  overrides?: Parameters<typeof suggestion>[1];
-  weather?: Weather | null;
-  lang?: Lang;
-};
+type Options = Partial<Parameters<typeof ResultView>[0]> & { overrides?: Parameters<typeof suggestion>[1] };
 
-async function renderResult(light: Light, { practice = false, overrides, weather, lang }: Options = {}) {
+async function renderResult(light: Light, { practice = false, overrides, ...rest }: Options = {}) {
   return render(
     <ThemeProvider>
       <ToastProvider>
@@ -68,41 +52,49 @@ async function renderResult(light: Light, { practice = false, overrides, weather
           member={papa}
           suggestion={suggestion(light, overrides)}
           practice={practice}
-          weather={weather}
-          lang={lang}
+          onSaveFeedback={async () => undefined}
+          onShare={onShare}
+          onDelete={onDelete}
           onBack={onBack}
+          {...rest}
         />
       </ToastProvider>
     </ThemeProvider>,
   );
 }
 
-// The blocks that rise in once the needle has settled, top to bottom, for a yellow result.
-const CARDS = [
-  'result-heading',
-  'result-section-why',
-  'result-section-do',
-  'result-section-watch',
-  'result-section-how',
-  'result-section-doctor',
-  'result-export',
-];
+const litLamps = () => screen.getAllByTestId(/^lamp-.*-on$/, HIDDEN).map((lamp) => lamp.props.testID as string);
 
 /** Where each test id first appears in the tree, so the order on the page can be checked. */
-function positionsOf(ids: string[]) {
+function positionsOf(...ids: string[]) {
   const tree = JSON.stringify(screen.toJSON());
-  return ids.map((id) => tree.indexOf(`"testID":"${id}"`));
+  const at = ids.map((id) => tree.indexOf(`"testID":"${id}"`));
+  expect(at).not.toContain(-1);
+  return at;
 }
+const inOrder = (...ids: string[]) => {
+  const at = positionsOf(...ids);
+  expect(at).toEqual([...at].sort((a, b) => a - b));
+};
+
+function phone(change: { width?: number; fontScale?: number }) {
+  const now = Dimensions.get('window');
+  Dimensions.set({ window: { ...now, ...change }, screen: { ...now, ...change } });
+}
+const untouched = Dimensions.get('window');
 
 beforeEach(() => {
   mockReducedMotion = false;
   jest.useFakeTimers();
   onBack.mockReset();
+  onDelete.mockReset();
+  onShare.mockReset().mockResolvedValue(undefined);
   jest.mocked(callEmergency).mockReset().mockResolvedValue(true);
   jest.mocked(nearestEmergency).mockReset().mockResolvedValue(true);
 });
 
 afterEach(() => {
+  Dimensions.set({ window: untouched, screen: untouched });
   jest.useRealTimers();
 });
 
@@ -111,7 +103,12 @@ describe('Result: who and what', () => {
     await renderResult('green');
 
     expect(screen.getByRole('header', { name: 'Result for Papa' })).toBeOnTheScreen();
-    expect(within(screen.getByTestId('result-header')).getByRole('image')).toBeOnTheScreen();
+    expect(within(screen.getByTestId('result-header')).getByTestId('leaf-avatar', HIDDEN)).toBeOnTheScreen();
+  });
+
+  it('never cuts a long name short', async () => {
+    await renderResult('green', { member: { ...papa, name: 'Lakshmi Venkataraman Iyer' } });
+    expect(screen.getByText('Result for Lakshmi Venkataraman Iyer').props.numberOfLines).toBeUndefined();
   });
 
   it('goes back from the Back button, which has a word on it', async () => {
@@ -123,34 +120,47 @@ describe('Result: who and what', () => {
   });
 
   it.each([
-    ['red', 'Go to hospital now', 'Meter: go to hospital now'],
-    ['yellow', 'Watch closely', 'Meter: watch closely'],
-    ['green', 'No danger sign in your answers. Keep watching.', 'Meter: no danger sign in your answers. keep watching.'],
-  ] as const)('lights the %s lamp and points the meter at it', async (light, headline, meter) => {
+    ['red', 'Go to hospital now'],
+    ['yellow', 'Watch closely'],
+    ['green', 'No danger sign in your answers. Keep watching.'],
+  ] as const)('lights only the %s lantern, says so once to a screen reader and writes it as the one headline', async (light, headline) => {
     await renderResult(light);
 
-    expect(screen.getByLabelText(`Traffic light: ${light}, ${headline.toLowerCase()}`)).toBeOnTheScreen();
-    expect(screen.getByLabelText(meter)).toBeOnTheScreen();
+    expect(litLamps()).toEqual([`lamp-${light}-on`]);
+    const row = screen.getByTestId('lantern-row');
+    expect(row).toHaveAccessibleName(headline);
+    expect(row.props.accessibilityLiveRegion).toBe(light === 'red' ? 'assertive' : 'polite');
+    expect(screen.getByRole('header', { name: headline })).toBeOnTheScreen();
   });
 
   it("shows the engine's heading, and every line of it, as given", async () => {
+    const lines = ['A reason one', 'A reason two', 'Step one', 'Step two', 'Sign one', 'Check it every 4 hours', "Children's doctor"];
     await renderResult('yellow', {
       overrides: {
         heading: 'Keep an eye on it',
-        reasons: ['A reason one', 'A reason two'],
-        doNow: ['Step one', 'Step two'],
-        watchFor: ['Sign one'],
-        howToWatch: ['Check it every 4 hours'],
-        doctor: "Children's doctor",
+        reasons: lines.slice(0, 2),
+        doNow: lines.slice(2, 4),
+        watchFor: [lines[4]],
+        howToWatch: [lines[5]],
+        doctor: lines[6],
       },
     });
 
-    expect(screen.getByRole('header', { name: 'Keep an eye on it' })).toBeOnTheScreen();
-    const lines = ['A reason one', 'A reason two', 'Step one', 'Step two', 'Sign one', 'Check it every 4 hours', "Children's doctor"];
+    expect(screen.getByText('Keep an eye on it')).toBeOnTheScreen();
     for (const line of lines) expect(screen.getByText(line)).toBeOnTheScreen();
   });
 
-  it('gives every card a heading a screen reader can jump to', async () => {
+  it('does not say the same thing twice when the engine heading only repeats the light', async () => {
+    await renderResult('yellow', { overrides: { heading: 'Watch closely' } });
+    expect(screen.queryByTestId('result-heading')).not.toBeOnTheScreen();
+  });
+
+  it('puts what to do right after the headline, and why last', async () => {
+    await renderResult('yellow');
+    inOrder('result-headline', 'result-section-do', 'result-section-watch', 'result-section-how', 'result-section-doctor', 'result-section-why', 'result-share', 'result-delete');
+  });
+
+  it('gives every part a heading a screen reader can jump to', async () => {
     await renderResult('yellow');
 
     for (const title of ['Why', 'What to do', 'Watch for', 'How to watch', 'Who to see']) {
@@ -158,136 +168,136 @@ describe('Result: who and what', () => {
     }
   });
 
-  it('leaves out "How to watch" when there is nothing to watch by', async () => {
-    await renderResult('green', { overrides: { howToWatch: [] } });
+  it('says what was wrong and when, so an old result never looks like today’s', async () => {
+    await renderResult('yellow', {
+      complaint: ' Fever and headache ',
+      startedAt: new Date(2026, 11, 9, 10).toISOString(),
+      now: new Date(2026, 11, 24, 10),
+    });
 
-    expect(screen.queryByRole('header', { name: 'How to watch' })).not.toBeOnTheScreen();
-    expect(screen.getByRole('header', { name: 'What to do at home' })).toBeOnTheScreen();
+    expect(screen.getByTestId('result-complaint')).toHaveTextContent('“Fever and headache”');
+    expect(screen.getByTestId('result-when')).toHaveTextContent('9 Dec 2026 · 15 days ago');
   });
 
   it('no longer shows the disclaimer: it is shown once, when Sukoon is first opened', async () => {
     await renderResult('green');
-
-    expect(screen.getByTestId('result-export')).toBeOnTheScreen();
     expect(screen.queryByText(DISCLAIMER)).not.toBeOnTheScreen();
   });
+});
 
-  it.each(['green', 'yellow', 'red'] as const)('offers to export for the doctor on %s', async (light) => {
+describe('Result: sharing and deleting', () => {
+  it.each(['green', 'yellow', 'red'] as const)('shares the doctor PDF from the page itself on %s', async (light) => {
     await renderResult(light);
 
-    expect(screen.getByRole('button', { name: 'Export for your doctor' })).toBeOnTheScreen();
+    await fireEvent.press(screen.getByRole('button', { name: 'Share with your doctor' }));
+
+    expect(onShare).toHaveBeenCalledTimes(1);
+  });
+
+  it('makes one PDF however often it is pressed, and can be pressed again afterwards', async () => {
+    let finish: () => void = () => undefined;
+    onShare.mockReturnValueOnce(new Promise<void>((resolve) => (finish = resolve)));
+    await renderResult('green');
+
+    await fireEvent.press(screen.getByTestId('result-share'));
+    expect(screen.getByTestId('result-share')).toBeBusy();
+    await fireEvent.press(screen.getByTestId('result-share'));
+    expect(onShare).toHaveBeenCalledTimes(1);
+
+    await act(async () => finish());
+    await fireEvent.press(screen.getByTestId('result-share'));
+    expect(onShare).toHaveBeenCalledTimes(2);
+  });
+
+  it('offers to delete the check-in, in words, at the very end', async () => {
+    await renderResult('red');
+    inOrder('red-call', 'result-share', 'result-delete');
+    await fireEvent.press(screen.getByRole('button', { name: 'Delete this check-in' }));
+    expect(onDelete).toHaveBeenCalledTimes(1);
   });
 });
 
 describe('Result: weather', () => {
   const weather: Weather = { tempC: 41, feelsLikeC: 44, humidity: 30, at: '2026-10-29T06:30:00.000Z' };
 
-  it('shows the weather the check-in was made in', async () => {
+  it('shows the weather the check-in was made in, as something past, after everything to do', async () => {
     await renderResult('green', { weather });
 
-    expect(screen.getByText(weatherLine(weather, 'English'))).toBeOnTheScreen();
-    expect(screen.getByTestId('result-weather')).toBeOnTheScreen();
+    expect(screen.getByTestId('result-weather')).toHaveTextContent('Weather at the time: 41°C, felt like 44°C.');
+    inOrder('result-section-do', 'result-section-why', 'result-weather');
   });
 
   it.each([undefined, null])('shows no weather line when the check-in had none (%s)', async (none) => {
     await renderResult('green', { weather: none });
-
     expect(screen.queryByTestId('result-weather')).not.toBeOnTheScreen();
   });
 });
 
-describe('Result: practice tag', () => {
-  it('tags a practice result', async () => {
-    await renderResult('green', { practice: true });
+describe('Result: where it came from', () => {
+  it.each([
+    ['the check-in was practice', { practice: true }],
+    ['the engine marked it as practice', { practice: false, overrides: { practice: true } }],
+  ])('says Practice result when %s', async (_why, options) => {
+    await renderResult('green', options);
 
     expect(screen.getByText('Practice result')).toBeOnTheScreen();
-  });
-
-  it('tags a result the engine marked as practice, even if the check-in was not', async () => {
-    await renderResult('green', { practice: false, overrides: { practice: true } });
-
-    expect(screen.getByText('Practice result')).toBeOnTheScreen();
-  });
-
-  it('tags a result that is not practice as an AI suggestion instead', async () => {
-    await renderResult('green', { practice: false });
-
-    expect(screen.queryByText('Practice result')).not.toBeOnTheScreen();
-    expect(screen.getByText('AI suggestion — not a medical assessment')).toBeOnTheScreen();
-    expect(screen.getByTestId('result-ai-tag')).toBeOnTheScreen();
-  });
-
-  it('does not call a practice result an AI suggestion', async () => {
-    await renderResult('green', { practice: true });
-
     expect(screen.queryByText('AI suggestion — not a medical assessment')).not.toBeOnTheScreen();
   });
-});
 
-describe('Result: tag and Back in the language of the chat', () => {
-  it('keeps the English tag and adds no note or translation in English', async () => {
-    await renderResult('green', { practice: true });
+  it('says it is an AI suggestion otherwise, with no note to translate in English', async () => {
+    await renderResult('green');
 
-    expect(screen.getByText('Practice result')).toBeOnTheScreen();
+    expect(within(screen.getByTestId('result-ai-tag')).getByText('AI suggestion — not a medical assessment')).toBeOnTheScreen();
+    expect(screen.queryByText('Practice result')).not.toBeOnTheScreen();
     expect(screen.queryByTestId('result-tag-note')).not.toBeOnTheScreen();
-    expect(screen.getByRole('button', { name: 'Back' })).toBeOnTheScreen();
   });
 
-  it('keeps the English practice tag word for word and adds the Hinglish note under it', async () => {
-    await renderResult('green', { practice: true, lang: 'Hinglish' });
+  it.each([
+    [true, 'Hinglish', 'Practice result', 'Yeh practice baatcheet hai — doctor jaisi jaanch nahi', 'Wapas'],
+    [false, 'Hindi', 'AI suggestion — not a medical assessment', 'AI से बातचीत — डॉक्टर नहीं', 'वापस'],
+  ] as [boolean, Lang, string, string, string][])('keeps the English words and adds the note in the language of the chat (practice %s, %s)', async (practice, lang, tag, note, back) => {
+    await renderResult('green', { practice, lang });
 
-    expect(screen.getByText('Practice result')).toBeOnTheScreen();
-    expect(screen.getByTestId('result-tag-note')).toHaveTextContent('Yeh practice baatcheet hai — doctor jaisi jaanch nahi');
-    expect(screen.getByRole('button', { name: 'Wapas' })).toBeOnTheScreen();
-  });
-
-  it('keeps the English AI tag and adds the Hindi note under it', async () => {
-    await renderResult('green', { practice: false, lang: 'Hindi' });
-
-    expect(screen.getByText('AI suggestion — not a medical assessment')).toBeOnTheScreen();
-    expect(screen.getByTestId('result-tag-note')).toHaveTextContent('AI से बातचीत — डॉक्टर नहीं');
-    expect(screen.getByRole('button', { name: 'वापस' })).toBeOnTheScreen();
-  });
-
-  it('goes back from the translated button', async () => {
-    await renderResult('green', { lang: 'Hindi' });
-
-    await fireEvent.press(screen.getByRole('button', { name: 'वापस' }));
-
-    expect(onBack).toHaveBeenCalledTimes(1);
+    expect(screen.getByText(tag)).toBeOnTheScreen();
+    expect(screen.getByTestId('result-tag-note')).toHaveTextContent(note);
+    expect(screen.getByRole('button', { name: back })).toBeOnTheScreen();
   });
 });
 
 describe('Result: red', () => {
-  it('puts Call 112 and the nearest emergency department right under the meter, before the cards', async () => {
+  it('has Call 112 in a bar that does not scroll, before anything else on the page', async () => {
     await renderResult('red');
 
-    expect(screen.getByRole('button', { name: 'Call 112' })).toBeOnTheScreen();
-    expect(screen.getByRole('button', { name: 'Nearest emergency department' })).toBeOnTheScreen();
-    const [meter, actions, heading, why, take] = positionsOf([
-      'meter',
-      'result-red-actions',
-      'result-heading',
-      'result-section-why',
-      'result-section-take-along',
-    ]);
-    expect(meter).toBeGreaterThan(-1);
-    expect(actions).toBeGreaterThan(meter);
-    expect(actions).toBeLessThan(heading);
-    expect(heading).toBeLessThan(why);
-    expect(why).toBeLessThan(take);
+    expect(within(screen.getByTestId('result-red-bar')).getByRole('button', { name: 'Call 112' })).toBeOnTheScreen();
+    expect(within(screen.getByTestId('result-page')).queryByRole('button', { name: 'Call 112' })).not.toBeOnTheScreen();
+    inOrder('red-call', 'lantern-row', 'result-headline', 'red-nearest', 'result-section-do', 'result-section-take-along', 'result-section-why');
   });
 
-  it('makes Call 112 the red danger button, then Nearest emergency department the quieter one', async () => {
+  it.each([1, 1.3, 2])('keeps the bar down to Back and Call 112 when text is large (font size %s)', async (fontScale) => {
+    phone({ width: 320, fontScale: Math.fround(fontScale) });
     await renderResult('red');
 
-    const call = StyleSheet.flatten(screen.getByRole('button', { name: 'Call 112' }).props.style);
-    const nearest = StyleSheet.flatten(screen.getByRole('button', { name: 'Nearest emergency department' }).props.style);
-    expect(call.backgroundColor).toBe(tokens.color.dark.red);
-    expect(nearest.backgroundColor).toBe('transparent');
-    const [first, second] = positionsOf(['red-call', 'red-nearest']);
-    expect(first).toBeGreaterThan(-1);
-    expect(first).toBeLessThan(second);
+    const bar = within(screen.getByTestId('result-red-bar'));
+    expect(bar.getAllByRole('button').map((button) => button.props.accessibilityLabel)).toEqual(['Back', 'Call 112']);
+    expect(bar.queryByText('Result for Papa') === null).toBe(fontScale >= 1.3);
+    expect(screen.getByRole('header', { name: 'Result for Papa' })).toBeOnTheScreen();
+  });
+
+  it('has no leaves behind it; the other two do', async () => {
+    const { unmount } = await renderResult('red');
+    expect(screen.queryByTestId('foliage-quiet', HIDDEN)).toBeNull();
+    await unmount();
+    await renderResult('green');
+    expect(screen.getByTestId('foliage-quiet', HIDDEN)).toBeTruthy();
+  });
+
+  it('makes Call 112 the only filled button', async () => {
+    await renderResult('red');
+
+    const background = (name: string) => StyleSheet.flatten(screen.getByRole('button', { name }).props.style).backgroundColor;
+    expect(background('Call 112')).toBe(tokens.color.dark.danger);
+    expect(background('Nearest emergency department')).toBe('transparent');
+    expect(background('Share with your doctor')).toBe('transparent');
   });
 
   it('lists what to take along', async () => {
@@ -307,134 +317,49 @@ describe('Result: red', () => {
     expect(screen.queryByText('What to take along')).not.toBeOnTheScreen();
   });
 
-  it('opens the dialler from Call 112, and says nothing more when it works', async () => {
+  it('opens the dialler and Maps, and says nothing more when they work', async () => {
     await renderResult('red');
 
     await fireEvent.press(screen.getByRole('button', { name: 'Call 112' }));
-
     expect(callEmergency).toHaveBeenCalledTimes(1);
-    expect(nearestEmergency).not.toHaveBeenCalled();
-    expect(screen.queryByTestId('toast')).not.toBeOnTheScreen();
-  });
-
-  it('opens Maps from Nearest emergency department, and says nothing more when it works', async () => {
-    await renderResult('red');
-
     await fireEvent.press(screen.getByRole('button', { name: 'Nearest emergency department' }));
-
     expect(nearestEmergency).toHaveBeenCalledTimes(1);
-    expect(callEmergency).not.toHaveBeenCalled();
-    expect(screen.queryByTestId('toast')).not.toBeOnTheScreen();
+    expect(screen.queryByTestId(/-failed$/)).not.toBeOnTheScreen();
   });
 
-  it('says in plain words to dial by hand when the dialler will not open', async () => {
+  it('keeps the number to dial in the bar, not in a message that goes, when the dialler will not open', async () => {
     jest.mocked(callEmergency).mockResolvedValue(false);
     await renderResult('red');
 
     await fireEvent.press(screen.getByRole('button', { name: 'Call 112' }));
+    await advance(60_000);
 
-    expect(await screen.findByText('Please dial 112 on your phone.')).toBeOnTheScreen();
-  });
-
-  it('says in plain words to search Maps by hand when Maps will not open', async () => {
-    jest.mocked(nearestEmergency).mockResolvedValue(false);
-    await renderResult('red');
-
-    await fireEvent.press(screen.getByRole('button', { name: 'Nearest emergency department' }));
-
-    expect(await screen.findByText('Please open Maps and search for the nearest hospital.')).toBeOnTheScreen();
-  });
-
-  it('does not make a person wait for the needle: the red actions arrive with the lamp', async () => {
-    await renderResult('red');
-
-    await advance(tokens.motion.base);
-
-    // Well before the needle has started to move, and before any card has appeared.
-    expect(turnOf(screen.getByTestId('meter-needle'))).toBe(0);
-    expect(opacityOf(screen.getByTestId('result-heading'))).toBe(0);
-    expect(opacityOf(screen.getByTestId('result-red-actions'))).toBeGreaterThan(0.5);
+    expect(within(screen.getByTestId('result-red-bar')).getByText('Please dial 112 on your phone.')).toBeOnTheScreen();
+    expect(screen.queryByTestId('toast')).not.toBeOnTheScreen();
   });
 });
 
-describe('Result: the sequence', () => {
-  it('lights the lamp first, while the needle waits at the green edge', async () => {
-    await renderResult('red');
-    const lamp = screen.getByTestId('lamp-red');
-    expect(opacityOf(lamp)).toBeCloseTo(DIM, 2);
+describe('Result: the lantern', () => {
+  const lamp = (light: Light) => animatedStyleOf(screen.getByTestId(`lamp-${light}-on`, HIDDEN)).opacity;
 
-    await advance(NEEDLE_START_MS / 2);
+  it('lights as it drops for a result that has just come, with every word there from the first frame', async () => {
+    await renderResult('yellow', { fresh: true });
 
-    expect(opacityOf(lamp)).toBeGreaterThan(DIM);
-    expect(turnOf(screen.getByTestId('meter-needle'))).toBe(0);
+    expect(lamp('yellow')).toBe(0);
+    for (const word of ['Watch closely', 'What to do', 'Drink water', 'Why']) expect(screen.getAllByText(word)[0]).toBeVisible();
+
+    await advance(tokens.motion.slow * 3);
+    expect(lamp('yellow')).toBeCloseTo(1, 2);
   });
 
-  it('starts the needle once the lamp is lit, and sweeps it to the red zone', async () => {
-    await renderResult('red');
-
-    await advance(NEEDLE_START_MS + tokens.motion.meter / 2);
-    const part = turnOf(screen.getByTestId('meter-needle'));
-    expect(part).toBeGreaterThan(0);
-    expect(part).toBeLessThan(150);
-
-    await advance(tokens.motion.meter);
-    expect(turnOf(screen.getByTestId('meter-needle'))).toBeCloseTo(150, 1);
-  });
-
-  it('keeps every card hidden until the needle has settled', async () => {
+  it('simply hangs there lit when the result is looked at again', async () => {
     await renderResult('yellow');
-
-    // A few frames at a time, from the first moment to just before the needle comes to rest.
-    const step = frameMs * 4;
-    let elapsed = 0;
-    while (elapsed + step < NEEDLE_END_MS) {
-      await advance(step);
-      elapsed += step;
-      for (const id of CARDS) expect(opacityOf(screen.getByTestId(id))).toBe(0);
-    }
-    expect(turnOf(screen.getByTestId('meter-needle'))).toBeGreaterThan(0);
+    expect(lamp('yellow')).toBe(1);
   });
 
-  it('then lifts the cards in one after another', async () => {
-    await renderResult('yellow');
-    const [heading, why, todo, watch] = CARDS.slice(0, 4).map((id) => screen.getByTestId(id));
-
-    await advance(NEEDLE_END_MS + frameMs);
-    expect(opacityOf(heading)).toBeGreaterThan(0);
-    expect(opacityOf(why)).toBe(0);
-
-    await advance(tokens.motion.stagger);
-    expect(opacityOf(why)).toBeGreaterThan(0);
-    expect(opacityOf(todo)).toBe(0);
-
-    await advance(tokens.motion.stagger);
-    expect(opacityOf(todo)).toBeGreaterThan(0);
-    expect(opacityOf(watch)).toBe(0);
-  });
-
-  it('ends with every card fully shown and in place', async () => {
-    await renderResult('yellow');
-
-    await advance(NEEDLE_END_MS + SETTLE_MS);
-
-    for (const id of CARDS) {
-      const card = screen.getByTestId(id);
-      expect(opacityOf(card)).toBeCloseTo(1, 2);
-      expect(translateYOf(card)).toBeCloseTo(0, 1);
-    }
-  });
-
-  it('shows everything at once, with the needle at its zone, under reduce motion', async () => {
+  it('is lit at once with reduce motion, even for a new result', async () => {
     mockReducedMotion = true;
-    await renderResult('red');
-
-    await advance(frameMs);
-
-    expect(opacityOf(screen.getByTestId('lamp-red'))).toBe(1);
-    expect(turnOf(screen.getByTestId('meter-needle'))).toBe(150);
-    for (const id of ['result-heading', 'result-section-why', 'result-section-do', 'result-red-actions', 'result-export']) {
-      expect(opacityOf(screen.getByTestId(id))).toBe(1);
-      expect(translateYOf(screen.getByTestId(id))).toBe(0);
-    }
+    await renderResult('red', { fresh: true });
+    expect(lamp('red')).toBe(1);
   });
 });

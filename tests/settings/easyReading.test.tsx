@@ -3,10 +3,12 @@
 
 import { Stack } from 'expo-router';
 import { renderRouter } from 'expo-router/testing-library';
-import { fireEvent, screen, waitFor } from '@testing-library/react-native';
+import { fireEvent, screen, waitFor, within } from '@testing-library/react-native';
 
 import type { OpenDb } from '../../src/db/Db';
 import { getSetting, setSetting } from '../../src/db/settings';
+import { tryAgain } from '../../src/result/resultCopy';
+import { couldNotRead } from '../../src/settings/settingsCopy';
 import { ThemeProvider } from '../../src/theme/ThemeProvider';
 import { ThemeSync } from '../../src/theme/ThemeSync';
 import { tokens } from '../../src/theme/tokens';
@@ -59,14 +61,7 @@ describe('Settings: Easy reading', () => {
 
     expect(easySwitch()).toBeOnTheScreen();
     expect(easySwitch()).not.toBeChecked();
-    expect(screen.getByText('Bigger, bolder text that is easier to read.')).toBeOnTheScreen();
-  });
-
-  it('sits directly after Appearance', async () => {
-    await openSettings();
-
-    const headings = screen.getAllByRole('header').map((heading) => heading.props.children);
-    expect(headings.slice(0, 3)).toEqual(['Settings', 'Appearance', 'Easy reading']);
+    expect(screen.getByText('Bigger, bolder text and taller buttons on every screen.')).toBeOnTheScreen();
   });
 
   it('turning it on saves easyReading=on and enlarges text at once', async () => {
@@ -102,13 +97,33 @@ describe('Settings: Easy reading', () => {
     expect(titleSize()).toHaveStyle({ fontSize: BIG_TITLE });
   });
 
-  it('a failed save leaves it off and shows SAVE_FAILED', async () => {
+  it('never says "Off" when the saved choice could not be read, and puts it right on Try again', async () => {
+    await setSetting(db, 'easyReading', 'on');
+    const first = db.first.bind(db);
+    const broken = jest.spyOn(db, 'first').mockImplementation((sql, args) =>
+      args?.[0] === 'easyReading' ? Promise.reject(new Error('disk error')) : first(sql, args),
+    );
+    await renderRouter({ _layout: SyncedLayout, ...tabRoutes }, { initialUrl: '/settings' });
+
+    expect(await screen.findByText(couldNotRead('English'))).toBeOnTheScreen();
+    expect(easySwitch()).toBeDisabled();
+    expect(within(easySwitch()).queryByText('Off')).toBeNull();
+
+    broken.mockRestore();
+    await fireEvent.press(screen.getByRole('button', { name: tryAgain('English') }));
+
+    await waitFor(() => expect(easySwitch()).toBeChecked());
+    expect(titleSize()).toHaveStyle({ fontSize: BIG_TITLE });
+    expect(screen.queryByText(couldNotRead('English'))).toBeNull();
+  });
+
+  it('a failed save leaves it off and says it was not saved', async () => {
     await openSettings();
     jest.spyOn(db, 'run').mockRejectedValue(new Error('disk full'));
 
     await fireEvent.press(easySwitch());
 
-    expect(await screen.findByText('Could not save your choice. Please try again.')).toBeOnTheScreen();
+    expect(await screen.findByText('Your choice was not saved. Please try again.')).toBeOnTheScreen();
     expect(easySwitch()).not.toBeChecked();
     expect(titleSize()).toHaveStyle({ fontSize: tokens.type.h1.fontSize });
   });

@@ -26,6 +26,8 @@ describe('question banks', () => {
       'Moderate · resting more',
       'Severe · cannot manage',
     ]);
+    expect(english[5].options).toEqual(['No other symptoms', 'I will describe them', 'Not sure']);
+    expect(english[7].options).toEqual(['Nothing like that', 'I will describe it', 'Not sure']);
     expect(english[4].options).toEqual(['Improving', 'Staying the same', 'Getting worse', 'Not sure']);
     expect(english[6].options).toEqual(['All as usual', 'Drinking or eating less', 'Much less urine', 'Not sure']);
   });
@@ -34,6 +36,21 @@ describe('question banks', () => {
     expect(questionBanks.English[0].message).toMatch(/emergency warning signs/);
     expect(questionBanks.Hindi[0].message).toMatch(/सीने में लगातार दर्द/);
     expect(questionBanks.Hinglish[0].message).toMatch(/seene mein lagataar dard/);
+  });
+
+  // The chat is often about someone else, so a question to "you" would be answered for the wrong person.
+  it('does not ask the reader about themself in English', () => {
+    for (const { message, options } of questionBanks.English) {
+      for (const text of [message, ...options]) expect(text).not.toMatch(/\byou(r)?\b/i);
+    }
+  });
+
+  it('has no button that only a man would say', () => {
+    for (const lang of LANGS) {
+      for (const { options } of questionBanks[lang]) {
+        for (const option of options) expect(option).not.toMatch(/ता हूँ|ती हूँ|ta hoon|ti hoon/i);
+      }
+    }
   });
 
   it('has no empty message or option text', () => {
@@ -57,6 +74,20 @@ describe('findOptionIndex', () => {
 
   it('ignores case and surrounding spaces', () => {
     expect(findOptionIndex(4, '  getting WORSE \n')).toBe(2);
+  });
+
+  // An unfinished check-in is replayed from its saved words, so words we no longer show must still
+  // land on the same option, or the replay would end on another light.
+  it.each([
+    [5, 'बताता हूँ', 1],
+    [5, 'Batata hoon', 1],
+    [7, 'बताता हूँ', 1],
+    [7, 'Batata hoon', 1],
+    [7, 'No known additional history', 0],
+    [3, 'हल्की · काम कर पा रहे हैं', 0],
+  ])('still knows question %i\'s old answer %p', (question, text, index) => {
+    expect(findOptionIndex(question, text)).toBe(index);
+    expect(findOptionIndex(4, text)).toBe(-1);
   });
 
   it('returns -1 for free text, partial text and another question\'s option', () => {

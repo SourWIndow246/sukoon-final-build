@@ -94,7 +94,7 @@ describe('PracticeEngine opening', () => {
     );
     expect(turn.message).toContain('20 din pehle');
     expect(turn.message).toBe(
-      'Papa, 20 din pehle aapne bataya tha: "acidity". Woh ab kaisi hai, aur aaj kya takleef hai?',
+      '20 din pehle aapne Papa ke baare mein bataya tha: "acidity". Woh takleef ab kaisi hai, aur aaj kya pareshani hai?',
     );
     expect(turn.options).toEqual([]);
     expect(turn.answered).toBe(0);
@@ -318,7 +318,7 @@ describe('PracticeEngine emergencies', () => {
     const turn = await engine.reply('saans nahi aa rahi');
     expect(turn.result?.light).toBe('red');
     expect(turn.result?.practice).toBe(true);
-    expect(turn.result?.heading).toBe('Abhi doctor ki madad lein');
+    expect(turn.result?.heading).toBe('Turant madad lein');
     expect(turn.answered).toBe(3);
     expect(turn.expected).toBe(8);
     expect(turn.options).toEqual([]);
@@ -489,7 +489,7 @@ describe('PracticeEngine emergencies', () => {
     const turn = await engine.reply(reply);
     expect(turn.result?.light).toBe('red');
     expect(turn.result?.practice).toBe(true);
-    expect(turn.result?.heading).toBe('अभी डॉक्टर की मदद लें');
+    expect(turn.result?.heading).toBe('तुरंत मदद लें');
     expect(turn.answered).toBe(3);
     expect(turn.message).toBe(closingMessage('red', 'Hindi'));
   });
@@ -1253,8 +1253,8 @@ describe('PracticeEngine weather', () => {
 
   it('writes the weather line in each language', () => {
     expect(weatherLine(HOT, 'English')).toBe('Weather near you now: 41°C, feels like 44°C.');
-    expect(weatherLine(HOT, 'Hinglish')).toBe('Aapke yahan abhi mausam: 41°C, mehsoos 44°C.');
-    expect(weatherLine(HOT, 'Hindi')).toBe('आपके यहाँ अभी मौसम: 41°C, महसूस 44°C।');
+    expect(weatherLine(HOT, 'Hinglish')).toBe('Aapke yahan abhi 41°C hai, 44°C jaisa lag raha hai.');
+    expect(weatherLine(HOT, 'Hindi')).toBe('आपके यहाँ अभी 41°C है, 44°C जैसा लग रहा है।');
   });
 
   it('the opening is exactly as before when there is no weather', async () => {

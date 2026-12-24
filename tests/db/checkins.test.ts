@@ -315,6 +315,7 @@ describe('listCheckins', () => {
     const d = deps(T1);
     const first = await startCheckin(db, 'papa', false, d);
     const second = await startCheckin(db, 'papa', false, d);
+    for (const id of [first, second]) await addMessage(db, id, { role: 'user', text: 'bukhar' }, d);
 
     expect((await listCheckins(db)).map((x) => x.id)).toEqual([second, first]);
   });

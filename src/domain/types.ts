@@ -9,14 +9,26 @@ export type Lang = 'English' | 'Hindi' | 'Hinglish';
 /** 'Unspecified' when no gender was chosen; it is shown as a dash, never guessed. */
 export type Gender = 'Female' | 'Male' | 'Other' | 'Unspecified';
 
-/** Adult or child profile. Used for copy and questions; it has no effect on plan limits. */
+/** Adult or child profile. Used for copy and questions. */
 export type MemberKind = 'Adult' | 'Child';
+
+/** A parent by birth, or a step or adoptive parent. Only birth parents count for family history. */
+export type ParentKind = 'birth' | 'step';
 
 /** One person in the family, stored on the phone. */
 export type Member = {
   id: string;
   name: string;
+  /** Whole years, worked out when the person is read (see domain/age). For someone who has died, the age they lived to. */
   age: number;
+  /** The age in months, for a child under two whose months are known. */
+  ageMonths?: number;
+  /** The birth date as far as it is known: YYYY-MM-DD, YYYY-MM or YYYY. Null when only an age was given. */
+  bornOn: string | null;
+  /** The day the stored age was typed, YYYY-MM-DD; ages are counted on from it. */
+  ageNotedOn: string | null;
+  /** True for someone who has died. They stay in the tree and in family history, and get no check-ins. */
+  passedAway: boolean;
   gender: Gender;
   kind: MemberKind;
   /** Index of the avatar face. */
@@ -32,8 +44,12 @@ export type Member = {
   vaccines: string;
   /** Conditions that run in the family, e.g. "diabetes". Passed down to children. */
   familyFlags: string[];
-  /** Ids of this person's biological parents. */
+  /** Ids of this person's parents, by birth and step together; parentKinds says which is which. */
   parentIds: string[];
+  /** What kind of parent each id in parentIds is. One that is not listed here is a birth parent. */
+  parentKinds: Record<string, ParentKind>;
+  /** Ids of husbands, wives or partners, in the order they were linked. The link always goes both ways. */
+  partnerIds: string[];
   /** ISO 8601 timestamp. */
   createdAt: string;
 };

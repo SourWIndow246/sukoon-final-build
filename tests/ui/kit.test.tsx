@@ -5,24 +5,29 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { useState, type ReactElement } from 'react';
-import { Pressable, StyleSheet, Text as RNText } from 'react-native';
+import { AccessibilityInfo, Dimensions, Pressable, StyleSheet, Text as RNText } from 'react-native';
 import { act, fireEvent, render, screen, userEvent } from '@testing-library/react-native';
+import { performAndroidHapticsAsync } from 'expo-haptics';
+import { createGestureController } from 'react-native-gesture-handler/jest-utils';
 import { getAnimatedStyle } from 'react-native-reanimated';
-import { Heart } from 'lucide-react-native';
 
-import { contrastRatio } from '../../src/domain/contrast';
+import { contrastRatio } from '../theme/contrast';
+import { LanguageProvider } from '../../src/i18n';
 import { ThemeProvider, type ThemeMode } from '../../src/theme/ThemeProvider';
-import { tokens } from '../../src/theme/tokens';
+import { leafCorner, tokens } from '../../src/theme/tokens';
 import { Button } from '../../src/ui/Button';
 import { Card } from '../../src/ui/Card';
 import { Chip } from '../../src/ui/Chip';
-import { FaceAvatar } from '../../src/ui/FaceAvatar';
+import { LeafAvatar, leafHeight } from '../../src/ui/art/LeafAvatar';
 import { FACES, faceLabel } from '../../src/ui/faces';
+import { HomeIcon } from '../../src/ui/icons';
+import { project, rubberBand } from '../../src/ui/motion';
+import { PressableScale } from '../../src/ui/PressableScale';
 import { Screen } from '../../src/ui/Screen';
 import { Sheet } from '../../src/ui/Sheet';
 import { TagInput } from '../../src/ui/TagInput';
 import { Text } from '../../src/ui/Text';
-import { ToastProvider, useToast } from '../../src/ui/Toast';
+import { ToastProvider, useToast, type ToastKind } from '../../src/ui/Toast';
 
 // Reduce motion is an Android setting; here a flag stands in for it.
 let mockReducedMotion = false;
@@ -97,15 +102,20 @@ describe('Text', () => {
     expect(screen.getByText('Caption line')).toHaveStyle(caption);
   });
 
-  it('uses weight 800 for display and title', async () => {
+  it('uses the heading face for display and title, and the reading face for everything else', async () => {
     await renderUi(
       <>
         <Text variant="display">Display line</Text>
         <Text variant="title">Title line</Text>
+        <Text>Body line</Text>
+        <Text variant="caption">Caption line</Text>
       </>,
     );
-    expect(screen.getByText('Display line')).toHaveStyle({ fontFamily: tokens.type.family.extrabold });
-    expect(screen.getByText('Title line')).toHaveStyle({ fontFamily: tokens.type.family.extrabold });
+    const { heading, regular } = tokens.type.family;
+    expect(screen.getByText('Display line')).toHaveStyle({ fontFamily: heading });
+    expect(screen.getByText('Title line')).toHaveStyle({ fontFamily: heading });
+    expect(screen.getByText('Body line')).toHaveStyle({ fontFamily: regular });
+    expect(screen.getByText('Caption line')).toHaveStyle({ fontFamily: regular });
   });
 
   it('colours text with the theme, and muted text with the muted colour', async () => {
@@ -130,19 +140,19 @@ describe('Text', () => {
     expect(screen.getByText('Scales').props.allowFontScaling).not.toBe(false);
   });
 
-  it('switches to Noto Sans Devanagari for Hindi, bold where the variant is bold', async () => {
+  // Laila and Mukta both hold Devanagari, so Hindi is drawn by the same pen as the rest.
+  it('keeps the same faces for Hindi as for Latin', async () => {
     await renderUi(
       <>
         <Text>नमस्ते दादी</Text>
         <Text variant="title">सुकून</Text>
         <Text variant="label">दवाइयाँ</Text>
-        <Text>Papa aur Mummy</Text>
       </>,
     );
-    expect(screen.getByText('नमस्ते दादी')).toHaveStyle({ fontFamily: tokens.type.family.devanagari });
-    expect(screen.getByText('सुकून')).toHaveStyle({ fontFamily: tokens.type.family.devanagariBold });
-    expect(screen.getByText('दवाइयाँ')).toHaveStyle({ fontFamily: tokens.type.family.devanagariBold });
-    expect(screen.getByText('Papa aur Mummy')).toHaveStyle({ fontFamily: tokens.type.family.regular });
+    const { regular, heading, bold } = tokens.type.family;
+    expect(screen.getByText('नमस्ते दादी')).toHaveStyle({ fontFamily: regular });
+    expect(screen.getByText('सुकून')).toHaveStyle({ fontFamily: heading });
+    expect(screen.getByText('दवाइयाँ')).toHaveStyle({ fontFamily: bold });
   });
 
   it('gives Hindi lines more room than Latin so the vowel marks are not clipped', async () => {
@@ -155,6 +165,27 @@ describe('Text', () => {
     const hindi = StyleSheet.flatten(screen.getByText('सुकून').props.style).lineHeight;
     const latin = StyleSheet.flatten(screen.getByText('Sukoon').props.style).lineHeight;
     expect(hindi).toBeGreaterThan(latin);
+  });
+
+  // Android 14 scales a font size and a line height separately, so at 200% a fixed line height is
+  // barely taller than the letters. The font's own spacing always fits.
+  it('leaves the line height of headings and Hindi to the font once the phone makes text bigger', async () => {
+    const before = Dimensions.get('window');
+    await act(async () => Dimensions.set({ window: { ...before, fontScale: 2 } }));
+    await renderUi(
+      <>
+        <Text variant="display">A long heading</Text>
+        <Text variant="title">सुकून</Text>
+        <Text>नमस्ते</Text>
+        <Text>Plain words</Text>
+      </>,
+    );
+    const lineHeightOf = (text: string) => StyleSheet.flatten(screen.getByText(text).props.style).lineHeight;
+    expect(lineHeightOf('A long heading')).toBeUndefined();
+    expect(lineHeightOf('सुकून')).toBeUndefined();
+    expect(lineHeightOf('नमस्ते')).toBeUndefined();
+    expect(lineHeightOf('Plain words')).toBe(tokens.type.body.lineHeight);
+    await act(async () => Dimensions.set({ window: before }));
   });
 
   it('shows text on a hero card in the colour made for it', async () => {
@@ -218,9 +249,9 @@ describe('Button', () => {
     await renderUi(<Button label="Remove" variant="danger" onPress={jest.fn()} />, mode);
     const palette = tokens.color[mode];
 
-    expect(screen.getByRole('button', { name: 'Remove' })).toHaveStyle({ backgroundColor: palette.red });
+    expect(screen.getByRole('button', { name: 'Remove' })).toHaveStyle({ backgroundColor: palette.danger });
     const label = StyleSheet.flatten(screen.getByText('Remove').props.style).color as string;
-    expect(contrastRatio(label, palette.red)).toBeGreaterThanOrEqual(4.5);
+    expect(contrastRatio(label, palette.danger)).toBeGreaterThanOrEqual(4.5);
   });
 
   it.each(['dark', 'light'] as const)('keeps the hero label readable on its button in the %s theme', async (mode) => {
@@ -236,7 +267,7 @@ describe('Button', () => {
   });
 
   it('draws an icon beside the label, never instead of it', async () => {
-    await renderUi(<Button label="Add" icon={Heart} onPress={jest.fn()} />);
+    await renderUi(<Button label="Add" icon={HomeIcon} onPress={jest.fn()} />);
 
     expect(screen.getByRole('button', { name: 'Add' })).toBeOnTheScreen();
     expect(screen.getByText('Add')).toBeOnTheScreen();
@@ -256,14 +287,43 @@ describe('Button', () => {
     expect(onPress).not.toHaveBeenCalled();
   });
 
-  it('dims and ignores presses when disabled', async () => {
+  it.each(['dark', 'light'] as const)(
+    'keeps a disabled button readable, but without the fill of one that works, in the %s theme',
+    async (mode) => {
+      const palette = tokens.color[mode];
+      for (const variant of ['primary', 'secondary', 'danger', 'ghost', 'hero'] as const) {
+        const { unmount } = await renderUi(<Button label="Send" variant={variant} disabled onPress={jest.fn()} />, mode);
+        const button = StyleSheet.flatten(screen.getByRole('button', { name: 'Send' }).props.style);
+        const label = StyleSheet.flatten(screen.getByText('Send').props.style).color as string;
+
+        expect(button.backgroundColor).toBe('transparent');
+        expect(button.opacity).toBeUndefined();
+        for (const behind of variant === 'hero' ? [palette.hero] : [palette.bg, palette.surface]) {
+          expect(contrastRatio(label, behind)).toBeGreaterThanOrEqual(4.5);
+        }
+        await unmount();
+      }
+    },
+  );
+
+  it('has leaf corners', async () => {
+    await renderUi(<Button label="Save" onPress={jest.fn()} />);
+    expect(screen.getByRole('button', { name: 'Save' })).toHaveStyle(leafCorner('button'));
+  });
+
+  it('is taller for the one thing a screen is there for', async () => {
+    await renderUi(<Button label="Start a care chat" size="large" onPress={jest.fn()} />);
+    const { minHeight } = StyleSheet.flatten(screen.getByRole('button').props.style);
+    expect(minHeight).toBeGreaterThan(tokens.touch + tokens.space[1]);
+  });
+
+  it('ignores presses when disabled', async () => {
     const onPress = jest.fn();
     const user = userEvent.setup();
     await renderUi(<Button label="Save" disabled onPress={onPress} />);
     const button = screen.getByRole('button', { name: 'Save' });
 
     expect(button).toBeDisabled();
-    expect(button).toHaveStyle({ opacity: tokens.opacity.disabled });
     expect(screen.queryByTestId('button-spinner')).toBeNull();
     await user.press(button);
     expect(onPress).not.toHaveBeenCalled();
@@ -313,6 +373,44 @@ describe('Button', () => {
   });
 });
 
+describe('PressableScale', () => {
+  beforeEach(() => jest.useFakeTimers());
+  afterEach(() => jest.useRealTimers());
+
+  it('goes down like a button, a small one further, and passes the touches on', async () => {
+    const onPressIn = jest.fn();
+    await renderUi(
+      <>
+        <PressableScale testID="wide" onPressIn={onPressIn} />
+        <PressableScale testID="round" small />
+      </>,
+    );
+    await fireEvent(screen.getByTestId('wide'), 'pressIn');
+    await fireEvent(screen.getByTestId('round'), 'pressIn');
+    await settle();
+    expect(onPressIn).toHaveBeenCalledTimes(1);
+    expect(scaleOf(screen.getByTestId('wide'))).toBeCloseTo(tokens.motion.pressScale, 5);
+    expect(scaleOf(screen.getByTestId('round'))).toBeCloseTo(tokens.motion.pressScaleSmall, 5);
+  });
+});
+
+describe('where a pull is heading', () => {
+  it('counts a quick short flick for more than a slow one', () => {
+    expect(project(1000)).toBeGreaterThan(project(200));
+    expect(project(-1000)).toBe(-project(1000));
+    expect(project(0)).toBe(0);
+  });
+
+  it('gives less and less past the edge, and never more than the size it is given', () => {
+    const first = rubberBand(20, 100);
+    const next = rubberBand(40, 100) - first;
+    expect(first).toBeLessThan(20);
+    expect(next).toBeLessThan(first);
+    expect(rubberBand(10_000, 100)).toBeLessThan(100);
+    expect(rubberBand(-20, 100)).toBe(-first);
+  });
+});
+
 describe('Card', () => {
   it.each([
     ['surface', 'surface'],
@@ -328,14 +426,13 @@ describe('Card', () => {
     expect(screen.getByText('Inside')).toBeOnTheScreen();
   });
 
-  it('defaults to the surface tone with a hairline border and rounded corners', async () => {
+  it('defaults to the surface tone with leaf corners, told apart by colour alone', async () => {
     await renderUi(<Card testID="card" />);
     expect(screen.getByTestId('card')).toHaveStyle({
       backgroundColor: tokens.color.dark.surface,
-      borderColor: tokens.color.dark.line,
-      borderWidth: tokens.border.hair,
-      borderRadius: tokens.radius.md,
+      ...leafCorner('card'),
     });
+    expect(StyleSheet.flatten(screen.getByTestId('card').props.style).borderWidth).toBeUndefined();
   });
 });
 
@@ -369,6 +466,33 @@ describe('Chip', () => {
     // A tick appears beside the selected label, so selection is not colour alone.
     expect(JSON.stringify(chosen.children)).toContain('RNSVGSvgView');
     expect(JSON.stringify(other.children)).not.toContain('RNSVGSvgView');
+  });
+
+  it('keeps its width when it is chosen, so its neighbours never move', async () => {
+    await renderUi(
+      <>
+        <Chip label="Chosen" selected onPress={jest.fn()} />
+        <Chip label="Not chosen" onPress={jest.fn()} />
+      </>,
+    );
+    const boxOf = (name: string) => StyleSheet.flatten(screen.getByRole('button', { name }).props.style);
+    expect(boxOf('Chosen').paddingHorizontal).toBe(boxOf('Not chosen').paddingHorizontal);
+    expect(boxOf('Chosen').borderWidth).toBe(boxOf('Not chosen').borderWidth);
+    // The tick lies in that padding, outside the row that the words are laid out in.
+    const tick = screen.getByRole('button', { name: 'Chosen' }).children[0] as unknown as { props: { style: unknown } };
+    expect(tick).toHaveStyle({ position: 'absolute' });
+  });
+
+  it('gives a label that wraps room above and below, and never grows past its row', async () => {
+    await renderUi(<Chip label="More serious than Sukoon said" onPress={jest.fn()} />);
+    expect(screen.getByRole('button')).toHaveStyle({ paddingVertical: tokens.space[1], maxWidth: '100%' });
+    expect(screen.getByText('More serious than Sukoon said')).toHaveStyle({ flexShrink: 1 });
+  });
+
+  it('marks what runs in the family in the colour kept for it', async () => {
+    await renderUi(<Chip label="Diabetes" tone="kin" selected onPress={jest.fn()} />);
+    expect(screen.getByRole('button')).toHaveStyle({ backgroundColor: tokens.color.dark.kin });
+    expect(screen.getByText('Diabetes')).toHaveStyle({ color: tokens.color.dark.onKin });
   });
 
   it('is only a label, not a button a screen reader offers, when it has nothing to do', async () => {
@@ -406,6 +530,46 @@ describe('Chip', () => {
       expect(scaleOf(chip)).toBeGreaterThan(tokens.motion.pressScale);
       await settle();
       expect(scaleOf(chip)).toBeCloseTo(0.97, 5);
+      await fireEvent(chip, 'pressOut');
+      await settle();
+
+      mockReducedMotion = true;
+      await renderUi(<Chip label="Asthma" onPress={jest.fn()} />);
+      const still = screen.getByRole('button', { name: 'Asthma' });
+      await fireEvent(still, 'pressIn');
+      await nextFrame();
+      expect(scaleOf(still)).toBe(tokens.motion.pressScale);
+    });
+  });
+
+  describe('its tick', () => {
+    beforeEach(() => jest.useFakeTimers());
+    afterEach(() => jest.useRealTimers());
+    const tickOf = (name: string) => screen.getByRole('button', { name }).children[0];
+    const chip = (selected: boolean) => (
+      <ThemeProvider>
+        <Chip label="Diabetes" onPress={jest.fn()} selected={selected} />
+      </ThemeProvider>
+    );
+
+    it('is simply there on a chip that was chosen before the screen opened', async () => {
+      await render(chip(true));
+      expect(opacityOf(tickOf('Diabetes'))).toBe(1);
+      await nextFrame();
+      expect(opacityOf(tickOf('Diabetes'))).toBe(1);
+    });
+
+    it('comes in each time the chip is chosen', async () => {
+      const { rerender } = await render(chip(true));
+      for (let time = 0; time < 2; time += 1) {
+        await rerender(chip(false));
+        await settle();
+        await rerender(chip(true));
+        await nextFrame();
+        expect(opacityOf(tickOf('Diabetes'))).toBeLessThan(1);
+        await settle();
+        expect(opacityOf(tickOf('Diabetes'))).toBe(1);
+      }
     });
   });
 });
@@ -421,6 +585,25 @@ describe('Screen', () => {
     expect(screen.getByTestId('screen')).toHaveStyle({ backgroundColor: tokens.color.light.bg });
     expect(screen.getByRole('header', { name: 'Family' })).toBeOnTheScreen();
     expect(screen.getByText('Members')).toBeOnTheScreen();
+  });
+
+  it('draws a backdrop behind everything, for the eye only, and drops it when text is large', async () => {
+    const page = (
+      <Screen backdrop={<RNText>leaves</RNText>}>
+        <Text>Members</Text>
+      </Screen>
+    );
+    const { unmount } = await renderUi(page);
+    expect(screen.queryByText('leaves')).toBeNull(); // hidden from screen readers
+    const backdrop = screen.getByTestId('screen-backdrop', { includeHiddenElements: true });
+    expect(backdrop).toHaveProp('pointerEvents', 'none');
+    await unmount();
+
+    const before = Dimensions.get('window');
+    await act(async () => Dimensions.set({ window: { ...before, fontScale: 2 } }));
+    await renderUi(page);
+    expect(screen.queryByTestId('screen-backdrop', { includeHiddenElements: true })).toBeNull();
+    await act(async () => Dimensions.set({ window: before }));
   });
 
   it('has no heading without a title', async () => {
@@ -474,18 +657,47 @@ describe('Sheet', () => {
     expect(screen.getByText('Inside the sheet')).toBeOnTheScreen();
   });
 
-  it('closes when the backdrop is tapped', async () => {
+  it('closes with its own button, which a screen reader finds after the heading', async () => {
     const onClose = jest.fn();
     const user = userEvent.setup();
+    await renderUi(
+      <Sheet visible title="Remove Papa?" onClose={onClose}>
+        <Content />
+      </Sheet>,
+    );
+    const order = JSON.stringify(screen.toJSON());
+    expect(screen.getByRole('header', { name: 'Remove Papa?' })).toBeOnTheScreen();
+    expect(order.indexOf('Remove Papa?')).toBeLessThan(order.indexOf('"Close"'));
+    // The dimmed page behind is for a finger only, so there is one Close and not two.
+    expect(screen.getAllByRole('button')).toHaveLength(1);
+
+    await user.press(screen.getByRole('button', { name: 'Close' }));
+
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it('closes when the dimmed page behind it is tapped', async () => {
+    const onClose = jest.fn();
     await renderUi(
       <Sheet visible onClose={onClose}>
         <Content />
       </Sheet>,
     );
-
-    await user.press(screen.getByRole('button', { name: 'Close' }));
-
+    await fireEvent.press(screen.getByTestId('sheet-backdrop'));
     expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it('cannot be closed any way at all while it is busy', async () => {
+    const onClose = jest.fn();
+    await renderUi(
+      <Sheet visible dismissable={false} onClose={onClose}>
+        <Content />
+      </Sheet>,
+    );
+    expect(screen.getByRole('button', { name: 'Close' })).toBeDisabled();
+    await fireEvent.press(screen.getByTestId('sheet-backdrop'));
+    await act(async () => screen.root!.props.onRequestClose());
+    expect(onClose).not.toHaveBeenCalled();
   });
 
   it('closes on the Android back button', async () => {
@@ -535,6 +747,143 @@ describe('Sheet', () => {
       expect(opacityOf(screen.getByTestId('sheet-backdrop'))).toBe(tokens.opacity.scrim);
     });
 
+    // 220 ms and it is gone: an unseen sheet used to swallow taps for about 600.
+    it('stops taking touches as soon as it is out of sight', async () => {
+      const { rerender } = await renderUi(
+        <Sheet visible onClose={jest.fn()}>
+          <Content />
+        </Sheet>,
+      );
+      await settle();
+      await rerender(
+        <ThemeProvider initialMode="dark">
+          <Sheet visible={false} onClose={jest.fn()}>
+            <Content />
+          </Sheet>
+        </ThemeProvider>,
+      );
+      await act(async () => {
+        jest.advanceTimersByTime(tokens.motion.base + frameMs * 3);
+      });
+      expect(screen.queryByText('Inside the sheet')).toBeNull();
+    });
+
+    it('travels only its own height once it is measured, so it is in sight at once', async () => {
+      await renderUi(
+        <Sheet visible onClose={jest.fn()}>
+          <Content />
+        </Sheet>,
+      );
+      const panel = screen.getByTestId('sheet-panel');
+      await fireEvent(panel, 'layout', { nativeEvent: { layout: { x: 0, y: 0, width: 360, height: 300 } } });
+      await nextFrame();
+      expect(translateYOf(panel)).toBeGreaterThan(0);
+      expect(translateYOf(panel)).toBeLessThan(300);
+    });
+
+    it('moves a screen reader on to the heading once it is open', async () => {
+      const move = jest.mocked(AccessibilityInfo.sendAccessibilityEvent);
+      move.mockClear();
+      await renderUi(
+        <Sheet visible title="Remove Papa?" onClose={jest.fn()}>
+          <Content />
+        </Sheet>,
+      );
+      await settle();
+      expect(move).toHaveBeenCalledWith(expect.anything(), 'focus');
+    });
+
+    describe('pulled by a finger', () => {
+      const HEIGHT = 400;
+
+      /** A sheet as a screen holds one: closing it is the screen's own decision. */
+      function Held({ keep = false, busy = false }: { keep?: boolean; busy?: boolean }) {
+        const [visible, setVisible] = useState(true);
+        return (
+          <Sheet visible={visible} dismissable={!busy} onClose={() => !keep && setVisible(false)}>
+            <Content />
+          </Sheet>
+        );
+      }
+
+      async function openSheet(props: { keep?: boolean; busy?: boolean } = {}) {
+        await renderUi(<Held {...props} />);
+        const panel = screen.getByTestId('sheet-panel');
+        await fireEvent(panel, 'layout', { nativeEvent: { layout: { x: 0, y: 0, width: 360, height: HEIGHT } } });
+        await settle();
+        return panel;
+      }
+
+      async function pull(by: number, velocityY: number, { release = true } = {}) {
+        const finger = createGestureController<{ translationY: number; velocityY: number }>('sheet-pull');
+        await act(async () => {
+          finger.begin();
+          finger.activate({ translationY: 0, velocityY: 0 });
+          finger.update({ translationY: by, velocityY });
+        });
+        await nextFrame();
+        if (release) await act(async () => finger.end({ translationY: by, velocityY }));
+      }
+
+      it('follows the finger one to one, and the dimming follows the sheet', async () => {
+        const panel = await openSheet();
+        await pull(100, 0, { release: false });
+        expect(translateYOf(panel)).toBeCloseTo(100, 3);
+        expect(opacityOf(screen.getByTestId('sheet-backdrop'))).toBeCloseTo(tokens.opacity.scrim * 0.75, 3);
+      });
+
+      it('gives less and less when it is pulled up past its place', async () => {
+        const panel = await openSheet();
+        await pull(-200, 0, { release: false });
+        expect(translateYOf(panel)).toBeLessThan(0);
+        expect(translateYOf(panel)).toBeGreaterThan(-tokens.touch * 2);
+      });
+
+      it('goes back when it is let go of near its place', async () => {
+        const panel = await openSheet();
+        await pull(60, 0);
+        await settle();
+        expect(translateYOf(panel)).toBeCloseTo(0, 1);
+        expect(screen.getByText('Inside the sheet')).toBeOnTheScreen();
+      });
+
+      it('closes on a short quick flick, and on a long slow pull', async () => {
+        await openSheet();
+        await pull(40, 1500);
+        await settle();
+        expect(screen.queryByText('Inside the sheet')).toBeNull();
+        await screen.unmount();
+
+        await openSheet();
+        await pull(300, 0);
+        await settle();
+        expect(screen.queryByText('Inside the sheet')).toBeNull();
+      });
+
+      it('comes back when the screen keeps it open', async () => {
+        const panel = await openSheet({ keep: true });
+        await pull(300, 1500);
+        await settle();
+        await settle();
+        expect(translateYOf(panel)).toBeCloseTo(0, 1);
+      });
+
+      it('cannot be pulled while it is busy', async () => {
+        const panel = await openSheet({ busy: true });
+        await pull(300, 1500);
+        await settle();
+        expect(translateYOf(panel)).toBeCloseTo(0, 1);
+      });
+
+      it('is gone at once with reduce motion when it is let go of', async () => {
+        mockReducedMotion = true;
+        await openSheet();
+        await pull(300, 0);
+        await nextFrame();
+        expect(screen.queryByText('Inside the sheet')).toBeNull();
+      });
+    });
+
     it('slides away before it is removed', async () => {
       const { rerender } = await renderUi(
         <Sheet visible onClose={jest.fn()}>
@@ -579,10 +928,10 @@ describe('Sheet', () => {
 });
 
 describe('Toast', () => {
-  function Trigger({ text }: { text: string }) {
+  function Trigger({ text, kind, stays }: { text: string; kind?: ToastKind; stays?: boolean }) {
     const toast = useToast();
     return (
-      <Pressable accessibilityRole="button" accessibilityLabel={`Say ${text}`} onPress={() => toast.show(text)}>
+      <Pressable accessibilityRole="button" accessibilityLabel={`Say ${text}`} onPress={() => toast.show(text, kind, { stays })}>
         <RNText>trigger</RNText>
       </Pressable>
     );
@@ -611,6 +960,180 @@ describe('Toast', () => {
 
     await settle();
     expect(screen.queryByText('Saved')).toBeNull();
+  });
+
+  const say = (name: string) => fireEvent.press(screen.getByRole('button', { name: `Say ${name}` }));
+  const pass = (ms: number) =>
+    act(async () => {
+      jest.advanceTimersByTime(ms);
+    });
+
+  it('stays longer the longer it is', async () => {
+    const long = 'Voice typing sends what you say to Google. '.repeat(3);
+    await renderUi(
+      <ToastProvider>
+        <Trigger text={long} />
+      </ToastProvider>,
+    );
+    await say(long);
+    await pass(tokens.motion.toast + tokens.motion.slow * 4);
+    expect(screen.getByText(long)).toBeOnTheScreen();
+
+    await pass(long.length * tokens.motion.toastPerLetter);
+    expect(screen.queryByText(long)).toBeNull();
+  });
+
+  it('gives the time the phone asks for, for someone who needs longer', async () => {
+    jest.mocked(AccessibilityInfo.getRecommendedTimeoutMillis).mockResolvedValueOnce(60_000);
+    await renderUi(
+      <ToastProvider>
+        <Trigger text="Saved" />
+      </ToastProvider>,
+    );
+    await say('Saved');
+    await pass(50_000);
+    expect(screen.getByText('Saved')).toBeOnTheScreen();
+    await pass(12_000);
+    expect(screen.queryByText('Saved')).toBeNull();
+  });
+
+  it('keeps an important message until it is closed', async () => {
+    await renderUi(
+      <ToastProvider>
+        <Trigger text="Please dial 112 on your phone." kind="error" stays />
+      </ToastProvider>,
+    );
+    await say('Please dial 112 on your phone.');
+    await pass(120_000);
+    expect(screen.getByText('Please dial 112 on your phone.')).toBeOnTheScreen();
+
+    await fireEvent.press(screen.getByRole('button', { name: 'OK' }));
+    await settle();
+    expect(screen.queryByText('Please dial 112 on your phone.')).toBeNull();
+  });
+
+  it('comes in at the top, clear of the tabs, Send and the keyboard', async () => {
+    await renderUi(
+      <ToastProvider>
+        <Trigger text="Saved" />
+      </ToastProvider>,
+    );
+    await say('Saved');
+    const drawn = JSON.stringify(screen.toJSON());
+    expect(drawn).toContain('"position":"absolute","left":0,"right":0,"top":0');
+    expect(translateYOf(screen.getByTestId('toast'))).toBeLessThanOrEqual(0);
+  });
+
+  it('tells a failure from a success by its sign and by touch, and says a failure at once', async () => {
+    const touch = jest.mocked(performAndroidHapticsAsync);
+    touch.mockClear();
+    await renderUi(
+      <ToastProvider>
+        <Trigger text="Saved" kind="success" />
+        <Trigger text="Could not save" kind="error" />
+      </ToastProvider>,
+    );
+    await say('Saved');
+    const drawing = () => JSON.stringify(screen.getByTestId('toast').children[0], ['type', 'props', 'children', 'd']);
+    const saved = drawing();
+    expect(touch.mock.calls).toEqual([['confirm']]);
+
+    await say('Could not save');
+    expect(drawing()).not.toBe(saved);
+    expect(touch.mock.calls[1]).toEqual(['reject']);
+    expect(screen.getByTestId('toast')).toHaveProp('accessibilityLiveRegion', 'assertive');
+  });
+
+  describe('under a finger', () => {
+    async function shown(stays = false) {
+      await renderUi(
+        <ToastProvider>
+          <Trigger text="Saved" stays={stays} />
+        </ToastProvider>,
+      );
+      await say('Saved');
+      await settle();
+      return createGestureController<{ translationY: number; velocityY: number }>('toast-pull');
+    }
+
+    it('goes with a flick up', async () => {
+      const finger = await shown();
+      await act(async () => {
+        finger.begin();
+        finger.activate({ translationY: 0, velocityY: 0 });
+        finger.update({ translationY: -10, velocityY: -900 });
+        finger.end({ translationY: -10, velocityY: -900 });
+      });
+      await pass(tokens.motion.fast + frameMs);
+      expect(screen.queryByText('Saved')).toBeNull();
+    });
+
+    // A double tap or a second flick can land while the message is on its way out.
+    describe('touched again as it leaves', () => {
+      const touch = (finger: Awaited<ReturnType<typeof shown>>) =>
+        act(async () => {
+          finger.begin();
+          finger.fail();
+        });
+
+      it('still goes after a flick', async () => {
+        const finger = await shown();
+        await act(async () => {
+          finger.begin();
+          finger.activate({ translationY: 0, velocityY: 0 });
+          finger.update({ translationY: -10, velocityY: -900 });
+          finger.end({ translationY: -10, velocityY: -900 });
+        });
+        await pass(frameMs * 2);
+        await touch(createGestureController('toast-pull'));
+        await pass(tokens.motion.fast);
+        expect(screen.queryByText('Saved')).toBeNull();
+      });
+
+      it('still goes after OK', async () => {
+        const finger = await shown(true);
+        await fireEvent.press(screen.getByRole('button', { name: 'OK' }));
+        await pass(frameMs * 2);
+        await touch(finger);
+        await pass(tokens.motion.fast);
+        expect(screen.queryByText('Saved')).toBeNull();
+      });
+
+      it('still goes when its time is up', async () => {
+        const finger = await shown();
+        // Tiny steps up to the first frame in which it starts to fade.
+        while (opacityOf(screen.getByTestId('toast')) === 1) await pass(frameMs);
+        await touch(finger);
+        await pass(tokens.motion.fast);
+        expect(screen.queryByText('Saved')).toBeNull();
+      });
+
+      it('gives a new message its full time', async () => {
+        await shown(true);
+        await fireEvent.press(screen.getByRole('button', { name: 'OK' }));
+        await pass(frameMs * 2);
+        await say('Saved');
+        await pass(60_000);
+        expect(opacityOf(screen.getByTestId('toast'))).toBe(1);
+      });
+    });
+
+    it('waits while it is held, and settles back when it is let go of', async () => {
+      const finger = await shown();
+      await act(async () => {
+        finger.begin();
+        finger.activate({ translationY: 0, velocityY: 0 });
+        finger.update({ translationY: 20, velocityY: 0 });
+      });
+      await pass(60_000);
+      expect(screen.getByText('Saved')).toBeOnTheScreen();
+
+      await act(async () => finger.end({ translationY: 20, velocityY: 0 }));
+      await settle();
+      expect(translateYOf(screen.getByTestId('toast'))).toBeCloseTo(0, 1);
+      await pass(tokens.motion.toast + tokens.motion.slow * 2);
+      expect(screen.queryByText('Saved')).toBeNull();
+    });
   });
 
   it('slides and fades in', async () => {
@@ -734,6 +1257,36 @@ describe('TagInput', () => {
     expect(onDraftChange).toHaveBeenLastCalledWith('');
   });
 
+  it('can start with a word that was typed before and not added, which Add then adds', async () => {
+    const onChange = jest.fn();
+    await renderUi(<TagInput label="Allergies" value={['Dust']} suggestions={[]} initialDraft="Peanuts" onChange={onChange} />);
+
+    expect(screen.getByLabelText('Allergies')).toHaveDisplayValue('Peanuts');
+    await fireEvent.press(screen.getByRole('button', { name: 'Add' }));
+
+    expect(onChange).toHaveBeenLastCalledWith(['Dust', 'Peanuts']);
+    expect(screen.getByLabelText('Allergies')).toHaveDisplayValue('');
+  });
+
+  it('shows a tag and a quick pick by its label, finds one by either name, and keeps the stored word', async () => {
+    const onChange = jest.fn();
+    const labelOf = (stored: string) => (stored === 'Dust' ? 'धूल' : stored);
+    const tags = (value: string[]) => (
+      <ThemeProvider>
+        <TagInput label="Allergies" value={value} suggestions={['Dust', 'Sulfa']} labelOf={labelOf} onChange={onChange} />
+      </ThemeProvider>
+    );
+    const view = await render(tags([]));
+
+    await fireEvent.changeText(screen.getByLabelText('Allergies'), 'धू');
+    expect(screen.queryByRole('button', { name: 'Sulfa' })).not.toBeOnTheScreen();
+    await fireEvent.press(screen.getByRole('button', { name: 'धूल' }));
+    expect(onChange).toHaveBeenLastCalledWith(['Dust']);
+
+    await view.rerender(tags(['Dust']));
+    expect(screen.getByRole('button', { name: 'Remove धूल' })).toBeOnTheScreen();
+  });
+
   it('works without onDraftChange', async () => {
     await renderUi(<Harness />);
 
@@ -815,6 +1368,27 @@ describe('TagInput', () => {
     expect(screen.queryByRole('button', { name: 'Eggs' })).toBeNull();
   });
 
+  it('puts the Add button under the field when text is large, so both have the whole width', async () => {
+    const before = Dimensions.get('window');
+    await act(async () => Dimensions.set({ window: { ...before, fontScale: 2 } }));
+    await renderUi(<Harness />);
+    const row = screen.getByLabelText('Allergies').parent!;
+    expect(StyleSheet.flatten(row.props.style).flexDirection).toBeUndefined();
+    await act(async () => Dimensions.set({ window: before }));
+  });
+
+  it('speaks the language of the app where a screen gives no words of its own', async () => {
+    await render(
+      <LanguageProvider initialLang="Hinglish">
+        <ThemeProvider>
+          <TagInput value={['Dhool']} suggestions={[]} onChange={jest.fn()} />
+        </ThemeProvider>
+      </LanguageProvider>,
+    );
+    expect(screen.getByRole('button', { name: 'Jodein' })).toBeOnTheScreen();
+    expect(screen.getByRole('button', { name: 'Dhool hatayein' })).toBeOnTheScreen();
+  });
+
   it('lays out the field and Add button at touch size', async () => {
     await renderUi(<Harness />);
     expect(screen.getByLabelText('Allergies')).toHaveStyle({ minHeight: tokens.touch });
@@ -823,8 +1397,7 @@ describe('TagInput', () => {
 });
 
 describe('faces', () => {
-  it('has twelve faces covering child, adult and elder', () => {
-    expect(FACES).toHaveLength(12);
+  it('covers child, adult and elder', () => {
     const groups = new Set(FACES.map((face) => face.ageGroup));
     expect(groups).toEqual(new Set(['child', 'adult', 'elder']));
     for (const group of ['child', 'adult', 'elder'] as const) {
@@ -841,7 +1414,7 @@ describe('faces', () => {
 
   it('gives every face its own plain-words label', () => {
     const labels = FACES.map((face) => face.label);
-    expect(new Set(labels).size).toBe(12);
+    expect(new Set(labels).size).toBe(FACES.length);
     for (const label of labels) expect(label.length).toBeGreaterThan(3);
   });
 
@@ -873,47 +1446,32 @@ describe('faces', () => {
 
   it('keeps every colour as a six-digit hex in the face data', () => {
     for (const face of FACES) {
-      for (const colour of [face.skin, face.hair, face.clothes, face.background]) {
+      for (const colour of [face.skin, face.hair, face.clothes, face.trim]) {
         expect(colour).toMatch(/^#[0-9A-Fa-f]{6}$/);
       }
     }
   });
 
-  it('labels a face by its number and plain words', async () => {
-    await render(<FaceAvatar face={2} size={80} />);
-    expect(screen.getByRole('image', { name: `Face 3: ${FACES[2].label}` })).toBeOnTheScreen();
-    expect(faceLabel(2)).toBe(`Face 3: ${FACES[2].label}`);
-  });
-
-  it('wraps a face number that is out of range', async () => {
-    await render(
-      <>
-        <FaceAvatar face={14} size={80} />
-        <FaceAvatar face={-1} size={80} />
-      </>,
-    );
-    expect(screen.getByRole('image', { name: faceLabel(2) })).toBeOnTheScreen();
-    expect(screen.getByRole('image', { name: faceLabel(11) })).toBeOnTheScreen();
-    expect(faceLabel(14)).toBe(faceLabel(2));
-    expect(faceLabel(-1)).toBe(faceLabel(11));
+  it('wraps a face number that is out of range', () => {
+    expect(faceLabel(FACES.length + 2)).toBe(faceLabel(2));
+    expect(faceLabel(-1)).toBe(faceLabel(FACES.length - 1));
   });
 
   it.each([40, 80, 120])('scales cleanly to %i dp', async (size) => {
-    await render(<FaceAvatar face={0} size={size} />);
-    const avatar = screen.getByRole('image');
-    expect(avatar).toHaveStyle({ width: size, height: size });
-    expect(JSON.stringify(screen.toJSON())).toContain(`"width":${size}`);
+    await render(<LeafAvatar face={0} size={size} />);
+    const avatar = screen.getByTestId('leaf-avatar', { includeHiddenElements: true });
+    expect(avatar).toHaveStyle({ width: size, height: leafHeight(size) });
   });
 
   it('draws every face without needing a theme', async () => {
     await render(
       <>
         {FACES.map((_, index) => (
-          <FaceAvatar key={index} face={index} size={64} />
+          <LeafAvatar key={index} face={index} size={64} label={faceLabel(index)} />
         ))}
       </>,
     );
-    expect(screen.getAllByRole('image')).toHaveLength(12);
+    expect(screen.getAllByRole('image')).toHaveLength(FACES.length);
   });
 });
 
@@ -1026,7 +1584,7 @@ describe('design-system rules', () => {
         'src/chat/ChatThread.tsx',
         'src/chat/Composer.tsx',
         'src/chat/FinishedCard.tsx',
-        'src/chat/PracticeBanner.tsx',
+        'src/chat/KindNotice.tsx',
         'src/chat/ResumePrompt.tsx',
         'src/chat/careSession.ts',
         'src/chat/chatCopy.ts',
@@ -1105,10 +1663,7 @@ describe('design-system rules', () => {
         'Button.tsx',
         'Card.tsx',
         'Chip.tsx',
-        'FaceAvatar.tsx',
         'FaceTile.tsx',
-        'Meter.tsx',
-        'ProgressLine.tsx',
         'Rise.tsx',
         'Screen.tsx',
         'Sheet.tsx',
@@ -1116,7 +1671,6 @@ describe('design-system rules', () => {
         'TagInput.tsx',
         'Text.tsx',
         'Toast.tsx',
-        'TrafficLight.tsx',
         'faces.ts',
         'useFocusLoad.ts',
       ]),

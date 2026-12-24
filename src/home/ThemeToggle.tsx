@@ -1,11 +1,12 @@
-import { Moon, Sun } from 'lucide-react-native';
-import { Pressable, StyleSheet } from 'react-native';
+import { StyleSheet } from 'react-native';
 
+import { useLang } from '../i18n';
 import { useTheme } from '../theme/ThemeProvider';
 import { tokens } from '../theme/tokens';
 import { useSaveAppearance } from '../theme/useSaveAppearance';
-
-const ICON_SIZE = tokens.space[4];
+import { MoonIcon, SunIcon } from '../ui/icons';
+import { PressableScale } from '../ui/PressableScale';
+import { switchLook } from './homeCopy';
 
 /**
  * A sun in dark mode, a moon in light mode: one press switches to the other look and saves it.
@@ -13,21 +14,23 @@ const ICON_SIZE = tokens.space[4];
  * means light.
  */
 export function ThemeToggle() {
-  const { c, mode, easyReading } = useTheme();
+  const { c, icon, mode, easyReading } = useTheme();
+  const lang = useLang();
   const save = useSaveAppearance();
-  const Icon = mode === 'dark' ? Sun : Moon;
+  const Icon = mode === 'dark' ? SunIcon : MoonIcon;
   const next = mode === 'dark' ? 'light' : 'dark';
 
   return (
-    <Pressable
+    <PressableScale
+      small
       accessibilityRole="button"
-      accessibilityLabel={`Switch to ${next} mode`}
+      accessibilityLabel={switchLook(next, lang)}
       onPress={() => void save(next)}
       testID={mode === 'dark' ? 'theme-toggle-sun' : 'theme-toggle-moon'}
       style={[styles.button, easyReading && styles.tall]}
     >
-      <Icon color={c.accent} size={ICON_SIZE} />
-    </Pressable>
+      <Icon color={c.accent} size={icon.tab} />
+    </PressableScale>
   );
 }
 

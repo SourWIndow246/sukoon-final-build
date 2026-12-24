@@ -1,13 +1,13 @@
-// Motion helpers shared by the kit (spec section 7). Everything animates transform or opacity
-// only, and every move snaps straight to its end state when the phone's "remove animations"
-// setting is on.
+// Motion helpers shared by the kit (the Motion part of the banyan spec). Everything animates
+// transform or opacity only, and every move snaps straight to its end state when the phone's
+// "remove animations" setting is on.
 
 import { useCallback, useEffect } from 'react';
 import {
   cancelAnimation,
   Easing,
+  ReduceMotion,
   useAnimatedStyle,
-  useReducedMotion,
   useSharedValue,
   withDelay,
   withRepeat,
@@ -20,17 +20,45 @@ import {
 } from 'react-native-reanimated';
 
 import { tokens, type SpringConfig } from '../theme/tokens';
+import { useReduceMotion } from './useReduceMotion';
+
+/** A strong ease-out for things arriving or spreading out: quick to start, so the eye sees it move at once. */
+export const EASE_OUT = Easing.bezier(0.23, 1, 0.32, 1);
+/** A strong ease-in-out for something moving across the screen, or a line drawing itself. */
+export const EASE_IN_OUT = Easing.bezier(0.77, 0, 0.175, 1);
+
+/**
+ * Reanimated would check the setting itself, but only as it was when the app started. These helpers
+ * ask `useReduceMotion` before they move anything, so Reanimated is told not to decide again. Give
+ * this to every `withTiming` or `withSpring` that is only reached when motion is allowed.
+ */
+export const DECIDED = { reduceMotion: ReduceMotion.Never } as const;
+
+/** Where something let go at `velocity` (dp a second) would come to rest, from where it is now. For worklets. */
+export function project(velocity: number): number {
+  'worklet';
+  const SLOWING = 0.998;
+  return ((velocity / 1000) * SLOWING) / (1 - SLOWING);
+}
+
+/** How far something follows a finger that has pulled it `over` dp past its edge: less and less. For worklets. */
+export function rubberBand(over: number, size: number): number {
+  'worklet';
+  const GIVE = 0.55;
+  return (over * size * GIVE) / (size + GIVE * Math.abs(over));
+}
 
 /**
  * Returns a function that gives a shared value its next target: a spring, or the end state at
  * once. An optional `delayMs` holds the spring back; it is skipped along with the spring.
  */
 export function useSpringTo() {
-  const reduced = useReducedMotion();
+  const reduced = useReduceMotion();
   return useCallback(
     (to: number, config: SpringConfig = tokens.motion.arrive, delayMs = 0) => {
       if (reduced) return to;
-      return delayMs > 0 ? withDelay(delayMs, withSpring(to, config)) : withSpring(to, config);
+      const spring = withSpring(to, { ...config, ...DECIDED });
+      return delayMs > 0 ? withDelay(delayMs, spring) : spring;
     },
     [reduced],
   );
@@ -38,61 +66,29 @@ export function useSpringTo() {
 
 /** Like `useSpringTo`, for short fades: a timed move of `duration` ms, or the end state at once. */
 export function useTimingTo() {
-  const reduced = useReducedMotion();
+  const reduced = useReduceMotion();
   return useCallback(
-    (to: number, duration: number = tokens.motion.base) => (reduced ? to : withTiming(to, { duration })),
+    (to: number, duration: number = tokens.motion.base) =>
+      reduced ? to : withTiming(to, { duration, easing: EASE_OUT, ...DECIDED }),
     [reduced],
   );
 }
 
 /**
- * Returns a function that gives a dial needle its next angle: a sweep of `motion.meter` that eases
- * in and out, so the needle picks up gently and settles without a jolt, or the end angle at once.
- * An optional `delayMs` holds the sweep back; it is skipped along with the sweep.
+ * Press feedback: down to `to` in `motion.press` ms while a finger is on, and back. Small round
+ * buttons pass `motion.pressScaleSmall`, which has to be more to be seen.
  */
-export function useSweepTo() {
-  const reduced = useReducedMotion();
-  return useCallback(
-    (to: number, delayMs = 0) => {
-      if (reduced) return to;
-      const sweep = withTiming(to, { duration: tokens.motion.meter, easing: Easing.inOut(Easing.cubic) });
-      return delayMs > 0 ? withDelay(delayMs, sweep) : sweep;
-    },
-    [reduced],
-  );
-}
-
-/**
- * Returns a function that gives a shared value a pulse: it swells from 1 to `peak` and settles back,
- * `times` over, each swell and settle taking `motion.base`. With reduce motion it stays at 1.
- */
-export function usePulse() {
-  const reduced = useReducedMotion();
-  return useCallback(
-    (times: number, peak: number) => {
-      if (reduced) return 1;
-      const swell = withSequence(
-        withTiming(peak, { duration: tokens.motion.base }),
-        withTiming(1, { duration: tokens.motion.base }),
-      );
-      return withRepeat(swell, times);
-    },
-    [reduced],
-  );
-}
-
-/** Press feedback: a quick spring down to `motion.pressScale` while a finger is on, and back. */
-export function usePressScale(disabled: boolean) {
+export function usePressScale(disabled: boolean, to: number = tokens.motion.pressScale) {
   const scale: SharedValue<number> = useSharedValue(1);
-  const springTo = useSpringTo();
+  const timingTo = useTimingTo();
   const style = useAnimatedStyle(() => ({ transform: [{ scale: scale.value }] }));
 
   const onPressIn = useCallback(() => {
-    if (!disabled) scale.value = springTo(tokens.motion.pressScale, tokens.motion.press);
-  }, [disabled, scale, springTo]);
+    if (!disabled) scale.value = timingTo(to, tokens.motion.press);
+  }, [disabled, scale, timingTo, to]);
   const onPressOut = useCallback(() => {
-    scale.value = springTo(1, tokens.motion.press);
-  }, [scale, springTo]);
+    scale.value = timingTo(1, tokens.motion.press);
+  }, [scale, timingTo]);
 
   return { style, onPressIn, onPressOut };
 }
@@ -109,7 +105,9 @@ const MAX_STAGGERED = 8;
  * much. Spread the returned style onto an `Animated.View`.
  */
 export function useRiseIn(index: number, afterMs = 0) {
-  const progress: SharedValue<number> = useSharedValue(0);
+  const reduced = useReduceMotion();
+  // With reduce motion it is in place from the first frame, never blank for one.
+  const progress: SharedValue<number> = useSharedValue(reduced ? 1 : 0);
   const springTo = useSpringTo();
 
   useEffect(() => {
@@ -126,11 +124,6 @@ export function useRiseIn(index: number, afterMs = 0) {
   }));
 }
 
-/** A strong ease-out for things arriving or spreading out: quick to start, so the eye sees it move at once. */
-export const EASE_OUT = Easing.bezier(0.23, 1, 0.32, 1);
-/** A strong ease-in-out for a line drawing itself across the screen. */
-export const EASE_IN_OUT = Easing.bezier(0.77, 0, 0.175, 1);
-
 // How far a shaken field swings each way, and how long each swing takes: five swings, quickly
 // smaller, add up to well under a third of a second.
 const SHAKE = tokens.space[1];
@@ -142,13 +135,13 @@ const SWING_MS = tokens.motion.fast / 3;
  * words that say what went wrong are the real message either way.
  */
 export function useShake() {
-  const reduced = useReducedMotion();
+  const reduced = useReduceMotion();
   const offset: SharedValue<number> = useSharedValue(0);
   const style = useAnimatedStyle(() => ({ transform: [{ translateX: offset.value }] }));
 
   const shake = useCallback(() => {
     if (reduced) return;
-    const swing = (to: number) => withTiming(to, { duration: SWING_MS });
+    const swing = (to: number) => withTiming(to, { duration: SWING_MS, ...DECIDED });
     offset.value = withSequence(swing(-SHAKE), swing(SHAKE), swing(-SHAKE / 2), swing(SHAKE / 2), swing(0));
   }, [reduced, offset]);
 
@@ -165,14 +158,23 @@ export function useLoop(
   offsetMs = 0,
   easing: EasingFunction | EasingFunctionFactory = Easing.linear,
 ): SharedValue<number> {
-  const reduced = useReducedMotion();
+  const reduced = useReduceMotion();
   const beat: SharedValue<number> = useSharedValue(0);
 
   useEffect(() => {
     cancelAnimation(beat);
     beat.value = 0;
     if (!on || reduced) return undefined;
-    beat.value = withDelay(offsetMs, withRepeat(withTiming(1, { duration: tokens.motion.loop, easing }), -1, false));
+    beat.value = withDelay(
+      offsetMs,
+      withRepeat(
+        withTiming(1, { duration: tokens.motion.loop, easing, ...DECIDED }),
+        -1,
+        false,
+        undefined,
+        ReduceMotion.Never,
+      ),
+    );
     return () => cancelAnimation(beat);
   }, [on, reduced, offsetMs, easing, beat]);
 
@@ -185,7 +187,7 @@ export function useLoop(
  * simply there.
  */
 export function useDrawIn(duration: number, delayMs = 0): SharedValue<number> {
-  const reduced = useReducedMotion();
+  const reduced = useReduceMotion();
   const drawn: SharedValue<number> = useSharedValue(reduced ? 1 : 0);
 
   useEffect(() => {
@@ -193,7 +195,7 @@ export function useDrawIn(duration: number, delayMs = 0): SharedValue<number> {
       drawn.value = 1;
       return;
     }
-    drawn.value = withDelay(delayMs, withTiming(1, { duration, easing: EASE_IN_OUT }));
+    drawn.value = withDelay(delayMs, withTiming(1, { duration, easing: EASE_IN_OUT, ...DECIDED }));
   }, [reduced, duration, delayMs, drawn]);
 
   return drawn;

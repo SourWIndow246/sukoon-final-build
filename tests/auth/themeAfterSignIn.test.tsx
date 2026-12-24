@@ -71,7 +71,7 @@ const routes = {
   '(tabs)/settings': Settings,
 };
 
-const FAMILY_HEADING = 'Who is not feeling well today?';
+const FAMILY_HEADING = 'Our family';
 let listener: AuthListener;
 let consoleError: jest.SpyInstance;
 

@@ -4,6 +4,9 @@
 import type { Lang, Light, Member, TriageSuggestion } from '../domain/types';
 import type { Weather } from '../weather/weather';
 
+/** How many questions the progress line expects of a smart chat. The AI decides when to stop; this is only a guide. */
+export const AI_EXPECTED = 8;
+
 /** The person's most recent finished check-in, used to make the opening line time-aware. */
 export type LastCheckin = {
   /** ISO 8601 timestamp of when that check-in ended. */
@@ -38,6 +41,13 @@ export type CareContext = {
    * comes from and never a name ("diabetes (Dadaji, sibling)"). Only the AI engine reads it.
    */
   familyHistory?: string[];
+  /**
+   * Everyone else in the family list. Only the AI engine reads it, and only to take their names out of
+   * what it sends: each becomes their relation.
+   */
+  people?: { name: string; relation: string }[];
+  /** Every doctor on this person's prescriptions, to be taken out of what is sent in the same way. */
+  doctors?: string[];
 };
 
 /** One thing the assistant says, and where the interview has got to. */
@@ -66,7 +76,8 @@ export type EngineTurn = {
  *    describe it") may instead return a follow-up turn about the same question; `answered` does
  *    not move until the question is settled.
  *
- * After a turn carries a result, `reply()` returns that same turn again.
+ * After a turn carries a result, `reply()` returns that same turn again. A reply that is still being
+ * worked out when the check-in ends, or when a newer reply is asked for, changes nothing.
  */
 export interface CareEngine {
   start(ctx: CareContext): Promise<EngineTurn>;

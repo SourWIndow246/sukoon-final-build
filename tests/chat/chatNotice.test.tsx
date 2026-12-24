@@ -2,14 +2,17 @@
 
 import { fireEvent, render, screen } from '@testing-library/react-native';
 
-import { AI_CARRY_ON, AI_RESTING } from '../../src/ai/aiCopy';
+import { aiCarryOn, aiResting } from '../../src/ai/aiCopy';
 import { ChatNotice } from '../../src/chat/ChatNotice';
 import { ThemeProvider } from '../../src/theme/ThemeProvider';
+
+const AI_CARRY_ON = aiCarryOn('English');
+const AI_RESTING = aiResting('English');
 
 function notice(props: Partial<React.ComponentProps<typeof ChatNotice>>) {
   return (
     <ThemeProvider>
-      <ChatNotice error="reply" busy={false} onRetry={jest.fn()} onCarryOn={jest.fn()} canCarryOn={false} {...props} />
+      <ChatNotice error="reply" lang="English" busy={false} onRetry={jest.fn()} onCarryOn={jest.fn()} canCarryOn={false} {...props} />
     </ThemeProvider>
   );
 }
@@ -32,6 +35,12 @@ describe('ChatNotice', () => {
     await fireEvent.press(screen.getByRole('button', { name: AI_CARRY_ON }));
     expect(onCarryOn).toHaveBeenCalledTimes(1);
     expect(onRetry).not.toHaveBeenCalled();
+  });
+
+  it('says an answer was not changed, and never to send it again, when it could not be taken back', async () => {
+    await render(notice({ error: 'undo' }));
+    expect(screen.getByText('Your answer was not changed. Please try again.')).toBeOnTheScreen();
+    expect(screen.queryByText(/send it again/)).toBeNull();
   });
 
   it('uses the agreed words', () => {

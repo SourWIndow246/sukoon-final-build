@@ -1,6 +1,6 @@
 // "today", "yesterday", "20 days ago", "3 months ago" in English, Hinglish and Hindi.
 
-import { pick } from './language';
+import { pick } from '../i18n/say';
 import type { Lang } from './types';
 
 const MS_PER_DAY = 24 * 60 * 60 * 1000;

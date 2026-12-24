@@ -24,7 +24,7 @@ describe('tab shell', () => {
   it('shows the five tabs in order, with the one being viewed selected', async () => {
     await renderScreens(tabRoutes, '/family');
 
-    await screen.findByRole('header', { name: 'Who is not feeling well today?' });
+    await screen.findByRole('header', { name: 'Our family' });
     expect(screen.getAllByRole('tab').map((tab) => tab.props.accessibilityLabel)).toEqual([
       'Home',
       'Family',
@@ -37,7 +37,7 @@ describe('tab shell', () => {
 
   it('opens the Care chat tab, which asks who is unwell', async () => {
     await renderScreens(tabRoutes, '/family');
-    await screen.findByRole('header', { name: 'Who is not feeling well today?' });
+    await screen.findByRole('header', { name: 'Our family' });
 
     await fireEvent.press(screen.getByRole('tab', { name: 'Care chat' }));
 
@@ -51,7 +51,7 @@ describe('tab shell', () => {
     ['Settings', '/settings', 'Settings'],
   ])('opens the %s tab with its heading', async (tab, pathname, heading) => {
     await renderScreens(tabRoutes, '/family');
-    await screen.findByRole('header', { name: 'Who is not feeling well today?' });
+    await screen.findByRole('header', { name: 'Our family' });
 
     await fireEvent.press(screen.getByRole('tab', { name: tab }));
 
@@ -62,7 +62,7 @@ describe('tab shell', () => {
 
   it('goes back to the tab you came from, and then leaves the app, not to Home', async () => {
     await renderScreens(tabRoutes, '/family');
-    await screen.findByRole('header', { name: 'Who is not feeling well today?' });
+    await screen.findByRole('header', { name: 'Our family' });
     await fireEvent.press(screen.getByRole('tab', { name: 'Settings' }));
     await waitFor(() => expect(screen).toHavePathname('/settings'));
 

@@ -1,40 +1,26 @@
-import { StyleSheet } from 'react-native';
 import { useRouter } from 'expo-router';
-import { MessageCircle } from 'lucide-react-native';
 
-import type { Member } from '../../domain/types';
-import { tokens } from '../../theme/tokens';
+import type { Lang, Member } from '../../domain/types';
+import { startChat } from '../../history/historyCopy';
 import { Button } from '../../ui/Button';
-import { Card } from '../../ui/Card';
-import { Text } from '../../ui/Text';
+import { ChatIcon } from '../../ui/icons';
+import { useOpenOnce } from '../../ui/useOpenOnce';
+import { personCopy } from './personCopy';
 
-/** The account holder's own page, where a line naming them in the third person would read oddly. */
-function isSelf(member: Member): boolean {
-  return member.relation.trim().toLowerCase() === 'self';
-}
-
-/** The invitation to start a care chat about this person. */
-export function CareChatHero({ member }: { member: Member }) {
+/** The one thing most people open this page to do. Not offered for someone who has died. */
+export function CareChatHero({ member, isYou, lang }: { member: Member; isYou: boolean; lang: Lang }) {
   const router = useRouter();
+  const once = useOpenOnce();
+  if (member.passedAway) return null;
 
   return (
-    <Card tone="hero" style={styles.hero}>
-      <Text variant="title" accessibilityRole="header">
-        Not feeling quite like yourself?
-      </Text>
-      <Text>
-        {isSelf(member) ? 'Sukoon will ask a few simple questions.' : `Let's understand what ${member.name} is feeling.`}
-      </Text>
-      <Button
-        label="Start a care chat"
-        variant="hero"
-        icon={MessageCircle}
-        onPress={() => router.push(`/chat/${encodeURIComponent(member.id)}`)}
-      />
-    </Card>
+    <Button
+      label={startChat(lang)}
+      hint={personCopy(lang).chatHint(member.name, isYou)}
+      size="large"
+      icon={ChatIcon}
+      onPress={() => once(() => router.push(`/chat/${encodeURIComponent(member.id)}`))}
+      testID="start-care-chat"
+    />
   );
 }
-
-const styles = StyleSheet.create({
-  hero: { gap: tokens.space[2], padding: tokens.space[4], borderRadius: tokens.radius.lg },
-});

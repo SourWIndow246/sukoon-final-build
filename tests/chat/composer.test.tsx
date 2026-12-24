@@ -9,13 +9,12 @@ import type { Lang } from '../../src/domain/types';
 import { ThemeProvider } from '../../src/theme/ThemeProvider';
 import { tokens } from '../../src/theme/tokens';
 
-function renderComposer(onSend: (text: string) => Promise<boolean>, lang: Lang = 'English', busy = false) {
-  const ui = (isBusy: boolean) => (
+function renderComposer(onSend: (text: string) => Promise<boolean>, lang: Lang = 'English') {
+  return render(
     <ThemeProvider>
-      <Composer lang={lang} busy={isBusy} onSend={onSend} />
-    </ThemeProvider>
+      <Composer lang={lang} onSend={onSend} />
+    </ThemeProvider>,
   );
-  return render(ui(busy));
 }
 
 const input = () => screen.getByTestId('composer-input');
@@ -25,7 +24,7 @@ describe('Composer', () => {
   it.each([
     ['English', 'Tell us in your own words…'],
     ['Hinglish', 'Apne shabdon mein batayein…'],
-    ['Hindi', 'Apne shabdon mein batayein…'],
+    ['Hindi', 'अपने शब्दों में बताएँ…'],
   ] as const)('asks in %s: "%s"', async (lang, placeholder) => {
     await renderComposer(jest.fn(), lang);
 
@@ -93,15 +92,17 @@ describe('Composer', () => {
     expect(sendButton().props.accessibilityState.disabled).toBe(true);
   });
 
-  it('cannot send while an answer is being sent', async () => {
+  // Whether words can be taken is for the chat to say, never for this box: they may be an emergency.
+  it('can send again as soon as the last words were taken', async () => {
     const onSend = jest.fn().mockResolvedValue(true);
-    await renderComposer(onSend, 'English', true);
-    await fireEvent.changeText(input(), 'stomach ache');
+    await renderComposer(onSend);
 
-    await fireEvent.press(sendButton());
+    for (const words of ['stomach ache', 'he cannot breathe']) {
+      await fireEvent.changeText(input(), words);
+      expect(sendButton().props.accessibilityState.disabled).toBeFalsy();
+      await fireEvent.press(sendButton());
+    }
 
-    expect(onSend).not.toHaveBeenCalled();
-    expect(sendButton().props.accessibilityState.disabled).toBe(true);
-    expect(input().props.value).toBe('stomach ache');
+    expect(onSend.mock.calls).toEqual([['stomach ache'], ['he cannot breathe']]);
   });
 });

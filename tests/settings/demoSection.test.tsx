@@ -1,13 +1,14 @@
 // Settings: Demo. One tap adds the fictional sample family, the next takes it away again.
 
-import { fireEvent, screen } from '@testing-library/react-native';
+import { fireEvent, screen, waitFor } from '@testing-library/react-native';
 
 import type { OpenDb } from '../../src/db/Db';
 import { listMembers, saveMember } from '../../src/db/members';
-import { LOAD_SAMPLE, REMOVE_SAMPLE, SAMPLE_LOADED, SAMPLE_REMOVED } from '../../src/settings/DemoSection';
+import type { Lang } from '../../src/domain/types';
+import { couldNotRead, loadSample, removeSample, sampleLoaded, sampleRemoved, sampleTitle } from '../../src/settings/settingsCopy';
 import { member } from '../db/fixtures';
 import { closeDb, freshDb } from '../screens/currentDb';
-import { renderScreens, tabRoutes } from '../screens/harness';
+import { layoutIn, renderScreens, tabRoutes } from '../screens/harness';
 
 jest.mock('../../src/db/DbProvider', () => jest.requireActual('../screens/currentDb').dbProviderMock);
 jest.mock('expo-file-system', () => jest.requireActual('../export/fakeFileSystem').fileSystemMock);
@@ -17,9 +18,15 @@ jest.mock('../../src/auth/SessionProvider', () => ({
 
 let db: OpenDb;
 
-async function openSettings() {
-  await renderScreens(tabRoutes, '/settings');
-  await screen.findByRole('header', { name: 'Settings' });
+async function openSettings(lang: Lang = 'English') {
+  await renderScreens({ ...tabRoutes, _layout: layoutIn(lang) }, '/settings');
+  await screen.findByRole('header', { name: sampleTitle(lang) });
+}
+
+/** The button, once it is known whether the family is there. */
+async function press(name: string) {
+  await waitFor(() => expect(screen.getByRole('button', { name })).toBeEnabled());
+  await fireEvent.press(screen.getByRole('button', { name }));
 }
 
 beforeEach(async () => {
@@ -27,6 +34,7 @@ beforeEach(async () => {
 });
 
 afterEach(async () => {
+  jest.restoreAllMocks();
   await closeDb();
 });
 
@@ -34,12 +42,29 @@ describe('Settings: Demo', () => {
   it('loads the sample family, then offers to remove it, and removes it', async () => {
     await openSettings();
 
-    await fireEvent.press(await screen.findByRole('button', { name: LOAD_SAMPLE }));
-    expect(await screen.findByText(SAMPLE_LOADED)).toBeOnTheScreen();
-    expect(await listMembers(db)).toHaveLength(5);
+    await press(loadSample('English'));
+    expect(await screen.findByText(sampleLoaded('English'))).toBeOnTheScreen();
+    expect(await listMembers(db)).toHaveLength(11);
 
-    await fireEvent.press(await screen.findByRole('button', { name: REMOVE_SAMPLE }));
-    expect(await screen.findByText(SAMPLE_REMOVED)).toBeOnTheScreen();
+    await press(removeSample('English'));
+    expect(await screen.findByText(sampleRemoved('English'))).toBeOnTheScreen();
     expect(await listMembers(db)).toEqual([]);
+  });
+
+  it('makes the sample family in the language the app speaks', async () => {
+    await openSettings('Hindi');
+
+    await press(loadSample('Hindi'));
+    await screen.findByText(sampleLoaded('Hindi'));
+
+    expect((await listMembers(db)).map(({ name }) => name)).toContain('राजेश');
+  });
+
+  it('offers nothing it could be wrong about when the family could not be read', async () => {
+    jest.spyOn(db, 'all').mockRejectedValue(new Error('locked'));
+    await openSettings();
+
+    expect(await screen.findByText(couldNotRead('English'))).toBeOnTheScreen();
+    expect(screen.queryByRole('button', { name: loadSample('English') })).toBeNull();
   });
 });

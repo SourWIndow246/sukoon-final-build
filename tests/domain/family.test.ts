@@ -1,30 +1,15 @@
 import {
   ancestorFlags,
+  birthParentIds,
   createsCycle,
   familyLayers,
+  livingMembers,
+  selfMember,
+  siblingLinks,
   unlinkParent,
 } from '../../src/domain/family';
 import type { Member } from '../../src/domain/types';
-
-/** A complete member; tests override only the fields they care about. */
-function member(overrides: Partial<Member> & Pick<Member, 'id'>): Member {
-  return {
-    name: overrides.id,
-    age: 40,
-    gender: 'Other',
-    kind: 'Adult',
-    face: 0,
-    relation: 'Family',
-    conditions: [],
-    allergies: [],
-    medicines: [],
-    vaccines: '',
-    familyFlags: [],
-    parentIds: [],
-    createdAt: '2026-10-29T00:00:00.000Z',
-    ...overrides,
-  };
-}
+import { member } from '../db/fixtures';
 
 const ids = (rows: Member[][]) => rows.map((row) => row.map((m) => m.id));
 
@@ -252,5 +237,103 @@ describe('unlinkParent', () => {
 
   it('leaves everyone alone when the id is unknown', () => {
     expect(unlinkParent(family, 'ghost')).toEqual(family);
+  });
+});
+
+describe('step parents', () => {
+  const family = [
+    member({ id: 'dada', name: 'Dada', familyFlags: ['thyroid'] }),
+    member({ id: 'ravi', name: 'Ravi', familyFlags: ['diabetes'], parentIds: ['dada'] }),
+    member({ id: 'mummy', name: 'Mummy', familyFlags: ['cancer'] }),
+    member({ id: 'kid', parentIds: ['mummy', 'ravi'], parentKinds: { mummy: 'birth', ravi: 'step' } }),
+  ];
+
+  it('pass nothing down, and neither does anyone above them', () => {
+    expect(ancestorFlags('kid', family)).toEqual([{ condition: 'cancer', relative: 'Mummy' }]);
+    expect(birthParentIds(family[3])).toEqual(['mummy']);
+  });
+
+  it('still count when looking for a loop, and in the rows of the tree', () => {
+    expect(createsCycle('dada', 'kid', family)).toBe(true);
+    expect(ids(familyLayers(family))).toEqual([['dada'], ['ravi', 'mummy'], ['kid']]);
+  });
+
+  it('count as birth parents when no kind was given', () => {
+    expect(birthParentIds(member({ id: 'x', parentIds: ['a', 'b'], parentKinds: {} }))).toEqual(['a', 'b']);
+  });
+});
+
+describe('familyLayers with couples', () => {
+  const couple = (a: string, b: string, rest: Partial<Member> = {}) => [
+    member({ id: a, partnerIds: [b], ...rest }),
+    member({ id: b, partnerIds: [a] }),
+  ];
+
+  it('puts a couple without children in the same row', () => {
+    const family = [member({ id: 'dada' }), member({ id: 'papa', parentIds: ['dada'] }), ...couple('chacha', 'chachi', { parentIds: ['dada'] })];
+    expect(ids(familyLayers(family))).toEqual([['dada'], ['papa', 'chacha', 'chachi']]);
+  });
+
+  it('takes the children of the partner who married in down with them', () => {
+    const family = [
+      member({ id: 'dada' }),
+      member({ id: 'papa', parentIds: ['dada'] }),
+      member({ id: 'me', parentIds: ['papa'], partnerIds: ['wife'] }),
+      member({ id: 'wife', partnerIds: ['me'] }),
+      member({ id: 'her-son', parentIds: ['wife'] }),
+    ];
+    expect(ids(familyLayers(family))).toEqual([['dada'], ['papa'], ['me', 'wife'], ['her-son']]);
+  });
+
+  it('does not hang when someone is linked as the partner of their own parent', () => {
+    const family = [member({ id: 'a', partnerIds: ['b'] }), member({ id: 'b', parentIds: ['a'], partnerIds: ['a'] })];
+    expect(familyLayers(family).flat()).toHaveLength(2);
+  });
+});
+
+describe('unlinkParent', () => {
+  it('takes the person off their partner and out of the parent kinds too', () => {
+    const family = [
+      member({ id: 'papa', partnerIds: ['mummy'] }),
+      member({ id: 'mummy', partnerIds: ['papa'] }),
+      member({ id: 'kid', parentIds: ['papa', 'mummy'] }),
+    ];
+    expect(unlinkParent(family, 'papa')).toMatchObject([
+      { id: 'mummy', partnerIds: [] },
+      { id: 'kid', parentIds: ['mummy'], parentKinds: { mummy: 'birth' } },
+    ]);
+  });
+});
+
+describe('livingMembers', () => {
+  it('leaves out only those who have died', () => {
+    const family = [member({ id: 'pardadi', passedAway: true }), member({ id: 'papa' })];
+    expect(livingMembers(family).map((m) => m.id)).toEqual(['papa']);
+  });
+});
+
+describe('selfMember', () => {
+  const papa = member({ id: 'papa', relation: 'Papa' });
+  const me = member({ id: 'me', relation: ' self ' });
+
+  it('is the one chosen', () => {
+    expect(selfMember('papa', [papa, me])?.id).toBe('papa');
+  });
+
+  it('is the one whose relation says Self when nobody was chosen, or the one chosen is gone', () => {
+    expect(selfMember(null, [papa, me])?.id).toBe('me');
+    expect(selfMember('gone', [papa, me])?.id).toBe('me');
+  });
+
+  it('is nobody when that is not clear', () => {
+    expect(selfMember(null, [papa])).toBeNull();
+    expect(selfMember(null, [me, member({ id: 'too', relation: 'Self' })])).toBeNull();
+  });
+});
+
+describe('siblingLinks', () => {
+  it('gives a new brother or sister the same parents, of the same kinds', () => {
+    const me = member({ id: 'me', parentIds: ['mummy', 'ravi'], parentKinds: { mummy: 'birth', ravi: 'step' } });
+    expect(siblingLinks(me)).toEqual({ parentIds: ['mummy', 'ravi'], parentKinds: { mummy: 'birth', ravi: 'step' } });
   });
 });

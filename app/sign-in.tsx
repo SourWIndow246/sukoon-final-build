@@ -1,123 +1,165 @@
-import { useEffect, useState } from 'react';
-import { Pressable, ScrollView, StyleSheet, Text, TextInput } from 'react-native';
+import { useEffect, useRef, useState } from 'react';
+import { ActivityIndicator, BackHandler, ScrollView, StyleSheet, TextInput, useWindowDimensions, View } from 'react-native';
 import Animated from 'react-native-reanimated';
 import { Redirect } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
-import { CODE_MAX_LENGTH, isCode, isEmail, normaliseEmail } from '../src/auth/emailRules';
+import {
+  authProblemWords,
+  changeLanguage,
+  chooseHow,
+  codeField,
+  codeSentTo,
+  continueWithGoogle,
+  emailField,
+  enterEmail,
+  haveCode,
+  logIn,
+  newCode,
+  newCodeIn,
+  newCodeSent,
+  otherEmail,
+  sendCode as sendCodeLabel,
+  useEmail as emailInstead,
+  useGoogle as googleInstead,
+  whereRecordsAre,
+} from '../src/auth/authCopy';
+import { readCodeSent, storeCodeSent, type CodeSent } from '../src/auth/codeSent';
+import { CODE_MAX_LENGTH, normaliseEmail } from '../src/auth/emailRules';
 import { GoogleMark } from '../src/auth/GoogleMark';
+import { LanguagePage } from '../src/auth/LanguagePage';
+import { LanternHead } from '../src/auth/LanternHead';
 import { useSession } from '../src/auth/SessionProvider';
+import { useLang } from '../src/i18n';
+import { Problem, TextField } from '../src/member/Field';
 import { useTheme } from '../src/theme/ThemeProvider';
-import { tokens } from '../src/theme/tokens';
+import { leafCorner, tokens } from '../src/theme/tokens';
+import { Foliage } from '../src/ui/art';
+import { Button } from '../src/ui/Button';
+import { LanguageIcon, LockIcon } from '../src/ui/icons';
 import { KeyboardAware, useKeyboardOpen } from '../src/ui/KeyboardAware';
 import { useShake } from '../src/ui/motion';
+import { PressableScale } from '../src/ui/PressableScale';
 import { Rise } from '../src/ui/Rise';
-import { Wordmark } from '../src/ui/Wordmark';
+import { Text } from '../src/ui/Text';
 
-// Spacing steps from the tokens: 4, 8, 16, 24 and 32.
-const HAIR = tokens.space[0];
-const GAP = tokens.space[1];
-const PAD = tokens.space[3];
-const SECTION = tokens.space[4];
-const BIG = tokens.space[5];
-const GOOGLE_MARK = 20; // dp, the size of Google's "G" beside the label
+const LEAVES = tokens.touch * 4;
+/** How long before another code may be asked for. The server refuses one straight away. */
+const NEW_CODE_AFTER_MS = 30_000;
 
-type ButtonProps = { label: string; onPress: () => void; disabled?: boolean; quiet?: boolean };
-
-/** A full-width button; `quiet` makes it a plain text link for the less important choices. */
-function ActionButton({ label, onPress, disabled = false, quiet = false }: ButtonProps) {
-  const { c, t } = useTheme();
-  return (
-    <Pressable
-      accessibilityRole="button"
-      accessibilityState={{ disabled }}
-      disabled={disabled}
-      onPress={onPress}
-      style={[
-        styles.button,
-        quiet
-          ? styles.quietButton
-          : { backgroundColor: c.primary, opacity: disabled ? tokens.opacity.disabled : 1 },
-      ]}
-    >
-      <Text style={[t.bodyStrong, { color: quiet ? c.accent : c.onPrimary }]}>{label}</Text>
-    </Pressable>
-  );
-}
+type GoogleButtonProps = { label: string; onPress: () => void; disabled: boolean; loading: boolean };
 
 /** "Continue with Google": the G mark, then the label; the label wraps at large text sizes. */
-function GoogleButton({ onPress, disabled }: { onPress: () => void; disabled: boolean }) {
-  const { c, t } = useTheme();
+function GoogleButton({ label, onPress, disabled, loading }: GoogleButtonProps) {
+  const { c, icon } = useTheme();
   return (
-    <Pressable
-      accessibilityLabel="Continue with Google"
+    <PressableScale
+      accessibilityLabel={label}
       accessibilityRole="button"
-      accessibilityState={{ disabled }}
+      accessibilityState={{ disabled, busy: loading }}
       disabled={disabled}
       onPress={onPress}
-      style={[
-        styles.button,
-        styles.googleButton,
-        {
-          backgroundColor: c.surface,
-          borderColor: c.textMuted,
-          opacity: disabled ? tokens.opacity.disabled : 1,
-        },
-      ]}
+      style={[styles.google, { backgroundColor: c.surface, borderColor: c.outline }]}
     >
-      <GoogleMark size={GOOGLE_MARK} />
-      <Text style={[t.bodyStrong, styles.googleLabel, { color: c.text }]}>Continue with Google</Text>
-    </Pressable>
+      {loading ? <ActivityIndicator color={c.text} size="small" /> : <GoogleMark size={icon.medium} />}
+      <Text variant="label" style={styles.googleLabel}>
+        {label}
+      </Text>
+    </PressableScale>
   );
 }
+
+/** Whole seconds until another code may be asked for; 0 when it may. */
+function useSecondsLeft(sent: CodeSent | null): number {
+  const [now, setNow] = useState(Date.now);
+  const until = sent === null ? 0 : sent.at + NEW_CODE_AFTER_MS;
+  const left = Math.max(0, Math.ceil((until - now) / 1000));
+  const waiting = left > 0;
+  useEffect(() => {
+    setNow(Date.now());
+    if (!waiting) return undefined;
+    const timer = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(timer);
+  }, [until, waiting]);
+  return Math.min(left, NEW_CODE_AFTER_MS / 1000);
+}
+
+type Step = 'choose' | 'email' | 'code';
+type Work = 'google' | 'send' | 'verify';
 
 // Up to three steps on one screen: a choice between Google and email (only when this build offers
 // Google), the email, then the code that was emailed. The Supabase project decides
-// how many digits that code has (6 to 10), so the field takes any of them. Errors from
-// the session arrive as plain sentences and are shown right under the field they belong to.
+// how many digits that code has (6 to 10), so the field takes any of them. What went wrong is
+// shown right under the field it belongs to. The phone's Back goes one step back.
 export default function SignIn() {
-  const { c, t } = useTheme();
+  const { c, t, largeText } = useTheme();
+  const { width } = useWindowDimensions();
+  const lang = useLang();
   const { userId, sendCode, verify, googleSignInAvailable, signInWithGoogle } = useSession();
   const keyboardOpen = useKeyboardOpen();
 
-  const [step, setStep] = useState<'choose' | 'email' | 'code'>(googleSignInAvailable ? 'choose' : 'email');
-  const [email, setEmail] = useState('');
+  // A code sent a moment ago, before Android closed the app: carry on at the code.
+  const [sent, setSent] = useState(() => readCodeSent());
+  const [step, setStep] = useState<Step>(sent !== null ? 'code' : googleSignInAvailable ? 'choose' : 'email');
+  const [email, setEmail] = useState(sent?.email ?? '');
   const [code, setCode] = useState('');
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const [notice, setNotice] = useState<string | null>(null);
+  const [work, setWork] = useState<Work | null>(null);
+  const [error, setError] = useState<unknown>(null);
+  const [codeAgain, setCodeAgain] = useState(false);
+  const [pickingLanguage, setPickingLanguage] = useState(false);
+  const secondsLeft = useSecondsLeft(sent);
+
+  const busy = work !== null;
+  const running = useRef(false);
+
+  function clearWords() {
+    setError(null);
+    setCodeAgain(false);
+  }
 
   /** Run one request: block double presses, clear old messages, show a new error if it fails. */
-  async function attempt(request: () => Promise<void>) {
-    if (busy) return;
-    setBusy(true);
-    setError(null);
-    setNotice(null);
+  async function attempt(kind: Work, request: () => Promise<void>) {
+    if (running.current) return;
+    running.current = true;
+    setWork(kind);
+    clearWords();
     try {
       await request();
     } catch (failure) {
-      setError(failure instanceof Error ? failure.message : 'Something went wrong. Please try again.');
+      setError(failure ?? new Error());
     } finally {
-      setBusy(false);
+      running.current = false;
+      setWork(null);
     }
   }
 
+  async function send(to: string) {
+    await sendCode(to);
+    const now = { email: to, at: Date.now() };
+    setSent(now);
+    void storeCodeSent(now);
+  }
+
   const requestFirstCode = () =>
-    attempt(async () => {
-      await sendCode(email);
+    attempt('send', async () => {
+      await send(email);
       setCode('');
       setStep('code');
     });
 
   const requestNewCode = () =>
-    attempt(async () => {
-      await sendCode(email);
-      setNotice('We sent you a new code.');
+    attempt('send', async () => {
+      await send(sent?.email ?? email);
+      setCodeAgain(true);
     });
 
-  const continueWithGoogle = () => attempt(signInWithGoogle);
+  const withGoogle = () => attempt('google', signInWithGoogle);
+  const signIn = () => attempt('verify', () => verify(sent?.email ?? email, code));
 
-  const signIn = () => attempt(() => verify(email, code));
+  function goTo(next: Step) {
+    setStep(next);
+    clearWords();
+  }
 
   function editEmail(text: string) {
     setEmail(text);
@@ -129,19 +171,19 @@ export default function SignIn() {
     setError(null);
   }
 
-  function backToChoice() {
-    setStep('choose');
-    setError(null);
-    setNotice(null);
-  }
-
-  function backToEmail() {
-    setStep('email');
-    setError(null);
-    setNotice(null);
-  }
-
-  const message = error ?? notice;
+  // The latest way back, so the phone's Back is listened to once and not again with every letter typed.
+  const back = useRef<() => boolean>(() => false);
+  back.current = () => {
+    if (pickingLanguage) setPickingLanguage(false);
+    else if (step === 'code') goTo('email');
+    else if (step === 'email' && googleSignInAvailable) goTo('choose');
+    else return false; // the first step: Back leaves the app
+    return true;
+  };
+  useEffect(() => {
+    const listener = BackHandler.addEventListener('hardwareBackPress', () => back.current());
+    return () => listener.remove();
+  }, []);
 
   // When an email or code is not accepted, the field it was typed in shakes once as the words
   // saying why appear. The Google step has no field, so nothing shakes there.
@@ -154,126 +196,147 @@ export default function SignIn() {
   // Signing in changes the session, which also opens the account's database and rebuilds the
   // screens; a redirect rendered here is safe through that, where a call to the router is not.
   if (userId !== null) return <Redirect href="/" />;
+  if (pickingLanguage) return <LanguagePage onChosen={() => setPickingLanguage(false)} />;
+
+  const problem = error === null ? null : <Problem>{authProblemWords(error, lang)}</Problem>;
+  const wait = secondsLeft > 0;
 
   return (
     // The screen shrinks above the keyboard, so the field and its button stay in view; with the
     // keyboard up the content sits at the top instead of the middle.
     <KeyboardAware style={{ backgroundColor: c.bg }} testID="sign-in-keyboard">
-      <SafeAreaView style={[styles.root, { backgroundColor: c.bg }]}>
+      {keyboardOpen || largeText ? null : (
+        <View accessibilityElementsHidden importantForAccessibility="no-hide-descendants" pointerEvents="none" style={styles.leaves}>
+          <Foliage variant="crown" width={width} height={LEAVES} />
+        </View>
+      )}
+      <SafeAreaView style={styles.root}>
         <ScrollView
           contentContainerStyle={[styles.content, keyboardOpen ? styles.contentTop : null]}
           keyboardShouldPersistTaps="handled"
           testID="sign-in-scroll"
         >
-          <Wordmark style={t.h1} />
-          <Text accessibilityRole="header" style={[t.h2, styles.heading, { color: c.text }]}>
-            Sign in
+          <LanternHead small={keyboardOpen} />
+          <Text variant="display" accessibilityRole="header" style={styles.centred}>
+            {logIn(lang)}
           </Text>
 
           {/* Each step rises in as it opens, so a new step reads as a move forward, not a jump. */}
-          <Rise key={step} index={0}>
+          <Rise key={step} index={0} style={styles.block}>
             {step === 'choose' ? (
-              <Text style={[t.body, { color: c.text }]}>
-                Use your Google account, or get a code by email. No password needed.
-              </Text>
+              <>
+                <Text style={styles.centred}>{chooseHow(lang)}</Text>
+                {problem}
+              </>
             ) : step === 'email' ? (
               <>
-                <Text style={[t.body, { color: c.text }]}>
-                  Enter your email and we will send you a code. No password needed.
-                </Text>
+                <Text>{enterEmail(lang)}</Text>
                 <Animated.View style={fieldShake.style}>
-                  <TextInput
-                    accessibilityLabel="Email address"
+                  <TextField
+                    accessibilityLabel={emailField(lang)}
                     autoCapitalize="none"
                     autoComplete="email"
                     autoCorrect={false}
                     autoFocus
                     editable={!busy}
+                    invalid={error !== null}
                     keyboardType="email-address"
                     onChangeText={editEmail}
-                    onSubmitEditing={isEmail(email) ? requestFirstCode : undefined}
+                    onSubmitEditing={requestFirstCode}
                     placeholder="you@example.com"
-                    placeholderTextColor={c.textMuted}
                     returnKeyType="send"
-                    selectionColor={c.accent}
-                    style={[
-                      t.body,
-                      styles.field,
-                      { color: c.text, backgroundColor: c.surface, borderColor: error ? c.red : c.textMuted },
-                    ]}
                     value={email}
                   />
                 </Animated.View>
+                {problem}
               </>
             ) : (
               <>
-                <Text style={[t.body, { color: c.text }]}>
-                  We sent a code to {normaliseEmail(email)}. It can take a minute to arrive.
-                </Text>
+                <Text>{codeSentTo(normaliseEmail(sent?.email ?? email), lang)}</Text>
                 {/* One large, visible number field that takes the focus itself; the whole field is the
-                    tap target, it holds a code of any length, and pasting works. No invisible input.
-                    A code that is not accepted gives the field a small shake beside the words. */}
+                    tap target, it holds a code of any length, and pasting works. No invisible input. */}
                 <Animated.View style={fieldShake.style}>
                   <TextInput
-                    accessibilityLabel="Code from your email"
+                    accessibilityLabel={codeField(lang)}
                     autoComplete="one-time-code"
                     autoFocus
                     editable={!busy}
                     keyboardType="number-pad"
                     maxLength={CODE_MAX_LENGTH}
                     onChangeText={editCode}
-                    onSubmitEditing={isCode(code) ? signIn : undefined}
-                    placeholder="Code from your email"
+                    onSubmitEditing={signIn}
+                    placeholder={codeField(lang)}
                     placeholderTextColor={c.textMuted}
                     returnKeyType="done"
                     selectionColor={c.accent}
                     style={[
-                      t.h2,
-                      styles.field,
-                      styles.codeField,
                       // Spaced digits read more easily; the placeholder stays unspaced so it fits.
-                      code === '' ? null : styles.codeDigits,
-                      { color: c.text, backgroundColor: c.surface, borderColor: error ? c.red : c.accent },
+                      code === '' ? t.body : [styles.codeDigits, { fontFamily: t.family.bold, fontSize: t.h2.fontSize }],
+                      styles.codeField,
+                      { color: c.text, backgroundColor: c.surface, borderColor: error === null ? c.accent : c.text },
                     ]}
                     textContentType="oneTimeCode"
                     value={code}
                   />
                 </Animated.View>
+                {problem}
+                {codeAgain ? (
+                  <Text variant="label" accessibilityLiveRegion="polite">
+                    {newCodeSent(lang)}
+                  </Text>
+                ) : null}
               </>
             )}
           </Rise>
 
-          {message !== null && (
-            <Text
-              accessibilityLiveRegion="polite"
-              accessibilityRole={error ? 'alert' : undefined}
-              style={[t.body, styles.message, { color: error ? c.red : c.text }]}
-            >
-              {message}
-            </Text>
-          )}
-
-          <Rise key={`buttons-${step}`} index={1}>
+          <Rise key={`buttons-${step}`} index={1} style={styles.buttons}>
             {step === 'choose' ? (
               <>
-                <GoogleButton onPress={continueWithGoogle} disabled={busy} />
-                <ActionButton label="Use email instead" onPress={backToEmail} disabled={busy} quiet />
+                <GoogleButton label={continueWithGoogle(lang)} onPress={withGoogle} disabled={busy} loading={work === 'google'} />
+                <Button label={emailInstead(lang)} variant="ghost" onPress={() => goTo('email')} disabled={busy} />
               </>
             ) : step === 'email' ? (
               <>
-                <ActionButton label="Send code" onPress={requestFirstCode} disabled={busy || !isEmail(email)} />
-                {googleSignInAvailable && (
-                  <ActionButton label="Use Google instead" onPress={backToChoice} disabled={busy} quiet />
+                <Button label={sendCodeLabel(lang)} size="large" loading={work === 'send'} onPress={requestFirstCode} />
+                {sent === null ? null : (
+                  <Button label={haveCode(lang)} variant="ghost" onPress={() => goTo('code')} disabled={busy} />
                 )}
+                {googleSignInAvailable ? (
+                  <Button label={googleInstead(lang)} variant="ghost" onPress={() => goTo('choose')} disabled={busy} />
+                ) : null}
               </>
             ) : (
               <>
-                <ActionButton label="Sign in" onPress={signIn} disabled={busy || !isCode(code)} />
-                <ActionButton label="Send a new code" onPress={requestNewCode} disabled={busy} quiet />
-                <ActionButton label="Use a different email" onPress={backToEmail} disabled={busy} quiet />
+                <Button label={logIn(lang)} size="large" loading={work === 'verify'} disabled={work === 'send'} onPress={signIn} />
+                <Button
+                  label={wait ? newCodeIn(secondsLeft, lang) : newCode(lang)}
+                  variant="ghost"
+                  loading={work === 'send'}
+                  disabled={busy || wait}
+                  onPress={requestNewCode}
+                />
+                <Button label={otherEmail(lang)} variant="ghost" onPress={() => goTo('email')} disabled={busy} />
               </>
             )}
           </Rise>
+
+          {step === 'code' || keyboardOpen ? null : (
+            <View style={styles.foot}>
+              <View style={styles.records}>
+                <LockIcon color={c.accent} />
+                <Text variant="caption" style={styles.recordsWords}>
+                  {whereRecordsAre(lang)}
+                </Text>
+              </View>
+              <Button
+                label={changeLanguage(lang)}
+                icon={LanguageIcon}
+                variant="ghost"
+                onPress={() => setPickingLanguage(true)}
+                disabled={busy}
+              />
+            </View>
+          )}
         </ScrollView>
       </SafeAreaView>
     </KeyboardAware>
@@ -282,33 +345,39 @@ export default function SignIn() {
 
 const styles = StyleSheet.create({
   root: { flex: 1 },
-  content: { flexGrow: 1, justifyContent: 'center', paddingHorizontal: SECTION, paddingVertical: BIG },
-  contentTop: { justifyContent: 'flex-start' },
-  heading: { marginTop: BIG, marginBottom: GAP },
-  field: {
-    minHeight: tokens.touch,
-    marginTop: SECTION,
-    paddingHorizontal: PAD,
-    borderWidth: tokens.border.strong,
-    borderRadius: tokens.radius.md,
+  leaves: { position: 'absolute', top: 0, left: 0, right: 0 },
+  content: {
+    flexGrow: 1,
+    justifyContent: 'center',
+    gap: tokens.space[3],
+    paddingHorizontal: tokens.space[4],
+    paddingVertical: tokens.space[4],
   },
-  codeField: { minHeight: tokens.touch + SECTION, textAlign: 'center' },
-  codeDigits: { letterSpacing: GAP },
-  message: { marginTop: PAD },
-  button: {
-    minHeight: tokens.touch,
-    marginTop: PAD,
-    paddingVertical: PAD,
-    paddingHorizontal: SECTION,
+  contentTop: { justifyContent: 'flex-start' },
+  centred: { textAlign: 'center' },
+  block: { gap: tokens.space[2] },
+  buttons: { gap: tokens.space[1] },
+  codeField: {
+    minHeight: tokens.touch + tokens.space[4],
+    paddingHorizontal: tokens.space[3],
+    textAlign: 'center',
+    borderWidth: tokens.border.strong,
+    ...leafCorner('input'),
+  },
+  codeDigits: { letterSpacing: tokens.space[1] },
+  google: {
+    minHeight: tokens.touch + tokens.space[2],
+    flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    borderRadius: tokens.radius.md,
-  },
-  quietButton: { marginTop: HAIR },
-  googleButton: {
-    flexDirection: 'row',
-    gap: PAD,
+    gap: tokens.space[2],
+    paddingVertical: tokens.space[2],
+    paddingHorizontal: tokens.space[4],
     borderWidth: tokens.border.strong,
+    ...leafCorner('button'),
   },
   googleLabel: { flexShrink: 1, textAlign: 'center' },
+  foot: { gap: tokens.space[1], paddingTop: tokens.space[2] },
+  records: { flexDirection: 'row', alignItems: 'center', gap: tokens.space[2] },
+  recordsWords: { flex: 1 },
 });

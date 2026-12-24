@@ -1,165 +1,147 @@
-import { ScrollView, StyleSheet, View } from 'react-native';
+import { memo, useState } from 'react';
+import { StyleSheet, View } from 'react-native';
 
-import {
-  ALLERGY_SUGGESTIONS,
-  BLOOD_GROUPS,
-  CONDITION_SUGGESTIONS,
-  FAMILY_FLAGS,
-  digitsOnly,
-} from '../domain/memberForm';
-import type { Member, MemberKind } from '../domain/types';
+import { ALLERGY_SUGGESTIONS, BLOOD_GROUPS, CONDITION_SUGGESTIONS, FAMILY_FLAGS, digitsOnly } from '../domain/memberForm';
+import type { MemberKind } from '../domain/types';
+import { allergyLabel, conditionLabel, useLang } from '../i18n';
+import { withLatinDigits } from '../prescriptions/visitDate';
 import { tokens } from '../theme/tokens';
+import { useTheme } from '../theme/ThemeProvider';
+import { Button } from '../ui/Button';
 import { Chip } from '../ui/Chip';
 import { TagInput } from '../ui/TagInput';
+import { Text } from '../ui/Text';
 import { Chips, Field, TextField } from './Field';
-import { ParentPicker } from './ParentPicker';
+import { FormScroll } from './FormPage';
+import { memberCopy } from './memberCopy';
+import type { PersonForm } from './personForm';
 
-type HealthStepProps = {
-  values: Partial<Member>;
-  heightText: string;
-  weightText: string;
-  /** Adult or child as it stands. Family flags are asked of adults only. */
+type HealthStepProps = Pick<
+  PersonForm,
+  'allergies' | 'conditions' | 'medicines' | 'bloodGroup' | 'familyFlags' | 'height' | 'weight' | 'vaccines'
+> & {
+  /** Adult or child as it stands. What runs in the family is asked of adults only. */
   kind: MemberKind;
-  /** People who can be picked as parents. */
-  parentOptions: Member[];
-  /** Ids of the parents picked so far. */
-  parentIds: string[];
-  onChange: (patch: Partial<Member>) => void;
-  onHeightText: (text: string) => void;
-  onWeightText: (text: string) => void;
+  onChange: (patch: Partial<PersonForm>) => void;
 };
 
-const DONT_KNOW = "Don't know";
-
-/** "heart disease" becomes "Heart disease" on the chip. The stored word is unchanged. */
-const capitalised = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
+const NO_SUGGESTIONS: string[] = [];
+const measure = (text: string) => digitsOnly(withLatinDigits(text), true);
 
 /** The list with `item` added, or taken out when it is already there. */
-const toggled = (list: string[], item: string) =>
-  list.includes(item) ? list.filter((existing) => existing !== item) : [...list, item];
+const toggled = (list: string[], item: string) => (list.includes(item) ? list.filter((existing) => existing !== item) : [...list, item]);
 
-/** Step 2: health background. Every part of it is optional. */
-export function HealthStep({
-  values,
-  heightText,
-  weightText,
+/**
+ * Step 2: their health, in the order a doctor asks. Every part of it is optional. It keeps still while
+ * the first step is typed in: only what it shows can make it draw again.
+ */
+export const HealthStep = memo(function HealthStep({
+  allergies,
+  conditions,
+  medicines,
+  bloodGroup,
+  familyFlags,
+  height,
+  weight,
+  vaccines,
   kind,
-  parentOptions,
-  parentIds,
   onChange,
-  onHeightText,
-  onWeightText,
 }: HealthStepProps) {
-  const familyFlags = values.familyFlags ?? [];
+  const { largeText } = useTheme();
+  const lang = useLang();
+  const words = memberCopy(lang);
+  // Folded away until wanted, unless there is something in it already.
+  const [more, setMore] = useState(height !== '' || weight !== '' || vaccines !== '');
 
   return (
-    <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
-      <View style={styles.pair}>
-        <Field label="Height (cm)" style={styles.half} testID="field-height">
-          <TextField
-            accessibilityLabel="Height (cm)"
-            keyboardType="number-pad"
-            maxLength={5}
-            onChangeText={(text) => onHeightText(digitsOnly(text, true))}
-            value={heightText}
-          />
-        </Field>
-        <Field label="Weight (kg)" style={styles.half} testID="field-weight">
-          <TextField
-            accessibilityLabel="Weight (kg)"
-            keyboardType="decimal-pad"
-            maxLength={5}
-            onChangeText={(text) => onWeightText(digitsOnly(text, true))}
-            value={weightText}
-          />
-        </Field>
+    <FormScroll testID="health-scroll">
+      <View>
+        <Text accessibilityRole="header" variant="display">
+          {words.health}
+        </Text>
+        <Text>{words.healthLead}</Text>
       </View>
 
-      <Field label="Blood group" testID="field-bloodGroup">
+      <Field label={words.allergies} testID="field-allergies">
+        <TagInput
+          label={words.allergies}
+          labelOf={(stored) => allergyLabel(stored, lang)}
+          onChange={(next) => onChange({ allergies: next })}
+          onDraftChange={(allergyDraft) => onChange({ allergyDraft })}
+          suggestions={ALLERGY_SUGGESTIONS}
+          value={allergies}
+        />
+      </Field>
+
+      <Field label={words.conditions} testID="field-conditions">
+        <TagInput
+          label={words.conditions}
+          labelOf={(stored) => conditionLabel(stored, lang)}
+          onChange={(next) => onChange({ conditions: next })}
+          onDraftChange={(conditionDraft) => onChange({ conditionDraft })}
+          suggestions={CONDITION_SUGGESTIONS}
+          value={conditions}
+        />
+      </Field>
+
+      <Field hint={words.medicinesHint} label={words.medicines} testID="field-medicines">
+        <TagInput
+          label={words.medicines}
+          onChange={(next) => onChange({ medicines: next })}
+          onDraftChange={(medicineDraft) => onChange({ medicineDraft })}
+          suggestions={NO_SUGGESTIONS}
+          value={medicines}
+        />
+      </Field>
+
+      <Field label={words.blood} testID="field-bloodGroup">
         <Chips>
           {BLOOD_GROUPS.map((group) => (
-            <Chip
-              key={group}
-              label={group}
-              onPress={() => onChange({ bloodGroup: group })}
-              selected={values.bloodGroup === group}
-            />
+            <Chip key={group} label={group} onPress={() => onChange({ bloodGroup: group })} selected={bloodGroup === group} />
           ))}
-          <Chip
-            label={DONT_KNOW}
-            onPress={() => onChange({ bloodGroup: undefined })}
-            selected={values.bloodGroup === undefined}
-          />
+          <Chip label={words.dontKnow} onPress={() => onChange({ bloodGroup: undefined })} selected={bloodGroup === undefined} />
         </Chips>
       </Field>
 
-      <Field label="Health conditions" testID="field-conditions">
-        <TagInput
-          label="Health condition"
-          onChange={(conditions) => onChange({ conditions })}
-          suggestions={CONDITION_SUGGESTIONS}
-          value={values.conditions ?? []}
-        />
-      </Field>
-
-      <Field label="Allergies" testID="field-allergies">
-        <TagInput
-          label="Allergy"
-          onChange={(allergies) => onChange({ allergies })}
-          suggestions={ALLERGY_SUGGESTIONS}
-          value={values.allergies ?? []}
-        />
-      </Field>
-
-      <Field label="Medicines" testID="field-medicines">
-        <TagInput
-          label="Medicine"
-          onChange={(medicines) => onChange({ medicines })}
-          suggestions={[]}
-          value={values.medicines ?? []}
-        />
-      </Field>
-
-      <Field label="Vaccination notes" testID="field-vaccines">
-        <TextField
-          accessibilityLabel="Vaccination notes"
-          multiline
-          onChangeText={(vaccines) => onChange({ vaccines })}
-          value={values.vaccines ?? ''}
-        />
-      </Field>
-
       {kind === 'Adult' ? (
-        <Field hint="Tap any that run in their family." label="Runs in the family" testID="field-familyFlags">
+        <Field hint={words.runsHint} label={words.runs} testID="field-familyFlags">
           <Chips>
             {FAMILY_FLAGS.map((flag) => (
               <Chip
                 key={flag}
-                label={capitalised(flag)}
+                label={conditionLabel(flag, lang)}
                 onPress={() => onChange({ familyFlags: toggled(familyFlags, flag) })}
                 selected={familyFlags.includes(flag)}
+                tone="kin"
               />
             ))}
           </Chips>
         </Field>
       ) : null}
 
-      <ParentPicker
-        onChange={(ids) => onChange({ parentIds: ids })}
-        options={parentOptions}
-        selected={parentIds}
-      />
-    </ScrollView>
+      {more ? (
+        <>
+          <View style={largeText ? styles.stack : styles.pair}>
+            <Field label={words.height} style={largeText ? null : styles.half} testID="field-height">
+              <TextField accessibilityLabel={words.height} keyboardType="decimal-pad" maxLength={5} onChangeText={(text) => onChange({ height: measure(text) })} value={height} />
+            </Field>
+            <Field label={words.weight} style={largeText ? null : styles.half} testID="field-weight">
+              <TextField accessibilityLabel={words.weight} keyboardType="decimal-pad" maxLength={5} onChangeText={(text) => onChange({ weight: measure(text) })} value={weight} />
+            </Field>
+          </View>
+          <Field label={words.vaccines} testID="field-vaccines">
+            <TextField accessibilityLabel={words.vaccines} multiline onChangeText={(text) => onChange({ vaccines: text })} value={vaccines} />
+          </Field>
+        </>
+      ) : (
+        <Button label={words.more} hint={words.moreHint} onPress={() => setMore(true)} variant="secondary" />
+      )}
+    </FormScroll>
   );
-}
+});
 
 const styles = StyleSheet.create({
-  content: {
-    gap: tokens.space[4],
-    paddingHorizontal: tokens.space[3],
-    paddingTop: tokens.space[2],
-    paddingBottom: tokens.space[4],
-  },
   pair: { flexDirection: 'row', gap: tokens.space[2] },
+  stack: { gap: tokens.space[4] },
   half: { flex: 1 },
 });

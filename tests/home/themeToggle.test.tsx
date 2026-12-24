@@ -1,4 +1,4 @@
-// The Home light/dark switch: a sun or moon button at the right of the wordmark. Real theme, toast
+// The Home light/dark switch: a sun or moon button beside the wordmark. Real theme, toast
 // and a real in-memory database, as in the other screen tests.
 
 import { useEffect } from 'react';
@@ -10,6 +10,7 @@ import type { OpenDb } from '../../src/db/Db';
 import { getSetting } from '../../src/db/settings';
 import { ThemeProvider, useTheme, type ThemeMode } from '../../src/theme/ThemeProvider';
 import { tokens } from '../../src/theme/tokens';
+import { LanguageProvider } from '../../src/i18n';
 import { ToastProvider } from '../../src/ui/Toast';
 import { Text } from '../../src/ui/Text';
 import { closeDb, freshDb } from '../screens/currentDb';
@@ -61,9 +62,9 @@ afterEach(async () => {
 });
 
 describe('Home theme switch', () => {
-  it('in dark mode shows a sun button named "Switch to light mode"; pressing it saves appearance=light and the theme becomes light', async () => {
+  it('in dark mode shows a sun button named "Switch to light look"; pressing it saves appearance=light and the theme becomes light', async () => {
     await renderToggle('dark');
-    const button = screen.getByRole('button', { name: 'Switch to light mode' });
+    const button = screen.getByRole('button', { name: 'Switch to light look' });
     expect(screen.getByTestId('theme-toggle-sun')).toBeOnTheScreen();
     expect(screen.queryByTestId('theme-toggle-moon')).not.toBeOnTheScreen();
 
@@ -71,13 +72,13 @@ describe('Home theme switch', () => {
 
     await waitFor(() => expect(screen.getByTestId('probe')).toHaveTextContent('light/light'));
     expect(await getSetting(db, 'appearance')).toBe('light');
-    expect(screen.getByRole('button', { name: 'Switch to dark mode' })).toBeOnTheScreen();
+    expect(screen.getByRole('button', { name: 'Switch to dark look' })).toBeOnTheScreen();
   });
 
-  it('in light mode shows a moon button named "Switch to dark mode"', async () => {
+  it('in light mode shows a moon button named "Switch to dark look"', async () => {
     await renderToggle('light');
 
-    expect(screen.getByRole('button', { name: 'Switch to dark mode' })).toBeOnTheScreen();
+    expect(screen.getByRole('button', { name: 'Switch to dark look' })).toBeOnTheScreen();
     expect(screen.getByTestId('theme-toggle-moon')).toBeOnTheScreen();
     expect(screen.queryByTestId('theme-toggle-sun')).not.toBeOnTheScreen();
   });
@@ -86,7 +87,7 @@ describe('Home theme switch', () => {
     await renderToggle('system');
     expect(screen.getByTestId('probe')).toHaveTextContent('dark/system');
 
-    await fireEvent.press(screen.getByRole('button', { name: 'Switch to light mode' }));
+    await fireEvent.press(screen.getByRole('button', { name: 'Switch to light look' }));
 
     await waitFor(() => expect(screen.getByTestId('probe')).toHaveTextContent('light/light'));
     expect(await getSetting(db, 'appearance')).toBe('light');
@@ -96,16 +97,30 @@ describe('Home theme switch', () => {
     await renderToggle('dark');
     jest.spyOn(db, 'run').mockRejectedValue(new Error('disk full'));
 
-    await fireEvent.press(screen.getByRole('button', { name: 'Switch to light mode' }));
+    await fireEvent.press(screen.getByRole('button', { name: 'Switch to light look' }));
 
-    expect(await screen.findByText('Could not save your choice. Please try again.')).toBeOnTheScreen();
+    expect(await screen.findByText('Your choice was not saved. Please try again.')).toBeOnTheScreen();
     expect(screen.getByTestId('probe')).toHaveTextContent('dark/dark');
+  });
+
+  it('says what it does in the language of the app', async () => {
+    await render(
+      <LanguageProvider initialLang="Hindi">
+        <ThemeProvider initialMode="dark">
+          <ToastProvider>
+            <ThemeToggle />
+          </ToastProvider>
+        </ThemeProvider>
+      </LanguageProvider>,
+    );
+
+    expect(screen.getByRole('button', { name: 'हल्के रंग में बदलें' })).toBeOnTheScreen();
   });
 
   it('the button is at least tokens.touch square', async () => {
     await renderToggle('dark');
 
-    const style = StyleSheet.flatten(screen.getByRole('button', { name: 'Switch to light mode' }).props.style);
+    const style = StyleSheet.flatten(screen.getByRole('button', { name: 'Switch to light look' }).props.style);
 
     expect(style.width).toBe(tokens.touch);
     expect(style.height).toBe(tokens.touch);
@@ -115,7 +130,7 @@ describe('Home theme switch', () => {
     await renderToggle('dark', true);
 
     await waitFor(() => {
-      const style = StyleSheet.flatten(screen.getByRole('button', { name: 'Switch to light mode' }).props.style);
+      const style = StyleSheet.flatten(screen.getByRole('button', { name: 'Switch to light look' }).props.style);
       expect(style.width).toBe(tokens.touch + tokens.space[1]);
       expect(style.height).toBe(tokens.touch + tokens.space[1]);
     });

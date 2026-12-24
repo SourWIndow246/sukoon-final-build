@@ -1,74 +1,80 @@
-import { Pressable, StyleSheet } from 'react-native';
-import Animated from 'react-native-reanimated';
-import { Check, Users } from 'lucide-react-native';
+import type { ReactNode } from 'react';
+import { StyleSheet, View, useWindowDimensions } from 'react-native';
 
 import { useTheme } from '../theme/ThemeProvider';
-import { tokens } from '../theme/tokens';
-import { FaceAvatar } from '../ui/FaceAvatar';
-import { usePressScale } from '../ui/motion';
+import { leafCorner, tokens } from '../theme/tokens';
+import { tick } from '../ui/haptics';
+import { CheckIcon } from '../ui/icons';
+import { PressableScale } from '../ui/PressableScale';
 import { Text } from '../ui/Text';
 
 type FaceChipProps = {
   label: string;
-  /** The person's face. Leave it out for the chip that means everyone. */
-  face?: number;
+  /** A face, a few faces or a lamp, before the words. Decoration: the label says it all. */
+  picture: ReactNode;
   selected: boolean;
   onPress: () => void;
 };
 
-const AnimatedPressable = Animated.createAnimatedComponent(Pressable);
-
-const ICON_SIZE = tokens.space[3];
-// FaceAvatar draws cleanly from 40 dp; with a little padding above and below, the chip stays 48 dp.
-const FACE_SIZE = tokens.touch - tokens.space[1];
 const LONGEST_NAME = tokens.touch * 3;
 
 /**
- * A pill with a small face and a name, for choosing whose check-ins to see. The chosen one fills
- * and gains a tick, so colour is not the only cue (the same as the kit's Chip).
+ * A choice with a picture on it, for narrowing the list. The chosen one fills, and a tick sits on the
+ * corner of its picture, so colour is not the only cue and choosing never changes a chip's width. With large
+ * text a chip may be as wide as the page and as tall as its words, so no name is cut.
  */
-export function FaceChip({ label, face, selected, onPress }: FaceChipProps) {
-  const { c } = useTheme();
-  const press = usePressScale(false);
-  const labelColor = selected ? c.onPrimary : c.text;
+export function FaceChip({ label, picture, selected, onPress }: FaceChipProps) {
+  const { c, icon, easyReading, largeText } = useTheme();
+  const { width } = useWindowDimensions();
   const look = selected
     ? { backgroundColor: c.primary, borderColor: c.primary }
-    : { backgroundColor: c.surface, borderColor: c.textMuted };
+    : { backgroundColor: c.surface, borderColor: c.outline };
 
   return (
-    <AnimatedPressable
+    <PressableScale
       accessibilityRole="button"
       accessibilityLabel={label}
       accessibilityState={{ selected }}
-      onPress={onPress}
-      onPressIn={press.onPressIn}
-      onPressOut={press.onPressOut}
-      style={[styles.chip, look, press.style]}
+      onPress={() => {
+        tick();
+        onPress();
+      }}
+      style={[styles.chip, easyReading && styles.tall, largeText && { maxWidth: width - 2 * tokens.space[3] }, look]}
     >
-      {selected ? <Check color={labelColor} size={ICON_SIZE} /> : null}
-      {face === undefined ? (
-        <Users color={labelColor} size={ICON_SIZE} />
-      ) : (
-        <FaceAvatar face={face} size={FACE_SIZE} />
-      )}
-      <Text variant="label" numberOfLines={2} style={[styles.label, { color: labelColor }]}>
+      <View>
+        {picture}
+        {selected ? (
+          <View style={[styles.tick, { backgroundColor: c.onPrimary }]} testID="chip-tick">
+            <CheckIcon color={c.primary} size={icon.small} />
+          </View>
+        ) : null}
+      </View>
+      <Text
+        variant="label"
+        numberOfLines={largeText ? undefined : 2}
+        style={[styles.label, !largeText && styles.short, { color: selected ? c.onPrimary : c.text }]}
+      >
         {label}
       </Text>
-    </AnimatedPressable>
+    </PressableScale>
   );
 }
 
 const styles = StyleSheet.create({
   chip: {
-    minHeight: tokens.touch,
+    minHeight: tokens.touch + tokens.space[0],
+    maxWidth: '100%',
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'center',
-    gap: tokens.space[0],
+    gap: tokens.space[1],
     paddingVertical: tokens.space[0],
-    paddingHorizontal: tokens.space[2],
-    borderWidth: tokens.border.hair,
-    borderRadius: tokens.radius.lg,
+    paddingLeft: tokens.space[1],
+    paddingRight: tokens.space[3],
+    borderWidth: tokens.border.strong,
+    ...leafCorner('chip'),
   },
-  label: { maxWidth: LONGEST_NAME },
+  tall: { minHeight: tokens.touch + tokens.space[1] },
+  tick: { position: 'absolute', right: -tokens.space[0], bottom: -tokens.space[0], borderRadius: tokens.radius.sm },
+  label: { flexShrink: 1 },
+  short: { maxWidth: LONGEST_NAME },
 });

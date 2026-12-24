@@ -1,58 +1,99 @@
-import { useEffect, useState } from 'react';
-import { Linking, StyleSheet, View } from 'react-native';
+import { useEffect, useState, type ReactNode } from 'react';
+import { Linking, ScrollView, StyleSheet, useWindowDimensions, View } from 'react-native';
 import { useRouter } from 'expo-router';
 
 import { reportReplyUrl } from '../ai/reportReply';
 import { useDb } from '../db/DbProvider';
-import { CONTACT_EMAIL } from '../legal/links';
 import { getMember } from '../db/members';
 import { getSetting, setSetting } from '../db/settings';
-import { SAVE_FAILED } from '../settings/settingsCopy';
+import { useLang } from '../i18n';
+import { CONTACT_EMAIL } from '../legal/links';
+import { EmergencyCall } from '../result/RedActions';
 import { tokens } from '../theme/tokens';
+import { Foliage } from '../ui/art';
 import { Button } from '../ui/Button';
+import { RetryIcon } from '../ui/icons';
 import { KeyboardAware } from '../ui/KeyboardAware';
 import { Screen } from '../ui/Screen';
 import { Text } from '../ui/Text';
 import { useToast } from '../ui/Toast';
+import { TypingDots } from '../ui/TypingDots';
+import { useOpenOnce } from '../ui/useOpenOnce';
 import { useReadAloud } from '../voice/useReadAloud';
-import { VOICE_TYPING_NOTE, noVoiceLine } from '../voice/voiceCopy';
+import { noVoiceLine } from '../voice/voiceCopy';
 import { firstVoiceUse } from '../voice/voiceNotice';
 import { AiConsentSheet } from './AiConsentSheet';
 import { ChatHeader } from './ChatHeader';
 import { ChatThread } from './ChatThread';
-import { AiBanner, PracticeBanner } from './PracticeBanner';
 import { ResumePrompt } from './ResumePrompt';
 import { makeEngine, needsAiConsent } from './engineChoice';
+import {
+  backLabel,
+  chatDidNotOpen,
+  choiceNotSaved,
+  noEmailApp,
+  personNotFound,
+  readingAloud,
+  tryAgain,
+  writingLabel,
+} from './chatCopy';
 import { useCareChat } from './useCareChat';
 
 type ProblemProps = { title: string; onBack: () => void; onRetry?: () => void; retrying?: boolean };
 
-/** A plain message and the way out, for a chat that cannot open. */
+/** A plain message and the ways out, for a chat that cannot open: also for someone who cannot wait. */
 function Problem({ title, onBack, onRetry, retrying = false }: ProblemProps) {
+  const lang = useLang();
   return (
     <Screen>
-      <View style={styles.problem}>
+      <ScrollView contentContainerStyle={styles.problem}>
         <Text variant="title" accessibilityRole="header">
           {title}
         </Text>
         {onRetry === undefined ? null : (
-          <Button label="Try again" variant="secondary" loading={retrying} onPress={onRetry} />
+          <Button label={tryAgain(lang)} icon={RetryIcon} loading={retrying} onPress={onRetry} />
         )}
-        <Button label="Back" onPress={onBack} />
-      </View>
+        <Button label={backLabel(lang)} variant={onRetry === undefined ? 'primary' : 'secondary'} onPress={onBack} />
+        <EmergencyCall lang={lang} />
+      </ScrollView>
     </Screen>
   );
 }
 
+/** Leaves over the top of the page; the header stands in them. */
+const CANOPY = tokens.touch * 2;
+
+/** The page of every chat, opening or open. `bare` leaves out the leaves: nothing decorates a red. */
+function Frame({ bare = false, children }: { bare?: boolean; children: ReactNode }) {
+  const { width } = useWindowDimensions();
+  return (
+    // The composer stays above the keyboard, and the space is given back once the keyboard closes.
+    <KeyboardAware testID="chat-keyboard-avoider">
+      <Screen
+        edges={['top', 'left', 'right']}
+        backdrop={bare ? undefined : <Foliage variant="quiet" width={width} height={CANOPY} />}
+      >
+        {children}
+      </Screen>
+    </KeyboardAware>
+  );
+}
+
+type CareChatProps = { memberId: string; checkinId?: string; close: () => void };
+
 /**
- * The care chat for one family member: a calm interview with a traffic-light box that stays dark
- * until the end. Everything said is saved as it happens, so leaving at any point is safe.
+ * The care chat for one family member: a calm interview under three lanterns that stay dark until the
+ * end. Everything said is saved as it happens, so leaving at any point is safe.
  */
-function CareChat({ memberId, close }: { memberId: string; close: () => void }) {
+function CareChat({ memberId, checkinId, close }: CareChatProps) {
   const router = useRouter();
+  const once = useOpenOnce();
   const db = useDb();
   const toast = useToast();
-  const chat = useCareChat(memberId, makeEngine);
+  const appLang = useLang();
+  // A red that arrives after the person has left this chat brings them to its result.
+  const chat = useCareChat(memberId, makeEngine, checkinId, (id) => router.push(`/result/${encodeURIComponent(id)}`));
+  const { lang, status } = chat;
   // The speaker at the top: off until turned on, and remembered for the next chat.
   const [autoRead, setAutoRead] = useState(false);
   useEffect(() => {
@@ -64,22 +105,29 @@ function CareChat({ memberId, close }: { memberId: string; close: () => void }) 
       alive = false;
     };
   }, [db]);
+  // Nothing is read out into an open microphone. A result is: the text box, and its microphone with it,
+  // go the moment there is one.
+  const [listening, setListening] = useState(false);
   const readAloud = useReadAloud({
-    messages: chat.status === 'chatting' ? chat.messages : [],
+    messages: status === 'chatting' ? chat.messages : [],
     checkinId: chat.checkinId,
-    auto: autoRead,
-    onNoVoice: (locale) => toast.show(noVoiceLine(locale)),
+    auto: autoRead && (!listening || chat.result !== undefined),
+    onNoVoice: (locale) => toast.show(noVoiceLine(locale, lang)),
   });
 
   async function toggleSpeaker() {
     const on = !autoRead;
     setAutoRead(on);
-    if (on) void readAloud.readLatest();
-    else readAloud.stop();
+    if (on) {
+      toast.show(readingAloud(lang));
+      if (!listening) void readAloud.readLatest();
+    } else {
+      readAloud.stop();
+    }
     try {
       await setSetting(db, 'readAloud', on ? 'on' : 'off');
     } catch {
-      toast.show(SAVE_FAILED);
+      toast.show(choiceNotSaved(lang), 'error');
     }
   }
 
@@ -89,16 +137,15 @@ function CareChat({ memberId, close }: { memberId: string; close: () => void }) 
     const latest = [...chat.messages].reverse().find((message) => message.role === 'assistant');
     const result = chat.result ? { light: chat.result.light, heading: chat.result.heading } : undefined;
     Linking.openURL(reportReplyUrl(latest?.text ?? '', result)).catch(() =>
-      toast.show(`No email app found. Write to ${CONTACT_EMAIL}.`),
+      toast.show(noEmailApp(lang, CONTACT_EMAIL), 'error'),
     );
   }
 
-  if (chat.status === 'loading') return <Screen>{null}</Screen>;
-  if (chat.status === 'missing') return <Problem title="We couldn't find this person." onBack={close} />;
-  if (chat.status === 'failed') {
+  if (status === 'missing') return <Problem title={personNotFound(appLang)} onBack={close} />;
+  if (status === 'failed') {
     return (
       <Problem
-        title="Sorry, the chat could not open."
+        title={chatDidNotOpen(appLang)}
         onBack={close}
         onRetry={() => void chat.retry()}
         retrying={chat.busy}
@@ -107,51 +154,60 @@ function CareChat({ memberId, close }: { memberId: string; close: () => void }) 
   }
 
   return (
-    // The composer stays above the keyboard, and the space is given back once the keyboard closes.
-    <KeyboardAware testID="chat-keyboard-avoider">
-      <Screen>
-        <View style={styles.top}>
-          <ChatHeader member={chat.member} lang={chat.lang} onBack={close} speaker={{ on: autoRead, onToggle: () => void toggleSpeaker() }} />
-          {chat.kind === 'ai' ? <AiBanner lang={chat.lang} onReport={reportLatest} /> : <PracticeBanner lang={chat.lang} />}
-        </View>
-        {chat.status === 'resume' && chat.resumable !== null ? (
-          <ResumePrompt
-            complaint={chat.resumable.complaint}
-            startedAt={chat.resumable.startedAt}
-            busy={chat.busy}
-            onContinue={() => void chat.continueLast()}
-            onStartFresh={() => void chat.startFresh()}
-          />
-        ) : (
-          <ChatThread
-            chat={chat}
-            onOpenResult={(checkinId) => router.push(`/result/${encodeURIComponent(checkinId)}`)}
-            onStartNew={() => void chat.startNew()}
-            onNotice={(text) => toast.show(text)}
-            onVoiceStart={() => {
-              // One voice at a time: Sukoon stops reading when the person starts speaking.
-              readAloud.stop();
-              void firstVoiceUse(db).then((first) => first && toast.show(VOICE_TYPING_NOTE));
-            }}
-          />
-        )}
-      </Screen>
-    </KeyboardAware>
+    <Frame bare={chat.result?.light === 'red'}>
+      <ChatHeader
+        member={chat.member}
+        lang={lang}
+        onBack={close}
+        speaker={status === 'chatting' ? { on: autoRead, onToggle: () => void toggleSpeaker() } : undefined}
+      />
+      {status === 'resume' && chat.resumable !== null ? (
+        <ResumePrompt
+          lang={lang}
+          complaint={chat.resumable.complaint}
+          startedAt={chat.resumable.startedAt}
+          busy={chat.busy}
+          onContinue={() => void chat.continueLast()}
+          onStartFresh={() => void chat.startFresh()}
+        />
+      ) : (
+        <ChatThread
+          chat={chat}
+          onOpenResult={(id) => once(() => router.push(`/result/${encodeURIComponent(id)}`))}
+          onStartNew={() => void chat.startNew()}
+          onReport={reportLatest}
+          onListening={setListening}
+          onVoiceStart={() => {
+            // One voice at a time: Sukoon stops reading when the person starts speaking.
+            readAloud.stop();
+            return firstVoiceUse(db);
+          }}
+        />
+      )}
+    </Frame>
   );
 }
 
 /** Before the chat: `asking` while the one-time question about the smart chat is on the screen. */
-type Gate = { step: 'checking' } | { step: 'asking' } | { step: 'open' };
+type Gate = 'checking' | 'asking' | 'open';
+
+type CareChatScreenProps = {
+  memberId: string;
+  /** One unfinished check-in in particular, from a row in History. Without it, the newest is offered. */
+  checkinId?: string;
+};
 
 /**
  * The care chat, behind one question. When the smart (AI) chat could be used and the person has not
  * yet said whether it may be, they are asked first, and nothing is sent anywhere until they allow
  * it. Both answers are saved; either way the chat then opens.
  */
-export function CareChatScreen({ memberId }: { memberId: string }) {
+export function CareChatScreen({ memberId, checkinId }: CareChatScreenProps) {
   const db = useDb();
   const router = useRouter();
-  const [gate, setGate] = useState<Gate>({ step: 'checking' });
+  const once = useOpenOnce();
+  const lang = useLang();
+  const [gate, setGate] = useState<Gate>('checking');
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -161,18 +217,18 @@ export function CareChatScreen({ memberId }: { memberId: string }) {
       if (alive) setGate(next);
     };
     (async () => {
-      if (!(await needsAiConsent(db))) return settle({ step: 'open' });
-      // A missing person needs no question: the chat says so.
+      if (!(await needsAiConsent(db))) return settle('open');
+      // A missing person needs no question: the chat says so. Nor does one who has died: nothing is sent.
       const member = await getMember(db, memberId);
-      settle(member === null ? { step: 'open' } : { step: 'asking' });
-    })().catch(() => settle({ step: 'open' })); // unreadable: the chat decides, and without the answer it is the practice chat
+      settle(member === null || member.passedAway ? 'open' : 'asking');
+    })().catch(() => settle('open')); // unreadable: the chat decides, and without the answer it is the practice chat
     return () => {
       alive = false;
     };
   }, [db, memberId]);
 
   // Normally there is a screen underneath to return to; a link straight to the chat has none.
-  const close = () => (router.canGoBack() ? router.back() : router.replace('/(tabs)/family'));
+  const close = () => once(() => (router.canGoBack() ? router.back() : router.replace('/(tabs)/family')));
 
   async function answer(choice: 'on' | 'off') {
     setSaving(true);
@@ -182,28 +238,41 @@ export function CareChatScreen({ memberId }: { memberId: string }) {
     } catch {
       setSaving(false);
       // Declining sends nothing, so it can go on unsaved (and will be asked again). Allowing cannot.
-      if (choice === 'on') return setError(SAVE_FAILED);
+      if (choice === 'on') return setError(choiceNotSaved(lang));
     }
     setSaving(false);
-    setGate({ step: 'open' });
+    setGate('open');
   }
 
-  if (gate.step === 'open') return <CareChat memberId={memberId} close={close} />;
   return (
-    <Screen>
+    <>
+      {gate === 'open' ? (
+        <CareChat memberId={memberId} checkinId={checkinId} close={close} />
+      ) : (
+        <Frame>
+          <ChatHeader member={null} lang={lang} onBack={close} />
+          {gate === 'checking' ? (
+            <View style={styles.opening}>
+              <TypingDots label={writingLabel(lang)} />
+            </View>
+          ) : null}
+        </Frame>
+      )}
+      {/* Beside the chat, not in place of it, so that it slides away over the chat that is opening. */}
       <AiConsentSheet
-        visible={gate.step === 'asking'}
+        visible={gate === 'asking'}
+        lang={lang}
         busy={saving}
         error={error}
         onAllow={() => void answer('on')}
         onDecline={() => void answer('off')}
         onDismiss={close}
       />
-    </Screen>
+    </>
   );
 }
 
 const styles = StyleSheet.create({
-  top: { gap: tokens.space[1], marginBottom: tokens.space[2] },
-  problem: { gap: tokens.space[3] },
+  problem: { gap: tokens.space[2], paddingBottom: tokens.space[4] },
+  opening: { paddingTop: tokens.space[4] },
 });

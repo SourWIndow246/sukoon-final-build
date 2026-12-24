@@ -1,16 +1,19 @@
 // Who is signed in, and what a screen can do about it: ask for an emailed code, check the code,
 // sign in with Google (when this build offers it), sign out, and delete the account. Every error
-// thrown from here is already plain words a screen can show as it is.
+// thrown from here is an AuthProblem, which `authProblemWords` puts in the app's language.
 
-import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { AppState } from 'react-native';
 import type { SupabaseClient } from '@supabase/supabase-js';
 
 import { forgetAccountOnPhone } from '../account/forgetOnPhone';
+import { sweepPickerCache } from '../prescriptions/photos';
+import { AuthProblem, type AuthProblemCode } from './authCopy';
+import { storeCodeSent } from './codeSent';
 import { clearGoogleCredentialState, isGoogleSignInAvailable, requestGoogleCredential } from './googleSignIn';
 import { isCode, isEmail, normaliseCode, normaliseEmail } from './emailRules';
 import { secureStorage } from './secureStorage';
-import { AUTH_STORAGE_KEY, NOT_SET_UP_MESSAGE, getSupabase, readCachedUserId } from './supabase';
+import { AUTH_STORAGE_KEY, getSupabase, readCachedUserId, savedTokenHasRunOut } from './supabase';
 
 export type SessionState = {
   /** The signed-in account's id, or null when nobody is signed in. */
@@ -34,38 +37,25 @@ export type SessionState = {
   deleteAccount(): Promise<void>;
 };
 
-const NO_SIGNAL = "Couldn't reach the server. Check your internet and try again.";
-const TOO_MANY = 'Too many tries. Please wait a minute, then try again.';
-const BAD_EMAIL = "That email doesn't look right. Check it and try again.";
-const BAD_CODE = 'Enter the full code from your email.';
-const WRONG_CODE = "That code didn't work. Check it, or ask for a new one.";
-const SEND_FAILED = "Couldn't send the code. Please try again.";
-const VERIFY_FAILED = "Couldn't sign you in. Please try again.";
-const DELETE_FAILED = "Couldn't delete your account. Please try again.";
-const NO_GOOGLE_ACCOUNT_MESSAGE =
-  "There's no Google account on this phone. Add one in your phone's Settings, or use email instead.";
-const GOOGLE_FAILED = "Couldn't sign in with Google. Please try again, or use email instead.";
-const SIGN_IN_AGAIN = 'Please log out and sign in again, then delete your account.';
-
-/** Supabase's error in words a person can act on; raw server wording never reaches the screen. */
-function plainMessage(error: unknown, step: 'send' | 'verify' | 'google'): string {
+/** Supabase's error as a problem a person can act on; raw server wording never reaches the screen. */
+function problemOf(error: unknown, step: 'send' | 'verify' | 'google'): AuthProblemCode {
   const { name, status, code } = (typeof error === 'object' && error !== null ? error : {}) as {
     name?: string;
     status?: number;
     code?: string;
   };
-  if (step === 'google' && code === 'ERR_NO_GOOGLE_ACCOUNT') return NO_GOOGLE_ACCOUNT_MESSAGE;
-  if (name === 'AuthRetryableFetchError') return NO_SIGNAL;
-  if (status === 429 || code === 'over_email_send_rate_limit' || code === 'over_request_rate_limit') return TOO_MANY;
-  if (code === 'otp_disabled' || code === 'email_provider_disabled') return NOT_SET_UP_MESSAGE;
-  if (step === 'google') return code === 'provider_disabled' ? NOT_SET_UP_MESSAGE : GOOGLE_FAILED;
-  if (step === 'send') return code === 'validation_failed' ? BAD_EMAIL : SEND_FAILED;
-  return code === 'otp_expired' || status === 403 ? WRONG_CODE : VERIFY_FAILED;
+  if (step === 'google' && code === 'ERR_NO_GOOGLE_ACCOUNT') return 'noGoogleAccount';
+  if (name === 'AuthRetryableFetchError') return 'noSignal';
+  if (status === 429 || code === 'over_email_send_rate_limit' || code === 'over_request_rate_limit') return 'tooMany';
+  if (code === 'otp_disabled' || code === 'email_provider_disabled') return 'notSetUp';
+  if (step === 'google') return code === 'provider_disabled' ? 'notSetUp' : 'googleFailed';
+  if (step === 'send') return code === 'validation_failed' ? 'badEmail' : 'sendFailed';
+  return code === 'otp_expired' || status === 403 ? 'wrongCode' : 'verifyFailed';
 }
 
 function requireClient(): SupabaseClient {
   const client = getSupabase();
-  if (!client) throw new Error(NOT_SET_UP_MESSAGE);
+  if (!client) throw new AuthProblem('notSetUp');
   return client;
 }
 
@@ -111,6 +101,17 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     };
   }, []);
 
+  // However someone leaves (log out, account deleted, session ended), the camera's copies of their
+  // prescriptions go too.
+  const lastUser = useRef<string | null>(null);
+  useEffect(() => {
+    if (lastUser.current !== null && userId === null) sweepPickerCache(undefined, 0);
+    // The email a code went to is not kept once someone is in, however they got in, nor for whoever has the
+    // phone next. Here and not on the sign-in screen, which is gone as soon as the account starts to open.
+    if (lastUser.current !== userId) void storeCodeSent(null);
+    lastUser.current = userId;
+  }, [userId]);
+
   // Supabase renews the access token on a timer; keep that to the time the app is on screen.
   useEffect(() => {
     const client = getSupabase();
@@ -125,18 +126,18 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   const sendCode = useCallback(async (email: string) => {
     const client = requireClient();
     const address = normaliseEmail(email);
-    if (!isEmail(address)) throw new Error(BAD_EMAIL);
+    if (!isEmail(address)) throw new AuthProblem('badEmail');
     try {
       const { error } = await client.auth.signInWithOtp({ email: address, options: { shouldCreateUser: true } });
       if (error) throw error;
     } catch (error) {
-      throw new Error(plainMessage(error, 'send'));
+      throw new AuthProblem(problemOf(error, 'send'));
     }
   }, []);
 
   const verify = useCallback(async (email: string, code: string) => {
     const client = requireClient();
-    if (!isCode(code)) throw new Error(BAD_CODE);
+    if (!isCode(code)) throw new AuthProblem('shortCode');
     let signedInId: string;
     try {
       const { data, error } = await client.auth.verifyOtp({
@@ -148,7 +149,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       if (!data.session) throw new Error('The code was accepted but no session came back.');
       signedInId = data.session.user.id;
     } catch (error) {
-      throw new Error(plainMessage(error, 'verify'));
+      throw new AuthProblem(problemOf(error, 'verify'));
     }
     setUserId(signedInId);
   }, []);
@@ -170,16 +171,22 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       if (!data.session) throw new Error('Google was accepted but no session came back.');
       signedInId = data.session.user.id;
     } catch (error) {
-      throw new Error(plainMessage(error, 'google'));
+      throw new AuthProblem(problemOf(error, 'google'));
     }
     setUserId(signedInId);
   }, []);
 
   const signOut = useCallback(async () => {
-    const result = await getSupabase()?.auth.signOut({ scope: 'local' });
-    // Signing out also tells the server, which fails without signal. The person must still be
-    // able to leave, so the saved session is cleared here.
-    if (!result || result.error) await secureStorage.removeItem(AUTH_STORAGE_KEY);
+    if (await savedTokenHasRunOut()) {
+      // Supabase would try to renew it first, for half a minute with no signal. There is nothing left to tell
+      // the server, and a renewal already on its way is dropped once the saved session is gone.
+      await secureStorage.removeItem(AUTH_STORAGE_KEY);
+    } else {
+      const result = await getSupabase()?.auth.signOut({ scope: 'local' });
+      // Signing out also tells the server, which fails without signal. The person must still be
+      // able to leave, so the saved session is cleared here.
+      if (!result || result.error) await secureStorage.removeItem(AUTH_STORAGE_KEY);
+    }
     forgetGoogleAccount();
     setUserId(null);
   }, []);
@@ -187,13 +194,13 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   const deleteAccount = useCallback(async () => {
     const client = requireClient();
     const id = userId;
-    if (id === null) throw new Error(SIGN_IN_AGAIN);
+    if (id === null) throw new AuthProblem('logInAgain');
     // delete-account checks the caller's own token and removes that account, and only that one.
     const { error } = await client.functions.invoke('delete-account', { method: 'POST' });
     if (error) {
       const { name, context } = error as { name?: string; context?: { status?: number } };
-      if (name === 'FunctionsFetchError') throw new Error(NO_SIGNAL);
-      throw new Error(context?.status === 401 ? SIGN_IN_AGAIN : DELETE_FAILED);
+      if (name === 'FunctionsFetchError') throw new AuthProblem('noSignal');
+      throw new AuthProblem(context?.status === 401 ? 'logInAgain' : 'deleteFailed');
     }
     // The account is gone on the server: now this phone's copy of everything, then the session.
     await forgetAccountOnPhone(id);

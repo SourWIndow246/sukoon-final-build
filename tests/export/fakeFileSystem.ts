@@ -14,6 +14,8 @@ export const deleted: string[] = [];
 export const touched: string[] = [];
 /** What is in a file, as the app wrote it (base64 or text), for files the app reads or writes. */
 export const contents = new Map<string, string>();
+/** When a file was last written, in milliseconds, for files whose age matters. */
+export const modified = new Map<string, number>();
 /** URIs that cannot be written (a full disk). */
 export const unwritable = new Set<string>();
 
@@ -27,6 +29,7 @@ export function resetFiles(): void {
   touched.length = 0;
   directories.clear();
   contents.clear();
+  modified.clear();
   unwritable.clear();
   copied.length = 0;
   uncopyable.clear();
@@ -69,6 +72,11 @@ class FakeFile {
 
   get exists(): boolean {
     return files.has(this.uri);
+  }
+
+  /** Milliseconds since 1970, or null when it is not known or there is no such file. */
+  get modificationTime(): number | null {
+    return files.has(this.uri) ? (modified.get(this.uri) ?? null) : null;
   }
 
   /** The last part of the URI, as expo-file-system gives it. */

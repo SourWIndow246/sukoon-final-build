@@ -1,5 +1,6 @@
 // The eight-question practice interview, in English, Hindi and Hinglish.
-// Ported from sukoon-android (src/assessment.mjs); the wording is unchanged.
+// Ported from sukoon-android (src/assessment.mjs). The questions never say "you": the check-in is
+// often about someone else, and an answer about the wrong person would change the light.
 //
 // The practice engine scores answers by the *position* of the chosen option, not by its
 // text, so all three banks must offer the same options in the same order.
@@ -22,8 +23,8 @@ export const questionBanks: Record<Lang, readonly Question[]> = {
       ['None of these', 'Yes · one of these', 'Not sure'],
     ),
     q('When did this start? Did it come on all at once or slowly?'),
-    q('Where do you feel the problem, and what does it feel like?'),
-    q('How bad is it? Can you do your usual daily tasks?', [
+    q('Where is the problem, and what does it feel like?'),
+    q('How bad is it? Are the usual daily tasks still possible?', [
       'Mild · usual activities okay',
       'Moderate · resting more',
       'Severe · cannot manage',
@@ -34,20 +35,20 @@ export const questionBanks: Record<Lang, readonly Question[]> = {
       'Getting worse',
       'Not sure',
     ]),
-    q('Have you noticed anything else, such as a fever or being sick?', [
+    q('Is there anything else, such as fever or vomiting?', [
       'No other symptoms',
       'I will describe them',
       'Not sure',
     ]),
-    q('How are drinking, eating and passing urine compared with usual?', [
+    q('Is eating, drinking and passing urine the same as usual?', [
       'All as usual',
       'Drinking or eating less',
       'Much less urine',
       'Not sure',
     ]),
     q(
-      'Do you have any health problems, take medicines, or have allergies? Tell us about any recent injury, pregnancy or childbirth too.',
-      ['No known additional history', 'I will describe it', 'Not sure'],
+      'Any health problems, medicines or allergies? Tell us about a recent injury, pregnancy or childbirth too.',
+      ['Nothing like that', 'I will describe it', 'Not sure'],
     ),
   ],
   Hindi: [
@@ -57,8 +58,8 @@ export const questionBanks: Record<Lang, readonly Question[]> = {
     ),
     q('यह कब शुरू हुआ? अचानक हुआ या धीरे-धीरे?'),
     q('तकलीफ़ कहाँ है और कैसी लग रही है?'),
-    q('तकलीफ़ कितनी है? क्या रोज़ के काम कर पा रहे हैं?', [
-      'हल्की · काम कर पा रहे हैं',
+    q('तकलीफ़ कितनी है? क्या रोज़ के काम हो पा रहे हैं?', [
+      'हल्की · काम हो पा रहे हैं',
       'थोड़ी ज़्यादा · आराम चाहिए',
       'बहुत ज़्यादा · काम नहीं हो रहे',
     ]),
@@ -68,7 +69,7 @@ export const questionBanks: Record<Lang, readonly Question[]> = {
       'बढ़ रही है',
       'पता नहीं',
     ]),
-    q('इसके अलावा बुखार, उल्टी या कोई और परेशानी है?', ['और कोई परेशानी नहीं', 'बताता हूँ', 'पता नहीं']),
+    q('इसके अलावा बुखार, उल्टी या कोई और परेशानी है?', ['और कोई परेशानी नहीं', 'बताना है', 'पता नहीं']),
     q('खाना, पानी पीना और पेशाब पहले की तरह हो रहा है?', [
       'सब पहले जैसा',
       'खाना या पानी कम है',
@@ -76,8 +77,8 @@ export const questionBanks: Record<Lang, readonly Question[]> = {
       'पता नहीं',
     ]),
     q(
-      'कोई पुरानी बीमारी, दवा या एलर्जी है? हाल की चोट, गर्भ में बच्चा होने या हाल में बच्चा पैदा होने की बात भी बताएँ।',
-      ['ऐसी कोई बात नहीं', 'बताता हूँ', 'पता नहीं'],
+      'कोई पुरानी बीमारी, दवा या एलर्जी है? हाल में चोट लगी हो, प्रेगनेंसी हो या डिलीवरी हुई हो, तो वह भी बताएँ।',
+      ['ऐसी कोई बात नहीं', 'बताना है', 'पता नहीं'],
     ),
   ],
   Hinglish: [
@@ -87,7 +88,7 @@ export const questionBanks: Record<Lang, readonly Question[]> = {
     ),
     q('Yeh kab shuru hua? Achanak hua ya dheere-dheere?'),
     q('Takleef kahan hai aur kaisi lag rahi hai?'),
-    q('Takleef kitni hai? Kya roz ke kaam kar paa rahe hain?', [
+    q('Takleef kitni hai? Kya roz ke kaam ho paa rahe hain?', [
       'Halki · kaam ho rahe hain',
       'Thodi zyada · aaram chahiye',
       'Bahut zyada · kaam nahi ho rahe',
@@ -98,7 +99,7 @@ export const questionBanks: Record<Lang, readonly Question[]> = {
       'Badh rahi hai',
       'Pata nahi',
     ]),
-    q('Iske alawa bukhar, ulti ya koi aur pareshani hai?', ['Aur koi pareshani nahi', 'Batata hoon', 'Pata nahi']),
+    q('Iske alawa bukhar, ulti ya koi aur pareshani hai?', ['Aur koi pareshani nahi', 'Batana hai', 'Pata nahi']),
     q('Khana, paani peena aur peshab pehle ki tarah ho raha hai?', [
       'Sab pehle jaisa',
       'Khana ya paani kam hai',
@@ -106,8 +107,8 @@ export const questionBanks: Record<Lang, readonly Question[]> = {
       'Pata nahi',
     ]),
     q(
-      'Koi purani bimari, dawa ya allergy hai? Haal ki chot, pet mein bachcha hone ya haal mein bachcha paida hone ki baat bhi batayein.',
-      ['Aisi koi baat nahi', 'Batata hoon', 'Pata nahi'],
+      'Koi purani bimari, dawa ya allergy hai? Haal mein chot lagi ho, pregnancy ho ya delivery hui ho, toh woh bhi batayein.',
+      ['Aisi koi baat nahi', 'Batana hai', 'Pata nahi'],
     ),
   ],
 };
@@ -116,17 +117,42 @@ export const questionBanks: Record<Lang, readonly Question[]> = {
 export const QUESTION_COUNT = questionBanks.English.length;
 
 /**
+ * Option texts the app used to show, by question and then option. An unfinished check-in is replayed
+ * from its saved replies, so an answer given in the old words must still be the same option.
+ */
+const OLD_OPTIONS: Record<number, Record<number, readonly string[]>> = {
+  3: { 0: ['हल्की · काम कर पा रहे हैं'] },
+  5: { 1: ['बताता हूँ', 'Batata hoon'] },
+  7: { 0: ['No known additional history'], 1: ['बताता हूँ', 'Batata hoon'] },
+};
+
+const plain = (text: string) => text.trim().toLowerCase();
+
+/** The language of the question bank a tapped answer came from, or null when the text is no bank's option. */
+export function optionLanguage(text: string): Lang | null {
+  const wanted = plain(text);
+  for (const [lang, bank] of Object.entries(questionBanks) as [Lang, readonly Question[]][]) {
+    if (bank.some(({ options }) => options.some((option) => plain(option) === wanted))) return lang;
+  }
+  return null;
+}
+
+/**
  * Which option of question `questionIndex` (0-based) a reply is, or -1 when it is none of them.
  * The reply must equal an option's text exactly, ignoring case and surrounding spaces; an
- * option of any language counts, so the answer is the same however the question was asked.
+ * option of any language counts, so the answer is the same however the question was asked, and so do
+ * the texts an option had before.
  */
 export function findOptionIndex(questionIndex: number, text: string): number {
-  const wanted = text.trim().toLowerCase();
+  const wanted = plain(text);
   if (wanted === '') return -1;
   for (const bank of Object.values(questionBanks)) {
     const options = bank[questionIndex]?.options ?? [];
-    const found = options.findIndex((option) => option.toLowerCase() === wanted);
+    const found = options.findIndex((option) => plain(option) === wanted);
     if (found !== -1) return found;
+  }
+  for (const [index, texts] of Object.entries(OLD_OPTIONS[questionIndex] ?? {})) {
+    if (texts.some((old) => plain(old) === wanted)) return Number(index);
   }
   return -1;
 }

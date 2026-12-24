@@ -2,12 +2,18 @@
 // field they belong to. The session is replaced by a stand-in; the real one is tested elsewhere.
 
 import { act, render, screen, userEvent, within } from '@testing-library/react-native';
-import { StyleSheet } from 'react-native';
+import { BackHandler, StyleSheet } from 'react-native';
 
 import SignIn from '../../app/sign-in';
+import { AuthProblem } from '../../src/auth/authCopy';
+import type { Lang } from '../../src/domain/types';
+import { LanguageProvider } from '../../src/i18n';
 import { ThemeProvider } from '../../src/theme/ThemeProvider';
 import { tokens } from '../../src/theme/tokens';
+import { stored } from '../i18n/fakeSecureStore';
 import { keyboard, onAndroid } from '../ui/keyboardEvents';
+
+jest.mock('expo-secure-store', () => jest.requireActual('../i18n/fakeSecureStore').secureStoreMock);
 
 jest.mock('expo-router', () => {
   const { Text } = jest.requireActual('react-native');
@@ -63,15 +69,26 @@ function deferred() {
   return { promise, resolve, reject };
 }
 
-async function renderSignIn() {
+async function renderSignIn(lang: Lang = 'English') {
   const user = userEvent.setup();
   await render(
-    <ThemeProvider>
-      <SignIn />
-    </ThemeProvider>,
+    <LanguageProvider initialLang={lang}>
+      <ThemeProvider>
+        <SignIn />
+      </ThemeProvider>
+    </LanguageProvider>,
   );
   return user;
 }
+
+/** Makes the 30 seconds after a code was sent go by. */
+async function halfAMinuteLater() {
+  const later = Date.now() + 31_000;
+  jest.spyOn(Date, 'now').mockReturnValue(later);
+  await screen.findByRole('button', { name: 'Send a new code' });
+}
+
+let pressBack: () => unknown;
 
 /** Type an email and press "Send code", leaving the screen on the code step. */
 async function reachCodeStep(user: Awaited<ReturnType<typeof renderSignIn>>, email = '  Papa@Home.In ') {
@@ -79,7 +96,16 @@ async function reachCodeStep(user: Awaited<ReturnType<typeof renderSignIn>>, ema
   await user.press(screen.getByRole('button', { name: 'Send code' }));
 }
 
+afterEach(() => {
+  jest.restoreAllMocks();
+});
+
 beforeEach(() => {
+  stored.clear();
+  jest.spyOn(BackHandler, 'addEventListener').mockImplementation((_name, handler) => {
+    pressBack = () => handler({} as never);
+    return { remove: jest.fn() };
+  });
   mockShake.mockReset();
   mockUserId = null;
   mockGoogleAvailable = false;
@@ -99,12 +125,18 @@ describe('sign-in: already signed in', () => {
 });
 
 describe('sign-in: email step', () => {
-  it('starts with an email field and a "Send code" button that cannot be pressed yet', async () => {
+  it('starts with an email field and a "Send code" button', async () => {
     await renderSignIn();
 
+    expect(screen.getByRole('header', { name: 'Log in' })).toBeOnTheScreen();
     expect(screen.getByLabelText('Email address')).toBeOnTheScreen();
-    expect(screen.getByRole('button', { name: 'Send code' })).toBeDisabled();
-    expect(screen.getByRole('button', { name: 'Send code' })).toHaveStyle({ minHeight: tokens.touch });
+    expect(screen.getByRole('button', { name: 'Send code' })).toBeEnabled();
+  });
+
+  it('says why it asks for an account, and only what is true about the records', async () => {
+    await renderSignIn();
+
+    expect(screen.getByText("Your family's records are saved on this phone, not in your account.")).toBeOnTheScreen();
   });
 
   it('has a plain, visible email field that takes the focus itself', async () => {
@@ -117,17 +149,19 @@ describe('sign-in: email step', () => {
     expect(field).toHaveProp('keyboardType', 'email-address');
     expect(field).not.toHaveStyle({ opacity: tokens.opacity.hidden });
     expect(field).not.toHaveStyle({ position: 'absolute' });
-    expect(field).toHaveStyle({ minHeight: tokens.touch, borderWidth: tokens.border.strong });
+    expect(field).toHaveStyle({ borderWidth: tokens.border.strong });
+    expect(StyleSheet.flatten(field.props.style).minHeight).toBeGreaterThanOrEqual(tokens.touch);
   });
 
-  it('stays disabled for something that is not an email and enables for one that is', async () => {
+  // The button was greyed out until then, with no word about why.
+  it('says what is wrong with something that is not an email, instead of a button that does nothing', async () => {
+    mockSendCode.mockRejectedValue(new AuthProblem('badEmail')); // as the session does, without the network
     const user = await renderSignIn();
 
-    await user.type(screen.getByLabelText('Email address'), 'papa@home');
-    expect(screen.getByRole('button', { name: 'Send code' })).toBeDisabled();
+    await reachCodeStep(user, 'papa@home');
 
-    await user.type(screen.getByLabelText('Email address'), '.in');
-    expect(screen.getByRole('button', { name: 'Send code' })).toBeEnabled();
+    expect(screen.getByRole('alert', { name: "That email doesn't look right. Check it and try again." })).toBeOnTheScreen();
+    expect(screen.getByLabelText('Email address')).toBeOnTheScreen();
   });
 
   it('asks for the code with the email as typed and moves on to the code step', async () => {
@@ -154,7 +188,7 @@ describe('sign-in: email step', () => {
   });
 
   it('shows what went wrong beside the field, and stays on the email step', async () => {
-    mockSendCode.mockRejectedValue(new Error("Couldn't reach the server. Check your internet and try again."));
+    mockSendCode.mockRejectedValue(new AuthProblem('noSignal'));
     const user = await renderSignIn();
 
     await reachCodeStep(user);
@@ -164,7 +198,7 @@ describe('sign-in: email step', () => {
   });
 
   it('clears the error as soon as the email is edited', async () => {
-    mockSendCode.mockRejectedValue(new Error('Too many tries. Please wait a minute, then try again.'));
+    mockSendCode.mockRejectedValue(new AuthProblem('tooMany'));
     const user = await renderSignIn();
     await reachCodeStep(user);
 
@@ -179,6 +213,7 @@ describe('sign-in: email step', () => {
     const user = await renderSignIn();
 
     await reachCodeStep(user);
+    expect(screen.getByRole('button', { name: 'Send code' })).toBeBusy(); // it shows that it is working
     await user.press(screen.getByRole('button', { name: 'Send code' }));
 
     expect(mockSendCode).toHaveBeenCalledTimes(1);
@@ -187,15 +222,15 @@ describe('sign-in: email step', () => {
 });
 
 describe('sign-in: code step', () => {
-  it('cannot sign in until at least six digits are in', async () => {
+  it('asks for the whole code when some of it is missing', async () => {
+    mockVerify.mockRejectedValue(new AuthProblem('shortCode')); // as the session does, without the network
     const user = await renderSignIn();
     await reachCodeStep(user);
 
-    expect(screen.getByRole('button', { name: 'Sign in' })).toBeDisabled();
     await user.type(screen.getByLabelText('Code from your email'), '12345');
-    expect(screen.getByRole('button', { name: 'Sign in' })).toBeDisabled();
-    await user.type(screen.getByLabelText('Code from your email'), '6');
-    expect(screen.getByRole('button', { name: 'Sign in' })).toBeEnabled();
+    await user.press(screen.getByRole('button', { name: 'Log in' }));
+
+    expect(screen.getByRole('alert', { name: 'Enter the full code from your email.' })).toBeOnTheScreen();
   });
 
   it('is one visible number field, not a fixed row of boxes', async () => {
@@ -218,7 +253,7 @@ describe('sign-in: code step', () => {
     expect(field).toHaveStyle({ minHeight: tokens.touch + tokens.space[4] }); // the whole field is the tap target
   });
 
-  it('takes the focus when pressed, and typing 8 digits there enables Sign in', async () => {
+  it('takes the focus when pressed, and 8 digits typed there', async () => {
     const user = await renderSignIn();
     await reachCodeStep(user);
 
@@ -227,7 +262,7 @@ describe('sign-in: code step', () => {
     await user.type(field, '87654321');
 
     expect(field).toHaveProp('value', '87654321');
-    expect(screen.getByRole('button', { name: 'Sign in' })).toBeEnabled();
+    expect(screen.getByRole('button', { name: 'Log in' })).toBeEnabled();
   });
 
   it('lets you type an 8-digit code and press Sign in', async () => {
@@ -236,8 +271,8 @@ describe('sign-in: code step', () => {
 
     await user.type(screen.getByLabelText('Code from your email'), '12345678');
     expect(screen.getByLabelText('Code from your email')).toHaveProp('value', '12345678');
-    expect(screen.getByRole('button', { name: 'Sign in' })).toBeEnabled();
-    await user.press(screen.getByRole('button', { name: 'Sign in' }));
+    expect(screen.getByRole('button', { name: 'Log in' })).toBeEnabled();
+    await user.press(screen.getByRole('button', { name: 'Log in' }));
 
     expect(mockVerify).toHaveBeenCalledWith('  Papa@Home.In ', '12345678');
   });
@@ -257,19 +292,19 @@ describe('sign-in: code step', () => {
     await reachCodeStep(user);
 
     await user.type(screen.getByLabelText('Code from your email'), '123456');
-    await user.press(screen.getByRole('button', { name: 'Sign in' }));
+    await user.press(screen.getByRole('button', { name: 'Log in' }));
 
     expect(mockVerify).toHaveBeenCalledWith('  Papa@Home.In ', '123456');
     expect(screen.getByText('redirected to /')).toBeOnTheScreen();
   });
 
   it('shows a wrong code beside the field, keeps the digits and does not leave', async () => {
-    mockVerify.mockRejectedValue(new Error("That code didn't work. Check it, or ask for a new one."));
+    mockVerify.mockRejectedValue(new AuthProblem('wrongCode'));
     const user = await renderSignIn();
     await reachCodeStep(user);
 
     await user.type(screen.getByLabelText('Code from your email'), '123456');
-    await user.press(screen.getByRole('button', { name: 'Sign in' }));
+    await user.press(screen.getByRole('button', { name: 'Log in' }));
 
     expect(screen.getByText("That code didn't work. Check it, or ask for a new one.")).toBeOnTheScreen();
     expect(screen.getByLabelText('Code from your email')).toHaveProp('value', '123456');
@@ -277,13 +312,13 @@ describe('sign-in: code step', () => {
   });
 
   it('gives the code field one shake when the code is not accepted', async () => {
-    mockVerify.mockRejectedValue(new Error("That code didn't work. Check it, or ask for a new one."));
+    mockVerify.mockRejectedValue(new AuthProblem('wrongCode'));
     const user = await renderSignIn();
     await reachCodeStep(user);
     expect(mockShake).not.toHaveBeenCalled();
 
     await user.type(screen.getByLabelText('Code from your email'), '123456');
-    await user.press(screen.getByRole('button', { name: 'Sign in' }));
+    await user.press(screen.getByRole('button', { name: 'Log in' }));
 
     expect(mockShake).toHaveBeenCalledTimes(1);
   });
@@ -293,6 +328,11 @@ describe('sign-in: code step', () => {
     await reachCodeStep(user);
     mockSendCode.mockClear();
 
+    // Another one at once would only be refused, so it says how long to wait.
+    const waiting = screen.getByRole('button', { name: /^New code in \d+ s$/ });
+    expect(waiting).toBeDisabled();
+
+    await halfAMinuteLater();
     await user.press(screen.getByRole('button', { name: 'Send a new code' }));
 
     expect(mockSendCode).toHaveBeenCalledWith('  Papa@Home.In ');
@@ -307,6 +347,101 @@ describe('sign-in: code step', () => {
 
     expect(screen.getByLabelText('Email address')).toHaveProp('value', '  Papa@Home.In ');
     expect(screen.queryByLabelText('Code from your email')).not.toBeOnTheScreen();
+  });
+
+  it('can be come back to after "Use a different email" by mistake, for the address the code went to', async () => {
+    const user = await renderSignIn();
+    await reachCodeStep(user, 'papa@home.in');
+    await user.press(screen.getByRole('button', { name: 'Use a different email' }));
+    await user.type(screen.getByLabelText('Email address'), 'x');
+
+    await user.press(screen.getByRole('button', { name: 'I already have a code' }));
+    await user.type(screen.getByLabelText('Code from your email'), '123456');
+    await user.press(screen.getByRole('button', { name: 'Log in' }));
+
+    expect(mockVerify).toHaveBeenCalledWith('papa@home.in', '123456');
+    expect(mockSendCode).toHaveBeenCalledTimes(1);
+  });
+
+  it('offers no code before one was sent', async () => {
+    await renderSignIn();
+
+    expect(screen.queryByRole('button', { name: 'I already have a code' })).not.toBeOnTheScreen();
+  });
+});
+
+// Android may close the app while the person is in their mail app.
+describe('sign-in: coming back from the mail app', () => {
+  const MINUTE = 60_000;
+
+  it('opens at the code again, and keeps the address but never the code', async () => {
+    const user = await renderSignIn();
+    await reachCodeStep(user, 'papa@home.in');
+    await user.type(screen.getByLabelText('Code from your email'), '4321');
+    expect([...stored.values()].join()).toContain('papa@home.in');
+    expect([...stored.values()].join()).not.toContain('4321');
+    await screen.unmount();
+
+    mockGoogleAvailable = true;
+    await renderSignIn();
+
+    expect(screen.getByText(/We sent a code to papa@home\.in/)).toBeOnTheScreen();
+    expect(screen.getByLabelText('Code from your email')).toBeOnTheScreen();
+  });
+
+  it('starts from the beginning when that was long ago, and forgets the address', async () => {
+    stored.set('codeSentTo', JSON.stringify({ email: 'papa@home.in', at: Date.now() - 11 * MINUTE }));
+    await renderSignIn();
+
+    expect(screen.getByLabelText('Email address')).toHaveProp('value', '');
+    expect(stored.has('codeSentTo')).toBe(false);
+  });
+
+  // That it is forgotten once someone is in is the session's job: see codeSentForgotten.test.tsx.
+});
+
+describe("sign-in: the phone's Back button", () => {
+  const goBack = async () => {
+    let used: unknown;
+    await act(async () => {
+      used = pressBack();
+    });
+    return used;
+  };
+
+  it('goes one step back at a time, and leaves the app from the first', async () => {
+    mockGoogleAvailable = true;
+    const user = await renderSignIn();
+    await user.press(screen.getByRole('button', { name: 'Use email instead' }));
+    await reachCodeStep(user);
+
+    expect(await goBack()).toBe(true);
+    expect(screen.getByLabelText('Email address')).toBeOnTheScreen();
+    expect(await goBack()).toBe(true);
+    expect(screen.getByRole('button', { name: 'Continue with Google' })).toBeOnTheScreen();
+    expect(await goBack()).toBe(false);
+  });
+});
+
+describe('sign-in: language', () => {
+  it('is Hindi throughout when that was chosen, problems too', async () => {
+    mockSendCode.mockRejectedValue(new AuthProblem('noSignal'));
+    const user = await renderSignIn('Hindi');
+    expect(screen.getByRole('header', { name: 'लॉग इन करें' })).toBeOnTheScreen();
+
+    await user.type(screen.getByLabelText('ईमेल'), 'papa@home.in');
+    await user.press(screen.getByRole('button', { name: 'कोड भेजें' }));
+
+    expect(screen.getByRole('alert', { name: 'इंटरनेट नहीं मिला। जाँच कर फिर कोशिश करें।' })).toBeOnTheScreen();
+  });
+
+  it('can still be changed here, by someone who chose the wrong one', async () => {
+    const user = await renderSignIn('Hindi');
+
+    await user.press(screen.getByRole('button', { name: 'भाषा बदलें' }));
+    await user.press(screen.getByRole('button', { name: /^English\./ }));
+
+    expect(screen.getByRole('header', { name: 'Log in' })).toBeOnTheScreen();
   });
 });
 
@@ -326,7 +461,7 @@ describe('sign-in: Google', () => {
     await renderSignIn();
 
     expect(googleButton()).toBeOnTheScreen();
-    expect(googleButton()).toHaveStyle({ minHeight: tokens.touch });
+    expect(StyleSheet.flatten(googleButton().props.style).minHeight).toBeGreaterThanOrEqual(tokens.touch);
     expect(screen.getByRole('button', { name: 'Use email instead' })).toBeOnTheScreen();
     expect(screen.getByText('Use your Google account, or get a code by email. No password needed.')).toBeOnTheScreen();
     expect(screen.queryByLabelText('Email address')).not.toBeOnTheScreen();
@@ -347,14 +482,14 @@ describe('sign-in: Google', () => {
     expect(googleButton()).toBeEnabled();
   });
 
-  it('shows a failure under the buttons as an alert', async () => {
+  it('shows a failure as an alert', async () => {
     mockGoogleAvailable = true;
-    mockSignInWithGoogle.mockRejectedValue(new Error("Couldn't sign in with Google. Please try again, or use email instead."));
+    mockSignInWithGoogle.mockRejectedValue(new AuthProblem('googleFailed'));
     const user = await renderSignIn();
 
     await user.press(googleButton());
 
-    expect(screen.getByRole('alert')).toHaveTextContent("Couldn't sign in with Google. Please try again, or use email instead.");
+    expect(screen.getByRole('alert')).toHaveTextContent("Couldn't log in with Google. Please try again, or use email instead.");
     // There is no field on this step, so nothing shakes.
     expect(mockShake).not.toHaveBeenCalled();
   });
@@ -377,7 +512,7 @@ describe('sign-in: Google', () => {
 
     await user.press(screen.getByRole('button', { name: 'Use email instead' }));
     expect(screen.getByLabelText('Email address')).toHaveProp('autoFocus', true);
-    expect(screen.queryByText('Some failure.')).not.toBeOnTheScreen();
+    expect(screen.queryByRole('alert')).not.toBeOnTheScreen();
 
     await user.press(screen.getByRole('button', { name: 'Use Google instead' }));
     expect(googleButton()).toBeOnTheScreen();
@@ -430,7 +565,7 @@ describe('sign-in: keyboard', () => {
     await keyboard.show(320, 800);
 
     expect(height()).toBe(480);
-    expect(within(aware()).getByRole('button', { name: 'Sign in' })).toBeOnTheScreen();
+    expect(within(aware()).getByRole('button', { name: 'Log in' })).toBeOnTheScreen();
     expect(within(aware()).getByLabelText('Code from your email')).toBeOnTheScreen();
     expect(content().justifyContent).toBe('flex-start');
   });

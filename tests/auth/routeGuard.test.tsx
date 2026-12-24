@@ -163,6 +163,6 @@ describe('route guard', () => {
     await renderRouter(routes, { initialUrl: '/' });
 
     await waitFor(() => expect(screen).toHavePathname('/consent'));
-    expect(screen.getByText('I understand')).toBeOnTheScreen();
+    expect(screen.getByText('Choose your language')).toBeOnTheScreen(); // its first question
   });
 });

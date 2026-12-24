@@ -12,9 +12,4 @@ module.exports = {
     '/node_modules/react-native-reanimated/plugin/',
     '/node_modules/@react-native/babel-preset/',
   ],
-  moduleNameMapper: {
-    // lucide-react-native resolves to an ES module under the "react-native" condition, which
-    // Jest cannot load untransformed; its CommonJS build behaves the same.
-    '^lucide-react-native$': '<rootDir>/node_modules/lucide-react-native/dist/cjs/lucide-react-native.js',
-  },
 };

@@ -6,6 +6,7 @@ import { StyleSheet } from 'react-native';
 import { act, render, screen } from '@testing-library/react-native';
 import { getAnimatedStyle } from 'react-native-reanimated';
 
+import { LanguageProvider } from '../../src/i18n';
 import { ThemeProvider, type ThemeMode } from '../../src/theme/ThemeProvider';
 import { tokens } from '../../src/theme/tokens';
 import { Bubble } from '../../src/ui/Bubble';
@@ -66,23 +67,56 @@ describe('Bubble', () => {
     expect(StyleSheet.flatten(screen.getByText('Hello').props.style).color).toBe(tokens.color.dark.text);
   });
 
-  it('puts the person on the right in the primary colour', async () => {
+  it('puts the person on the right in the raised colour', async () => {
     await renderBubble({ role: 'user', text: 'Stomach ache', testID: 'bubble' });
 
     const style = StyleSheet.flatten(screen.getByTestId('bubble').props.style);
     expect(style.alignSelf).toBe('flex-end');
-    expect(style.backgroundColor).toBe(tokens.color.dark.primary);
-    expect(StyleSheet.flatten(screen.getByText('Stomach ache').props.style).color).toBe(
-      tokens.color.dark.onPrimary,
-    );
+    expect(style.backgroundColor).toBe(tokens.color.dark.raised);
+    expect(StyleSheet.flatten(screen.getByText('Stomach ache').props.style).color).toBe(tokens.color.dark.text);
   });
 
   it('follows the light theme too', async () => {
     await renderBubble({ role: 'user', text: 'Hi', testID: 'bubble' }, 'light');
 
     expect(StyleSheet.flatten(screen.getByTestId('bubble').props.style).backgroundColor).toBe(
-      tokens.color.light.primary,
+      tokens.color.light.raised,
     );
+  });
+
+  it('points its one small corner at who said it', async () => {
+    await render(
+      <ThemeProvider>
+        <Bubble role="assistant" text="How bad is it?" testID="theirs" />
+        <Bubble role="user" text="Mild" testID="mine" />
+      </ThemeProvider>,
+    );
+    const { big, small } = tokens.leaf.bubble;
+    expect(screen.getByTestId('theirs')).toHaveStyle({ borderTopLeftRadius: small, borderBottomRightRadius: big });
+    expect(screen.getByTestId('mine')).toHaveStyle({ borderTopLeftRadius: big, borderBottomRightRadius: small });
+  });
+
+  it('says who is speaking in the language of the app', async () => {
+    await render(
+      <LanguageProvider initialLang="Hindi">
+        <ThemeProvider>
+          <Bubble role="user" text="हल्का" />
+        </ThemeProvider>
+      </LanguageProvider>,
+    );
+    expect(screen.getByLabelText('आप: हल्का')).toBeOnTheScreen();
+  });
+
+  it('unfolds in place of the typing dots: there from the first frame, never blank', async () => {
+    await renderBubble({ role: 'assistant', text: 'Hello', unfold: true, testID: 'bubble' });
+    const bubble = screen.getByTestId('bubble');
+    const scale = () => (animatedStyleOf(bubble).transform as { scale: number }[])[0].scale;
+    expect(animatedStyleOf(bubble).opacity).toBeUndefined();
+    expect(scale()).toBeGreaterThan(0.9);
+    expect(scale()).toBeLessThan(1);
+
+    await advance(SETTLE_MS);
+    expect(scale()).toBeCloseTo(1, 5);
   });
 
   it('is named for a screen reader by who said it', async () => {

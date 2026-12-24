@@ -187,7 +187,7 @@ describe('exportMemberReport', () => {
     await exportMemberReport(db, 'mother', now);
 
     const { html } = printToFile.mock.calls[0][0] as { html: string };
-    expect(html).toContain('Weather near you now: 41°C, feels like 44°C.');
+    expect(html).toContain('Weather at the time: 41°C, felt like 44°C.');
   });
 
   it("puts the person's prescriptions in it, newest visit first, and nobody else's", async () => {

@@ -1,32 +1,35 @@
 import { useEffect, useRef, useState } from 'react';
-import { ScanText } from 'lucide-react-native';
 
 import type { RxReading } from '../../supabase/functions/_shared/readPrescription';
-import { AI_RESTING } from '../ai/aiCopy';
 import { isAiLimitError } from '../ai/aiLimit';
 import { aiReachable, localDay, restAiToday } from '../chat/engineChoice';
 import { useDb } from '../db/DbProvider';
 import { getSetting, setSetting } from '../db/settings';
+import { useLang } from '../i18n';
 import { Button } from '../ui/Button';
+import { PrescriptionReadIcon } from '../ui/icons';
 import { Text } from '../ui/Text';
 import { RxConsentSheet } from './RxConsentSheet';
 import { readPrescription } from './rxClient';
-import { RX_CHECK, RX_FAILED, RX_READ, RX_READING } from './rxCopy';
+import { rxCopy } from './rxCopy';
 
 type RxReaderProps = {
   /** The photo attached to the form. */
   photoPath: string;
   /** What was read, for the form to fill in its empty fields. */
   onRead: (reading: RxReading) => void;
+  /** A reading has started or ended, for the line over the photo. */
+  onReading: (reading: boolean) => void;
 };
 
 /**
  * "Read this prescription" under the photo. It shows only when reading could work (the AI can be
- * reached, it is not resting after the daily limit, and the person has not said no), asks the
- * one-time question first, and sends nothing before Allow. Nothing is saved here: the form is
+ * reached, it is not resting after the daily limit, and it is not turned off in Settings), asks until
+ * the person has said Allow once, and sends nothing before that. Nothing is saved here: the form is
  * filled in and the person checks it before Save.
  */
-export function RxReader({ photoPath, onRead }: RxReaderProps) {
+export function RxReader({ photoPath, onRead, onReading }: RxReaderProps) {
+  const words = rxCopy(useLang());
   const db = useDb();
   const [offered, setOffered] = useState(false);
   const [asking, setAsking] = useState(false);
@@ -57,25 +60,29 @@ export function RxReader({ photoPath, onRead }: RxReaderProps) {
     if (busy.current) return;
     busy.current = true;
     setReading(true);
-    setNote(RX_READING);
+    onReading(true);
+    setNote(words.reading);
     const photo = photoPath;
     try {
       const result = await readPrescription(photo);
       if (!mounted.current || currentPhoto.current !== photo) return;
       onRead(result);
-      setNote(RX_CHECK);
+      setNote(words.check);
     } catch (error) {
       if (!mounted.current || currentPhoto.current !== photo) return;
       if (isAiLimitError(error)) {
         await restAiToday(db).catch(() => undefined);
-        setNote(AI_RESTING);
+        setNote(words.resting);
         setOffered(false);
       } else {
-        setNote(RX_FAILED);
+        setNote(words.failed);
       }
     } finally {
       busy.current = false;
-      if (mounted.current) setReading(false);
+      if (mounted.current) {
+        setReading(false);
+        onReading(false);
+      }
     }
   }
 
@@ -85,23 +92,21 @@ export function RxReader({ photoPath, onRead }: RxReaderProps) {
     setAsking(true);
   }
 
-  async function answer(choice: 'on' | 'off') {
+  async function allow() {
     setAsking(false);
-    await setSetting(db, 'rxReading', choice).catch(() => undefined);
-    if (choice === 'on') await read();
-    else setOffered(false);
+    await setSetting(db, 'rxReading', 'on').catch(() => undefined);
+    await read();
   }
 
   return (
     <>
       {offered ? (
-        <Button icon={ScanText} label={RX_READ} loading={reading} onPress={() => void press()} variant="secondary" />
+        <Button icon={PrescriptionReadIcon} label={words.read} loading={reading} onPress={() => void press()} variant="secondary" />
       ) : null}
       {note !== null ? <Text accessibilityLiveRegion="polite">{note}</Text> : null}
       <RxConsentSheet
         visible={asking}
-        onAllow={() => void answer('on')}
-        onDecline={() => void answer('off')}
+        onAllow={() => void allow()}
         onDismiss={() => setAsking(false)}
       />
     </>

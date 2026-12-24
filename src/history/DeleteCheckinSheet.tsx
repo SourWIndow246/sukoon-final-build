@@ -1,27 +1,28 @@
 import { useEffect, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 
+import type { Lang } from '../domain/types';
+import { say } from '../i18n/say';
 import { TextField } from '../member/Field';
 import { tokens } from '../theme/tokens';
 import { Button } from '../ui/Button';
+import { TrashIcon } from '../ui/icons';
 import { Sheet } from '../ui/Sheet';
 import { Text } from '../ui/Text';
-import {
-  DELETE_EXPLAIN,
-  DELETE_FIELD,
-  DELETE_NO,
-  DELETE_TITLE,
-  DELETE_YES,
-} from './historyCopy';
+import { deleteAction, deleteExplain, deleteField, deleteNo, deleteTitle } from './historyCopy';
 
-/** True when the person has typed the word DELETE, in any case, with or without spaces round it. */
+// Any of the three is taken whatever the app speaks, and the ways phones spell the Hindi one.
+const WORDS = ['DELETE', 'HATAO', 'हटाएँ', 'हटाएं', 'हटाये', 'हटाए'].map((word) => word.normalize('NFC'));
+
+/** True when the person has typed the word, in any case, with or without spaces round it. */
 export function isDeleteWord(typed: string): boolean {
-  return typed.trim().toUpperCase() === 'DELETE';
+  return WORDS.includes(typed.trim().normalize('NFC').toUpperCase());
 }
 
 type DeleteCheckinSheetProps = {
   visible: boolean;
-  /** Working on it: the delete button waits. */
+  lang?: Lang;
+  /** Working on it: the delete button waits, and the sheet stays. */
   busy: boolean;
   /** Why it did not work. Shown here, because a toast would sit behind the sheet. */
   error: string | null;
@@ -29,8 +30,8 @@ type DeleteCheckinSheetProps = {
   onCancel: () => void;
 };
 
-/** Asks the person to type DELETE before a check-in and its conversation are removed for good. */
-export function DeleteCheckinSheet({ visible, busy, error, onConfirm, onCancel }: DeleteCheckinSheetProps) {
+/** Asks the person to type the word before a check-in and its conversation are removed for good. */
+export function DeleteCheckinSheet({ visible, lang = 'English', busy, error, onConfirm, onCancel }: DeleteCheckinSheetProps) {
   const [typed, setTyped] = useState('');
 
   // A fresh, empty box each time the sheet opens.
@@ -39,28 +40,39 @@ export function DeleteCheckinSheet({ visible, busy, error, onConfirm, onCancel }
   }, [visible]);
 
   return (
-    <Sheet visible={visible} onClose={onCancel}>
+    <Sheet
+      visible={visible}
+      onClose={onCancel}
+      title={deleteTitle(lang)}
+      closeLabel={say(lang, 'Close', 'बंद करें', 'Band karein')}
+      dismissable={!busy}
+      testID="delete-checkin"
+    >
       <View style={styles.sheet}>
-        <Text variant="label">{DELETE_TITLE}</Text>
-        <Text>{DELETE_EXPLAIN}</Text>
+        <Text>{deleteExplain(lang)}</Text>
+        <Text variant="label">{deleteField(lang)}</Text>
         <TextField
-          accessibilityLabel={DELETE_FIELD}
-          placeholder={DELETE_FIELD}
+          accessibilityLabel={deleteField(lang)}
           value={typed}
           onChangeText={setTyped}
           autoCapitalize="characters"
           autoCorrect={false}
           invalid={error !== null}
         />
-        {error ? <Text accessibilityLiveRegion="polite">{error}</Text> : null}
+        {error ? (
+          <Text variant="label" accessibilityLiveRegion="polite">
+            {error}
+          </Text>
+        ) : null}
         <Button
-          label={DELETE_YES}
+          label={deleteAction(lang)}
           variant="danger"
+          icon={TrashIcon}
           loading={busy}
           disabled={!isDeleteWord(typed)}
           onPress={onConfirm}
         />
-        <Button label={DELETE_NO} variant="secondary" onPress={onCancel} />
+        <Button label={deleteNo(lang)} variant="secondary" disabled={busy} onPress={onCancel} />
       </View>
     </Sheet>
   );

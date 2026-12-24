@@ -1,11 +1,7 @@
 import { StyleSheet, View } from 'react-native';
 
-import {
-  AI_CONSENT_ALLOW,
-  AI_CONSENT_DECLINE,
-  AI_CONSENT_TITLE,
-  aiConsentBody,
-} from '../ai/aiCopy';
+import { aiConsentAllow, aiConsentBody, aiConsentDecline, aiConsentDeclineNote, aiConsentTitle } from '../ai/aiCopy';
+import type { Lang } from '../domain/types';
 import { tokens } from '../theme/tokens';
 import { Button } from '../ui/Button';
 import { Sheet } from '../ui/Sheet';
@@ -13,9 +9,11 @@ import { Text } from '../ui/Text';
 
 type AiConsentSheetProps = {
   visible: boolean;
+  /** The app's language: there is no chat yet to have one. */
+  lang: Lang;
   onAllow: () => void;
   onDecline: () => void;
-  /** Leaving without answering (a tap outside, the back button). Nothing is saved. */
+  /** Leaving without answering (Close, a pull down, a tap outside, the back button). Nothing is saved. */
   onDismiss: () => void;
   /** Saving the answer. */
   busy?: boolean;
@@ -23,12 +21,16 @@ type AiConsentSheetProps = {
   error?: string | null;
 };
 
+/** One sentence to a line: this is a lot to read at once, and every word of it matters. */
+const sentences = (body: string) => body.split(/(?<=[.।])\s+/);
+
 /**
  * The one-time question before the first smart chat: what is sent, to whom, and that it can be
  * changed in Settings. Both answers are the person's to give, and neither is the default.
  */
 export function AiConsentSheet({
   visible,
+  lang,
   onAllow,
   onDecline,
   onDismiss,
@@ -36,15 +38,23 @@ export function AiConsentSheet({
   error = null,
 }: AiConsentSheetProps) {
   return (
-    <Sheet visible={visible} onClose={onDismiss}>
+    <Sheet visible={visible} onClose={onDismiss} title={aiConsentTitle(lang)} dismissable={!busy}>
       <View style={styles.sheet} testID="ai-consent-sheet">
-        <Text variant="title" accessibilityRole="header">
-          {AI_CONSENT_TITLE}
-        </Text>
-        <Text>{aiConsentBody()}</Text>
-        {error ? <Text accessibilityLiveRegion="polite">{error}</Text> : null}
-        <Button label={AI_CONSENT_ALLOW} disabled={busy} onPress={onAllow} />
-        <Button label={AI_CONSENT_DECLINE} variant="secondary" disabled={busy} onPress={onDecline} />
+        {sentences(aiConsentBody(lang)).map((sentence) => (
+          <Text key={sentence}>{sentence}</Text>
+        ))}
+        {error ? (
+          <Text variant="label" accessibilityLiveRegion="polite">
+            {error}
+          </Text>
+        ) : null}
+        <Button label={aiConsentAllow(lang)} variant="secondary" disabled={busy} onPress={onAllow} />
+        <View style={styles.decline}>
+          <Button label={aiConsentDecline(lang)} variant="secondary" disabled={busy} onPress={onDecline} />
+          <Text variant="caption" muted>
+            {aiConsentDeclineNote(lang)}
+          </Text>
+        </View>
       </View>
     </Sheet>
   );
@@ -52,4 +62,5 @@ export function AiConsentSheet({
 
 const styles = StyleSheet.create({
   sheet: { gap: tokens.space[2] },
+  decline: { gap: tokens.space[0] },
 });

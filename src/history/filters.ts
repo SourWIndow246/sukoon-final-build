@@ -1,8 +1,8 @@
 // The colour chips above the list, and the colour each one filters on.
 
 import { lightLabel } from '../domain/lightWords';
-import type { Light } from '../domain/types';
-import { ALL_COLOURS } from './historyCopy';
+import type { Lang, Light } from '../domain/types';
+import { allLights } from './historyCopy';
 
 export type ColourFilter = {
   label: string;
@@ -11,9 +11,9 @@ export type ColourFilter = {
 };
 
 /** All, then green, yellow, red, in the words the rest of the app uses for them. */
-export const COLOUR_FILTERS: readonly ColourFilter[] = [
-  { label: ALL_COLOURS, light: undefined },
-  { label: lightLabel('green', 'English'), light: 'green' },
-  { label: lightLabel('yellow', 'English'), light: 'yellow' },
-  { label: lightLabel('red', 'English'), light: 'red' },
-];
+export function colourFilters(lang: Lang): ColourFilter[] {
+  return [
+    { label: allLights(lang), light: undefined },
+    ...(['green', 'yellow', 'red'] as const).map((light) => ({ label: lightLabel(light, lang), light })),
+  ];
+}

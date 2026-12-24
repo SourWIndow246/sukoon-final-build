@@ -1,91 +1,75 @@
-import { useEffect, useState } from 'react';
-import { StyleSheet, View } from 'react-native';
+import { useCallback, useEffect, useState } from 'react';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 
 import { useDb } from '../../src/db/DbProvider';
-import { getMember, listMembers } from '../../src/db/members';
+import { listMembers } from '../../src/db/members';
+import { getSetting } from '../../src/db/settings';
 import type { Member } from '../../src/domain/types';
+import { useLang } from '../../src/i18n';
+import { personCopy } from '../../src/member/dashboard/personCopy';
 import { MemberEditor } from '../../src/member/MemberEditor';
-import { tokens } from '../../src/theme/tokens';
-import { Button } from '../../src/ui/Button';
-import { Screen } from '../../src/ui/Screen';
-import { Text } from '../../src/ui/Text';
+import { ProblemPage } from '../../src/member/ProblemPage';
+import { isRelativeLink } from '../../src/member/relations';
+import { RetryIcon } from '../../src/ui/icons';
+import { useOpenOnce } from '../../src/ui/useOpenOnce';
 
-type Opening =
-  | { status: 'loading' }
-  | { status: 'failed' }
-  | { status: 'missing' }
-  | { status: 'ready'; existing: Member | null; members: Member[] };
+type Family = { members: Member[]; selfId: string | null };
 
-const LOADING: Opening = { status: 'loading' };
-
-// Opens as a modal over the Family screen. With an `id` it edits that person; without one it adds
-// somebody new. There is no limit on how many.
+// Opens over whichever screen asked for it. With an `id` it edits that person (`step=health` opens on
+// their health); without one it adds somebody new, and `relativeOf` with `link` says beside whom.
 export default function EditMember() {
   const db = useDb();
   const router = useRouter();
-  const params = useLocalSearchParams<{ id?: string | string[] }>();
-  const param = Array.isArray(params.id) ? params.id[0] : params.id;
-  const id = param === undefined || param === '' ? undefined : param;
+  const once = useOpenOnce();
+  const words = personCopy(useLang());
+  const params = useLocalSearchParams<{ id?: string; relativeOf?: string; link?: string; step?: string }>();
+  const id = params.id === '' ? undefined : params.id;
 
-  const [opening, setOpening] = useState<Opening>(LOADING);
+  // Read once, not each time the screen comes back into view: the form is not to change under anybody's hands.
+  const [family, setFamily] = useState<Family | null>(null);
+  const [failed, setFailed] = useState(false);
   // Bumped by "Try again" to read everything once more.
   const [attempt, setAttempt] = useState(0);
-
-  // Normally there is a screen underneath to return to; a link straight to the editor has none.
-  const close = () => (router.canGoBack() ? router.back() : router.replace('/(tabs)/family'));
-
   useEffect(() => {
     let live = true;
-    setOpening(LOADING);
-
-    async function open() {
-      try {
-        const members = await listMembers(db);
-        const existing = id === undefined ? null : await getMember(db, id);
-        if (!live) return;
-
-        if (id !== undefined && existing === null) setOpening({ status: 'missing' });
-        else setOpening({ status: 'ready', existing, members });
-      } catch {
-        if (live) setOpening({ status: 'failed' });
-      }
-    }
-    void open();
-
+    Promise.all([listMembers(db), getSetting(db, 'selfId')]).then(
+      ([members, selfId]) => live && setFamily({ members, selfId }),
+      () => live && setFailed(true),
+    );
     return () => {
       live = false;
     };
-  }, [db, id, attempt]);
+  }, [db, attempt]);
 
-  switch (opening.status) {
-    // Nothing to show yet: not the form, and not a message that might turn out wrong.
-    case 'loading':
-      return null;
-    case 'missing':
-      return (
-        <Screen>
-          <View style={styles.problem}>
-            <Text variant="title">We couldn't find this person.</Text>
-            <Button label="Back" onPress={close} />
-          </View>
-        </Screen>
-      );
-    case 'failed':
-      return (
-        <Screen>
-          <View style={styles.problem}>
-            <Text variant="title">We could not open this page.</Text>
-            <Button label="Try again" variant="secondary" onPress={() => setAttempt((n) => n + 1)} />
-            <Button label="Back" variant="ghost" onPress={close} />
-          </View>
-        </Screen>
-      );
-    case 'ready':
-      return <MemberEditor existing={opening.existing} members={opening.members} onClose={close} />;
+  // Normally there is a screen underneath to return to; a link straight to the form has none.
+  const close = useCallback(() => once(() => (router.canGoBack() ? router.back() : router.replace('/(tabs)/family'))), [once, router]);
+
+  if (family === null) {
+    if (!failed) return <ProblemPage onBack={close} />;
+    const retry = () => {
+      setFailed(false);
+      setAttempt((n) => n + 1);
+    };
+    return <ProblemPage onBack={close} message={words.failed} action={{ label: words.retry, icon: RetryIcon, press: retry }} />;
   }
-}
 
-const styles = StyleSheet.create({
-  problem: { gap: tokens.space[3] },
-});
+  const { members, selfId } = family;
+  const existing = members.find((m) => m.id === id) ?? null;
+  const base = members.find((m) => m.id === params.relativeOf);
+  if ((id !== undefined && existing === null) || (params.relativeOf !== undefined && base === undefined)) {
+    return <ProblemPage onBack={close} message={words.missing} />;
+  }
+  const beside = existing === null && base !== undefined && isRelativeLink(params.link) ? { base, link: params.link } : null;
+  return (
+    <MemberEditor
+      // A link to another person is another form.
+      key={`${id}-${params.relativeOf}-${params.link}`}
+      existing={existing}
+      members={members}
+      selfId={selfId}
+      beside={beside}
+      startAtHealth={params.step === 'health'}
+      onClose={close}
+    />
+  );
+}

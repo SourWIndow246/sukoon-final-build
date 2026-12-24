@@ -1,6 +1,9 @@
-import { FamilyTree } from '../src/family/FamilyTree';
+import { FamilyScreen } from '../src/family/FamilyScreen';
 
-// The family laid out by generation. Opened from the Family tab.
+/**
+ * The family tree on a page of its own, for a link from somewhere else. `focus` is the id of the
+ * person to open at, and `trace` a condition to show.
+ */
 export default function FamilyTreeRoute() {
-  return <FamilyTree />;
+  return <FamilyScreen />;
 }

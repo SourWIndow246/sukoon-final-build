@@ -12,6 +12,7 @@ import { randomUUID } from 'expo-crypto';
 import { Directory, File, Paths } from 'expo-file-system';
 
 import type { Db } from '../db/Db';
+import { deletePrescription, updatePrescription, type PrescriptionInput } from '../db/prescriptions';
 import { smallerJpeg } from './jpeg';
 
 /** The same ids the account's database is named with (see openDb), so no id can reach outside its folder. */
@@ -76,6 +77,25 @@ export async function sealPhoto(db: Db, path: string): Promise<void> {
   deletePhotos([path]);
 }
 
+/**
+ * Correct a saved prescription, photo and all. A new photo is sealed before the old one is dropped. If
+ * it cannot be sealed now it stays a plain file, which the next sweep seals. Throws, and changes
+ * nothing that was saved, when the correction cannot be stored.
+ */
+export async function editPrescription(db: Db, id: string, p: PrescriptionInput): Promise<void> {
+  if (p.photoPath !== null && (await sealedPhoto(db, p.photoPath)) === null) {
+    await sealPhoto(db, p.photoPath).catch(() => undefined);
+  }
+  const dropped = await updatePrescription(db, id, p);
+  if (dropped !== null) deletePhotos([dropped]);
+}
+
+/** Remove a prescription for good, with its photo wherever that is. */
+export async function removePrescription(db: Db, id: string): Promise<void> {
+  const dropped = await deletePrescription(db, id);
+  if (dropped !== null) deletePhotos([dropped]);
+}
+
 /** The sealed photo's base64 for a prescription's photo path, or null when it is not sealed. */
 export async function sealedPhoto(db: Db, path: string): Promise<string | null> {
   const row = await db.first<{ data: string }>('SELECT data FROM prescription_photos WHERE name = ?', [fileName(path)]);
@@ -119,5 +139,30 @@ export async function sweepPhotos(db: Db, userId: string): Promise<void> {
     }
   } catch {
     // Nothing more to do; the next time the database opens will try again.
+  }
+}
+
+// Where the camera and the resizer put their own copies. They clear up after themselves unless Android
+// closes Sukoon first, which it does on phones with little memory while the camera is open.
+const PICKER_FOLDERS = ['ImagePicker', 'ImageManipulator'];
+const HOUR_MS = 60 * 60 * 1000;
+
+/**
+ * Delete the photos left in those two cache folders for longer than `olderThanMs`. The hour keeps it
+ * off a photo being taken right now; pass 0 at sign-out, when nothing of the account should stay. Never
+ * throws, and needs no database.
+ */
+export function sweepPickerCache(now: Date = new Date(), olderThanMs: number = HOUR_MS): void {
+  for (const name of PICKER_FOLDERS) {
+    try {
+      const folder = new Directory(Paths.cache, name);
+      if (!folder.exists) continue;
+      const left = folder.list().filter((item): item is File => item instanceof File);
+      // A file whose age is not known only goes when everything does.
+      const old = left.filter((file) => olderThanMs === 0 || (file.modificationTime !== null && Math.abs(now.getTime() - file.modificationTime) > olderThanMs));
+      deletePhotos(old.map((file) => file.uri));
+    } catch {
+      // The folder cannot be read; the next opening tries again.
+    }
   }
 }

@@ -113,7 +113,7 @@ describe('the root error boundary', () => {
       fireEvent.press(screen.getByRole('button', { name: 'Try again' }));
     });
 
-    await waitFor(() => expect(screen.getByRole('header', { name: 'Who is not feeling well today?' })).toBeOnTheScreen());
+    await waitFor(() => expect(screen.getByRole('header', { name: 'Our family' })).toBeOnTheScreen());
     expect(screen.queryByText(PROBLEM)).not.toBeOnTheScreen();
     expect(openDb).toHaveBeenCalledTimes(2);
   });
@@ -147,14 +147,14 @@ describe('starting fresh after an unreadable old database', () => {
 
     expect(await screen.findByText(FRESH)).toBeOnTheScreen();
     expect(takeFreshStart).toHaveBeenCalledWith('user-1');
-    expect(screen.getByRole('header', { name: 'Who is not feeling well today?' })).toBeOnTheScreen();
+    expect(screen.getByRole('header', { name: 'Our family' })).toBeOnTheScreen();
   });
 
   it('says nothing when the database opened normally', async () => {
     jest.mocked(openDb).mockResolvedValue(workingDb() as never);
     await renderRouter(routes, { initialUrl: '/(tabs)/family' });
 
-    await waitFor(() => expect(screen.getByRole('header', { name: 'Who is not feeling well today?' })).toBeOnTheScreen());
+    await waitFor(() => expect(screen.getByRole('header', { name: 'Our family' })).toBeOnTheScreen());
     expect(takeFreshStart).toHaveBeenCalledWith('user-1');
     expect(screen.queryByText(FRESH)).not.toBeOnTheScreen();
   });

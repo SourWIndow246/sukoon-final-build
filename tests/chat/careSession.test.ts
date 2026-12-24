@@ -4,12 +4,17 @@
 
 import { AiEngine } from '../../src/ai/AiEngine';
 import {
+  addLateWeather,
   beginCheckin,
+  carryOnInPractice,
   kindOf,
   openCheckin,
   persistReply,
   persistTurn,
   resumeCheckin,
+  saveAnswer,
+  saveEmergency,
+  takeBackAnswer,
   type ResumeOffer,
 } from '../../src/chat/careSession';
 import type { ChatRequest, ModelTurn } from '../../supabase/functions/_shared/careChat';
@@ -213,6 +218,220 @@ describe('persistReply', () => {
   });
 });
 
+describe('a check-in that has its result', () => {
+  const green: EngineTurn = { message: 'Rest.', options: [], answered: 8, expected: 8, result: suggestion('green') };
+  const red: EngineTurn = { message: 'Get help.', options: [], answered: 1, expected: 8, result: suggestion('red') };
+
+  async function finishedWith(turn: EngineTurn) {
+    const id = await startCheckin(db, papa.id, false);
+    await addMessage(db, id, { role: 'user', text: 'cough' });
+    await persistReply(db, id, turn);
+    return id;
+  }
+
+  it('that is red takes nothing more: no reply, no answer, no other result', async () => {
+    const id = await finishedWith(red);
+    const before = await getCheckin(db, id);
+
+    expect(await persistReply(db, id, green)).toBe(false);
+    expect(await persistTurn(db, id, green)).toBe(false);
+    expect(await saveAnswer(db, id, 'better now')).toBe(false);
+    await saveEmergency(db, id, 'worse', red);
+
+    expect(await getCheckin(db, id)).toEqual(before);
+    expect(await messagesFor(db, id)).toHaveLength(2);
+  });
+
+  it('that is green still turns red, and a red is kept even when another reply came first', async () => {
+    const id = await finishedWith(green);
+    expect(await persistReply(db, id, red)).toBe(true);
+    expect((await getCheckin(db, id))?.light).toBe('red');
+
+    const open = await startCheckin(db, papa.id, false);
+    await addMessage(db, open, { role: 'user', text: 'cough' });
+    await addMessage(db, open, { role: 'assistant', text: 'How long?' });
+    expect(await persistReply(db, open, red)).toBe(true);
+    expect((await getCheckin(db, open))?.light).toBe('red');
+  });
+
+  it('that has been deleted makes saving an emergency fail loudly, so the screen can say so', async () => {
+    await expect(saveEmergency(db, 'gone', 'worse', red)).rejects.toThrow();
+  });
+
+  describe('or replaced meanwhile is written again for a red, with what was said', () => {
+    const said = [
+      { role: 'assistant', text: 'What is wrong?' },
+      { role: 'user', text: 'cough' },
+    ] as const;
+    const lost = { memberId: papa.id, practice: true, messages: [...said] };
+
+    it('for an emergency in the person\'s words', async () => {
+      await saveEmergency(db, 'gone', 'worse', red, lost);
+      expect(await getCheckin(db, 'gone')).toMatchObject({ light: 'red', complaint: 'cough', practice: true, memberId: papa.id });
+      expect((await messagesFor(db, 'gone')).map((m) => m.text)).toEqual(['What is wrong?', 'cough', 'worse', 'Get help.']);
+    });
+
+    it('for a red reply, and never for a calmer one', async () => {
+      expect(await persistReply(db, 'calm', green, lost)).toBe(false);
+      expect(await getCheckin(db, 'calm')).toBeNull();
+      expect(await persistReply(db, 'gone', red, lost)).toBe(true);
+      expect((await getCheckin(db, 'gone'))?.light).toBe('red');
+    });
+
+    it('but not for a person who is gone too', async () => {
+      await expect(saveEmergency(db, 'gone', 'worse', red, { ...lost, memberId: 'nobody' })).rejects.toThrow();
+      expect(await getCheckin(db, 'gone')).toBeNull();
+    });
+  });
+});
+
+describe('saveAnswer', () => {
+  it('keeps the first words as the complaint, whatever is said later', async () => {
+    const id = await startCheckin(db, papa.id, false);
+    await saveAnswer(db, id, 'feeling low');
+    await saveAnswer(db, id, 'since Monday');
+    await persistTurn(db, id, { message: 'Q', options: [], answered: 0, expected: 8, complaint: 'since Monday' });
+    expect((await getCheckin(db, id))?.complaint).toBe('feeling low');
+  });
+});
+
+describe('carryOnInPractice', () => {
+  async function smartWith(...said: string[]) {
+    const id = await startCheckin(db, papa.id, false);
+    for (const text of said) await addMessage(db, id, { role: 'user', text });
+    return id;
+  }
+
+  it('gives the practice engine the first words, not answers to other questions', async () => {
+    const from = await smartWith('feeling low', 'since Monday');
+    const session = await carryOnInPractice(db, papa, from, new PracticeEngine(), 'English', null);
+    expect(session.messages.map((m) => m.text).slice(1)).toEqual(['feeling low', questionBanks.English[0].message]);
+    expect((await getCheckin(db, session.checkinId))?.practice).toBe(true);
+  });
+
+  it('ends red when anything said in the smart chat was an emergency', async () => {
+    const from = await smartWith('feeling low', "now he can't breathe");
+    const session = await carryOnInPractice(db, papa, from, new PracticeEngine(), 'English', null);
+    expect(session.turn.result?.light).toBe('red');
+    expect((await getCheckin(db, session.checkinId))?.light).toBe('red');
+  });
+
+  it('leaves no half check-in behind when it fails', async () => {
+    const from = await smartWith('feeling low');
+    const engine = new PracticeEngine();
+    jest.spyOn(engine, 'reply').mockRejectedValue(new Error('boom'));
+    await expect(carryOnInPractice(db, papa, from, engine, 'English', null)).rejects.toThrow('boom');
+    expect((await unfinishedFor(db, papa.id))?.id).toBe(from);
+  });
+});
+
+describe('addLateWeather', () => {
+  it('counts the heat from then on and is stored, so a replay ends the same way', async () => {
+    const engine = new PracticeEngine();
+    const { checkinId } = await beginCheckin(db, papa, engine, 'practice', 'English');
+    for (const text of CALM.slice(0, 3)) await send(engine, checkinId, text);
+    await saveAnswer(db, checkinId, CALM[3]); // said, and not answered yet
+
+    const hot = new PracticeEngine();
+    expect(await addLateWeather(db, { member: papa, checkinId, startLanguage: 'English' }, hot, HOT)).toBe(true);
+    expect((await getCheckin(db, checkinId))?.weather).toEqual(HOT);
+    const turn = await hot.reply(CALM[3]);
+    expect(turn.options).toEqual(questionBanks.English[3].options);
+    await persistReply(db, checkinId, turn);
+    let end = turn;
+    for (const text of CALM.slice(4)) end = await send(hot, checkinId, text);
+    expect(JSON.stringify(end.result)).toContain(heatTip('English'));
+  });
+
+  it("keeps a smart chat's opening line as the person has read it", async () => {
+    const requests: ChatRequest[] = [];
+    const make = () =>
+      new AiEngine(async (req) => {
+        requests.push(req);
+        return { message: 'How long?', options: [], done: false };
+      });
+    const { checkinId, messages } = await beginCheckin(db, papa, make(), 'ai', 'English');
+    await saveAnswer(db, checkinId, 'cough');
+    const engine = make();
+
+    expect(await addLateWeather(db, { member: papa, checkinId, startLanguage: 'English' }, engine, HOT)).toBe(true);
+    expect(requests).toHaveLength(0); // bringing it in sends nothing
+    await engine.reply('cough');
+
+    expect(requests[0].weather).toMatchObject({ feelsLikeC: HOT.feelsLikeC });
+    expect(JSON.stringify(requests[0])).not.toContain(weatherLine(HOT, 'English'));
+    expect(messages).toHaveLength(1);
+  });
+
+  it('leaves alone a check-in that is over or has its weather already', async () => {
+    const engine = new PracticeEngine();
+    const begun = await beginCheckin(db, papa, engine, 'practice', 'English', HOT);
+    const other: Weather = { ...HOT, tempC: 20, feelsLikeC: 20 };
+    const late = (checkinId: string) =>
+      addLateWeather(db, { member: papa, checkinId, startLanguage: 'English' }, new PracticeEngine(), other);
+    expect(await late(begun.checkinId)).toBe(false);
+    expect((await getCheckin(db, begun.checkinId))?.weather).toEqual(HOT);
+
+    const red = await beginCheckin(db, papa, engine, 'practice', 'English');
+    await send(engine, red.checkinId, "he can't breathe");
+    expect(await late(red.checkinId)).toBe(false);
+    expect(await getCheckin(db, red.checkinId)).toMatchObject({ light: 'red', weather: null });
+  });
+});
+
+describe('takeBackAnswer', () => {
+  it('scores what is left as if the answer had never been given, and keeps the dates and the weather', async () => {
+    const engine = new PracticeEngine();
+    const { checkinId } = await beginCheckin(db, papa, engine, 'practice', 'English', HOT);
+    for (const text of CALM.slice(0, 4)) await send(engine, checkinId, text);
+    await send(engine, checkinId, option(3, 2)); // "Severe", by mistake
+    const before = await getCheckin(db, checkinId);
+
+    const again = new PracticeEngine();
+    const back = await takeBackAnswer(db, { member: papa, checkinId, startLanguage: 'English' }, again);
+
+    expect(back?.turn.options).toEqual(questionBanks.English[3].options);
+    expect(await getCheckin(db, back!.checkinId)).toEqual({ ...before, id: back!.checkinId });
+    let end = back!.turn;
+    for (const text of CALM.slice(4)) end = await send(again, back!.checkinId, text);
+    expect(end.result?.light).toBe('green');
+  });
+
+  it('does nothing to a finished check-in or a smart one', async () => {
+    const engine = new PracticeEngine();
+    const { checkinId } = await beginCheckin(db, papa, engine, 'practice', 'English');
+    await send(engine, checkinId, "he can't breathe");
+    expect(await takeBackAnswer(db, { member: papa, checkinId, startLanguage: 'English' }, new PracticeEngine())).toBeNull();
+
+    const smart = await startCheckin(db, papa.id, false);
+    await addMessage(db, smart, { role: 'assistant', text: 'Hello' });
+    await addMessage(db, smart, { role: 'user', text: 'cough' });
+    await addMessage(db, smart, { role: 'assistant', text: 'How long?' });
+    expect(await takeBackAnswer(db, { member: papa, checkinId: smart, startLanguage: 'English' }, new PracticeEngine())).toBeNull();
+  });
+});
+
+describe('the names that must stay on the phone', () => {
+  it("are given to the engine: everyone in the family, and every doctor on this person's prescriptions", async () => {
+    await saveMember(db, member({ id: 'sunita', name: 'Sunita', relation: 'Mother' }));
+    const rx = (visitDate: string, doctor: string) => ({ memberId: 'papa', visitDate, doctor, medicines: [], notes: '', photoPath: null });
+    // An uncommon name on the older one, said without a title: only the list from the database can catch it.
+    await addPrescription(db, rx('2026-08-01', 'Zubeida Qureshi'));
+    await addPrescription(db, rx('2026-10-12', 'Dr Sharma'));
+    const requests: ChatRequest[] = [];
+    const engine = new AiEngine(async (req) => {
+      requests.push(req);
+      return { message: 'How long?', options: [], done: false };
+    });
+    const { checkinId } = await beginCheckin(db, papa, engine, 'ai', 'English');
+
+    await send(engine, checkinId, 'सुनीता says papa coughs, Zubeida ne dekha tha, dr sharma too');
+
+    expect(requests).toHaveLength(1);
+    expect(JSON.stringify(requests)).not.toMatch(/sunita|सुनीता|zubeida|qureshi|sharma/i);
+  });
+});
+
 describe('resumeCheckin', () => {
   it('passes the stored weather, so the replay ends on the same turn', async () => {
     const first = new PracticeEngine();
@@ -373,6 +592,42 @@ describe('openCheckin', () => {
       expect(rows.map((r) => r.id)).toEqual([third.checkinId]);
       expect((await unfinishedFor(db, 'papa'))?.id).toBe(third.checkinId);
     });
+  });
+});
+
+describe('openCheckin about someone who has died', () => {
+  const open = (checkinId?: string) => {
+    const makeEngine = jest.fn((): CareEngine => new PracticeEngine());
+    return openCheckin(db, 'papa', makeEngine, 'practice', async () => HOT, checkinId);
+  };
+  const leave = async (id: string, startedAt: string, text: string) => {
+    await startCheckin(db, 'papa', true, { newId: () => id, now: () => startedAt });
+    await addMessage(db, id, { role: 'assistant', text: 'What is wrong?' });
+    await addMessage(db, id, { role: 'user', text });
+  };
+  const count = async () => (await db.all('SELECT id FROM checkins', [])).length;
+
+  beforeEach(async () => {
+    await leave('older', '2026-10-01T10:00:00.000Z', 'back pain');
+    await leave('newer', '2026-10-20T10:00:00.000Z', 'a cough');
+    await saveMember(db, { ...papa, passedAway: true });
+  });
+
+  it('gives the one asked for, or else the one last left open, to be read only', async () => {
+    expect(await open('older')).toMatchObject({ kind: 'read', session: { checkinId: 'older' } });
+    expect(await open()).toMatchObject({ kind: 'read', session: { checkinId: 'newer' } });
+    expect(await count()).toBe(2);
+  });
+
+  it('shows a finished one with its result', async () => {
+    await finishCheckin(db, 'older', suggestion('green'));
+    expect(await open('older')).toMatchObject({ kind: 'read', session: { turn: { result: { light: 'green' } } } });
+  });
+
+  it('begins nothing when there is nothing to read', async () => {
+    await db.run('DELETE FROM checkins', []);
+    expect(await open()).toEqual({ kind: 'missing' });
+    expect(await count()).toBe(0);
   });
 });
 

@@ -1,30 +1,35 @@
-// The member dashboard: where a tap on a face on the Family screen lands. Runs the real screen
-// under real expo-router navigation with a real in-memory database. The chat, result and editor
-// belong to later steps (and Task 7's editor is stood in for), so those routes are simple
-// stand-ins and the tests check where the dashboard sent the user.
+// One person's page. Runs the real screen under real expo-router navigation with a real in-memory
+// database. The screens it leads to are stand-ins, and the tests check where it sent the person.
 
-import { StyleSheet, Text as NativeText } from 'react-native';
+import { Dimensions, StyleSheet, Text as NativeText } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
-import { fireEvent, screen, waitFor, within } from '@testing-library/react-native';
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react-native';
 
-import Family from '../../app/(tabs)/family';
 import MemberDashboard from '../../app/member/[id]';
-import { finishCheckin, setComplaint, startCheckin } from '../../src/db/checkins';
+import { addMessage, finishCheckin, setComplaint, startCheckin } from '../../src/db/checkins';
 import type { OpenDb } from '../../src/db/Db';
 import { saveMember } from '../../src/db/members';
 import { addPrescription } from '../../src/db/prescriptions';
 import type { Light } from '../../src/domain/types';
-import { CLOSE_PHOTO, PRESCRIPTIONS, openPhotoLabel } from '../../src/prescriptions/prescriptionCopy';
+import { personCopy } from '../../src/member/dashboard/personCopy';
+import { prescriptionCopy } from '../../src/prescriptions/prescriptionCopy';
 import { tokens } from '../../src/theme/tokens';
-import { ids, member, suggestion } from '../db/fixtures';
+import { member, suggestion } from '../db/fixtures';
 import { closeDb, freshDb } from './currentDb';
-import { renderScreens } from './harness';
+import { layoutIn, renderScreens } from './harness';
 
 jest.mock('../../src/db/DbProvider', () => jest.requireActual('./currentDb').dbProviderMock);
+const mockExport = jest.fn();
+jest.mock('../../src/export/exportMemberReport', () => ({
+  ...jest.requireActual('../../src/export/exportMemberReport'),
+  exportMemberReport: (...args: unknown[]) => mockExport(...args),
+}));
+
+const words = personCopy('English');
+const rxWords = prescriptionCopy('English');
+const TITLE = words.doctorTitle;
 
 let db: OpenDb;
-
-const dark = tokens.color.dark;
 
 const dadi = member({
   id: 'dadi',
@@ -71,7 +76,10 @@ async function checkin(
 ): Promise<string> {
   const id = `c-${memberId}-${days}`;
   await startCheckin(db, memberId, practice, { newId: () => id, now: () => daysAgo(days) });
-  if (complaint !== '') await setComplaint(db, id, complaint);
+  if (complaint !== '') {
+    await addMessage(db, id, { role: 'user', text: complaint }, { newId: () => `m-${id}`, now: () => daysAgo(days) });
+    await setComplaint(db, id, complaint);
+  }
   if (light !== null) {
     const ended = { newId: () => id, now: () => daysAgo(Math.max(days - 1, 0)) };
     await finishCheckin(db, id, suggestion(light, { practice }), ended);
@@ -108,8 +116,15 @@ function ResultStandIn() {
   return <NativeText>{`Result stand-in for ${id}`}</NativeText>;
 }
 
+const FamilyStandIn = () => <NativeText>Family stand-in</NativeText>;
+const Other = () => <NativeText>Another screen</NativeText>;
+
 const routes = {
-  '(tabs)/family': Family,
+  '(tabs)/family': FamilyStandIn,
+  '(tabs)/history': Other,
+  'family-tree': Other,
+  'prescription/new': Other,
+  'prescription/[id]': Other,
   'member/[id]': MemberDashboard,
   'member/edit': EditorStandIn,
   'chat/[id]': ChatStandIn,
@@ -118,10 +133,12 @@ const routes = {
 
 async function openDashboard(id = 'papa') {
   await renderScreens(routes, `/member/${id}`);
-  await screen.findByRole('header', { name: 'Health at a glance' });
+  await screen.findByTestId('person-name');
 }
+const press = (name: string | RegExp) => fireEvent.press(screen.getByRole('button', { name }));
 
 beforeEach(async () => {
+  mockExport.mockReset().mockResolvedValue(true);
   db = await freshDb();
   await saveMember(db, dadi);
   await saveMember(db, papa);
@@ -133,69 +150,52 @@ afterEach(async () => {
   await closeDb();
 });
 
-describe('Opening a dashboard', () => {
-  it('opens from a tap on that face on the Family screen', async () => {
-    await renderScreens(routes, '/family');
-
-    await fireEvent.press(await screen.findByRole('button', { name: /^Papa/ }));
-
-    expect(await screen.findByRole('header', { name: 'Health at a glance' })).toBeOnTheScreen();
-    expect(screen).toHavePathname('/member/papa');
-    expect(screen.getByRole('header', { name: 'Papa' })).toBeOnTheScreen();
-  });
-
-  it('shows nothing of the page while the person is still being read', async () => {
-    jest.spyOn(db, 'first').mockReturnValue(new Promise(() => undefined));
+describe('Who the page is about', () => {
+  it('has the way back, and nothing that might turn out wrong, while it is being read', async () => {
+    jest.spyOn(db, 'all').mockReturnValue(new Promise(() => undefined));
     await renderScreens(routes, '/member/papa');
 
-    expect(screen.queryByText('Health at a glance')).not.toBeOnTheScreen();
-    expect(screen.queryByText("We couldn't find this person.")).not.toBeOnTheScreen();
-    expect(screen.queryByText('We could not open this page.')).not.toBeOnTheScreen();
+    expect(screen.getByRole('button', { name: 'Back' })).toBeOnTheScreen();
+    expect(screen.queryByText(TITLE)).not.toBeOnTheScreen();
+    expect(screen.queryByText(words.missing)).not.toBeOnTheScreen();
+    expect(screen.queryByText(words.failed)).not.toBeOnTheScreen();
   });
-});
 
-describe('The header', () => {
-  it('shows a large face, the name, and the age and relation', async () => {
+  it('shows their leaf, name, relation, age and nearest links', async () => {
     await openDashboard();
 
-    const face = screen.getByRole('image', { name: /^Face 3/ });
-    expect(StyleSheet.flatten(face.props.style).width).toBeGreaterThanOrEqual(tokens.touch * 2);
+    expect(within(screen.getByTestId('section-header')).getByTestId('leaf-avatar', { includeHiddenElements: true })).toBeOnTheScreen();
     expect(screen.getByRole('header', { name: 'Papa' })).toBeOnTheScreen();
-    expect(screen.getByText('62 years · Father')).toBeOnTheScreen();
+    expect(screen.getByText('Father, 62 years')).toBeOnTheScreen();
+    expect(screen.getByText('Child of Dadi')).toBeOnTheScreen();
   });
 
-  it('keeps a long name to one line', async () => {
-    const long = 'N'.repeat(70);
+  it('never cuts a long name', async () => {
+    const long = 'Venkatanarasimharajuvaripeta Lakshminarayana';
     await saveMember(db, member({ id: 'long', name: long, age: 40 }));
     await openDashboard('long');
 
-    expect(screen.getByText(long).props.numberOfLines).toBe(1);
+    const name = screen.getByRole('header', { name: long });
+    expect(name.props.numberOfLines).toBeUndefined();
+    // A step smaller than a short name, so that no word of it is broken in two.
+    expect(name).toHaveStyle(StyleSheet.flatten(screen.getByRole('header', { name: TITLE }).props.style));
   });
 
-  it('says "1 year" for a one-year-old, not "1 years"', async () => {
-    await saveMember(db, member({ id: 'baby', name: 'Munni', age: 1, kind: 'Child', relation: 'Daughter' }));
+  it('counts a baby in months', async () => {
+    await saveMember(db, member({ id: 'baby', name: 'Munni', age: 0, ageMonths: 5, kind: 'Child', relation: 'Daughter' }));
     await openDashboard('baby');
 
-    expect(screen.getAllByText('1 year').length).toBeGreaterThan(0);
-    expect(screen.queryByText(/1 years/)).not.toBeOnTheScreen();
+    expect(screen.getByText('Daughter, 5 months')).toBeOnTheScreen();
   });
 
-  it('opens the editor for this person from the Edit button', async () => {
-    await openDashboard();
-
-    await fireEvent.press(screen.getByRole('button', { name: 'Edit' }));
-
-    expect(await screen.findByText('Editor stand-in for papa')).toBeOnTheScreen();
-    expect(screen).toHavePathname('/member/edit');
-    expect(screen).toHaveSearchParams({ id: 'papa' });
-  });
-
-  it('shows what was changed in the editor when the person comes back', async () => {
+  it('opens the form for this person, and shows what was changed on return', async () => {
     await openDashboard();
     expect(screen.getByText('70 kg')).toBeOnTheScreen();
 
-    await fireEvent.press(screen.getByRole('button', { name: 'Edit' }));
-    await fireEvent.press(await screen.findByText('Save changes and go back'));
+    await press('Edit');
+    expect(await screen.findByText('Editor stand-in for papa')).toBeOnTheScreen();
+    expect(screen).toHaveSearchParams({ id: 'papa' });
+    await fireEvent.press(screen.getByText('Save changes and go back'));
 
     expect(await screen.findByRole('header', { name: 'Papa Ji' })).toBeOnTheScreen();
     expect(screen.getByText('68 kg')).toBeOnTheScreen();
@@ -203,140 +203,133 @@ describe('The header', () => {
   });
 });
 
-describe('The care chat hero', () => {
-  it('invites a care chat, with the person named for someone other than "Self"', async () => {
+describe('Starting a care chat', () => {
+  it('opens this person’s chat', async () => {
     await openDashboard();
+    const button = screen.getByRole('button', { name: 'Start a care chat' });
+    expect(button.props.accessibilityHint).toMatch(/Papa/);
+    await fireEvent.press(button);
 
-    expect(screen.getByRole('header', { name: 'Not feeling quite like yourself?' })).toBeOnTheScreen();
-    expect(screen.getByText("Let's understand what Papa is feeling.")).toBeOnTheScreen();
+    expect(await screen.findByText('Chat stand-in for papa')).toBeOnTheScreen();
   });
 
   it('does not talk about the person in the third person on their own page', async () => {
-    await saveMember(db, member({ id: 'me', name: 'Surya', age: 33, relation: 'Self' }));
+    await saveMember(db, member({ id: 'me', name: 'Asha', age: 33, relation: 'Self' }));
     await openDashboard('me');
 
-    expect(screen.getByRole('header', { name: 'Not feeling quite like yourself?' })).toBeOnTheScreen();
-    expect(screen.queryByText(/Let's understand what/)).not.toBeOnTheScreen();
-    expect(screen.getByText('Sukoon will ask a few simple questions.')).toBeOnTheScreen();
-  });
-
-  it('starts a care chat for this person', async () => {
-    await openDashboard();
-
-    await fireEvent.press(screen.getByRole('button', { name: 'Start a care chat' }));
-
-    expect(await screen.findByText('Chat stand-in for papa')).toBeOnTheScreen();
-    expect(screen).toHavePathname('/chat/papa');
-  });
-
-  it('is a hero card, with its button made for the hero panel', async () => {
-    await openDashboard();
-
-    const button = screen.getByRole('button', { name: 'Start a care chat' });
-    expect(button).toHaveStyle({ backgroundColor: dark.onHero, borderColor: dark.onHero });
-    expect(screen.getByRole('header', { name: 'Not feeling quite like yourself?' })).toHaveStyle({
-      color: dark.onHero,
-    });
+    expect(screen.getByRole('button', { name: 'Start a care chat' }).props.accessibilityHint).not.toMatch(/Asha/);
   });
 });
 
-describe('Health at a glance', () => {
-  it('shows age, weight, height and blood group', async () => {
-    await openDashboard();
+describe('Someone who has died', () => {
+  it('is in our memory: no chat, no new prescription and nothing for a doctor’s visit, but their health stays', async () => {
+    await saveMember(db, member({ id: 'dada', name: 'Mohan', age: 81, relation: 'Dada', passedAway: true, conditions: ['Diabetes'] }));
+    await openDashboard('dada');
 
-    expect(screen.getByLabelText('Age: 62 years')).toBeOnTheScreen();
-    expect(screen.getByLabelText('Weight: 70 kg')).toBeOnTheScreen();
-    expect(screen.getByLabelText('Height: 172 cm')).toBeOnTheScreen();
-    expect(screen.getByLabelText('Blood group: O+')).toBeOnTheScreen();
-    expect(screen.getByText('70 kg')).toBeOnTheScreen();
-    expect(screen.getByText('172 cm')).toBeOnTheScreen();
-    expect(screen.getByText('O+')).toBeOnTheScreen();
+    expect(screen.getByText('Dada, In our memory')).toBeOnTheScreen();
+    expect(screen.getByText('Lived to 81 years')).toBeOnTheScreen();
+    expect(screen.getByLabelText('Health conditions: Diabetes')).toBeOnTheScreen();
+    expect(screen.getByRole('header', { name: words.memoryTitle })).toBeOnTheScreen();
+    for (const name of ['Start a care chat', rxWords.add, /doctor/i]) expect(screen.queryByRole('button', { name })).toBeNull();
+    expect(screen.queryByText(words.checkins)).toBeNull();
   });
 
-  it('shows a dash for anything missing, which a screen reader hears as "not recorded"', async () => {
-    await openDashboard('plain');
-
-    expect(screen.getByText('35 years')).toBeOnTheScreen();
-    expect(screen.getAllByText('—')).toHaveLength(3);
-    expect(screen.getByLabelText('Weight: not recorded')).toBeOnTheScreen();
-    expect(screen.getByLabelText('Height: not recorded')).toBeOnTheScreen();
-    expect(screen.getByLabelText('Blood group: not recorded')).toBeOnTheScreen();
+  it('says no age when nobody knows it', async () => {
+    await saveMember(db, member({ id: 'dada', name: 'Mohan', age: 75, passedAway: true, ageNotedOn: null }));
+    await openDashboard('dada');
+    expect(screen.queryByText(/75/)).toBeNull();
   });
+});
 
-  it('shows conditions and allergies as chips that are labels, not buttons', async () => {
+describe('If a doctor asks', () => {
+  it('puts blood group, allergies, conditions and medicines together, each heard as one sentence', async () => {
     await openDashboard();
 
-    for (const label of ['Diabetes', 'BP', 'Penicillin']) {
-      expect(screen.getByText(label)).toBeOnTheScreen();
-      expect(screen.queryByRole('button', { name: label })).not.toBeOnTheScreen();
+    expect(screen.getByRole('header', { name: TITLE })).toBeOnTheScreen();
+    for (const label of ['Blood group: O+', 'Allergies: Penicillin', 'Health conditions: Diabetes, BP', 'Medicines, as noted: Metformin, Amlodipine']) {
+      expect(screen.getByLabelText(label)).toBeOnTheScreen();
     }
+    expect(screen.queryByText(words.addRest)).toBeNull();
   });
 
-  it('lists medicines one to a line', async () => {
+  it('says what is not written down is not written down, never "none", and offers to add it', async () => {
+    await saveMember(db, { ...papa, bloodGroup: undefined, allergies: [] });
     await openDashboard();
 
-    expect(screen.getByText('Metformin')).toBeOnTheScreen();
-    expect(screen.getByText('Amlodipine')).toBeOnTheScreen();
+    expect(screen.getByLabelText('Blood group: Not noted yet')).toBeOnTheScreen();
+    expect(screen.getByLabelText('Allergies: Not noted yet')).toBeOnTheScreen();
+    await press(words.addRest);
+    expect(await screen.findByText('Editor stand-in for papa')).toBeOnTheScreen();
+    expect(screen).toHaveSearchParams({ id: 'papa', step: 'health' });
   });
 
-  it('says plainly when there is nothing to list', async () => {
+  it('is one short invitation when nothing is noted at all', async () => {
     await openDashboard('plain');
 
-    expect(screen.getByText('No conditions recorded')).toBeOnTheScreen();
-    expect(screen.getByText('No allergies recorded')).toBeOnTheScreen();
-    expect(screen.getByText('No medicines recorded')).toBeOnTheScreen();
+    expect(screen.getByText(words.nothingNoted)).toBeOnTheScreen();
+    expect(screen.queryByText(words.notNoted)).toBeNull();
+    expect(screen.getByRole('button', { name: words.addHealth })).toBeOnTheScreen();
   });
 
-  it('does not say "none recorded" for a list that has something in it', async () => {
+  it('makes the page for the doctor, and says so when it cannot', async () => {
+    mockExport.mockResolvedValue(false);
     await openDashboard();
+    await press(/doctor/i);
 
-    expect(screen.queryByText('No conditions recorded')).not.toBeOnTheScreen();
-    expect(screen.queryByText('No allergies recorded')).not.toBeOnTheScreen();
-    expect(screen.queryByText('No medicines recorded')).not.toBeOnTheScreen();
+    expect(mockExport).toHaveBeenCalledWith(db, 'papa', expect.any(Date), 'English');
+    expect(await screen.findByText(/could not|couldn/i)).toBeOnTheScreen();
+  });
+
+  it('shows weight, height, gender and vaccination notes further down, and only what there is', async () => {
+    await saveMember(db, { ...papa, vaccines: 'Flu, October 2025' });
+    await openDashboard();
+    for (const label of ['Weight: 70 kg', 'Height: 172 cm', 'Vaccination notes: Flu, October 2025']) {
+      expect(screen.getByLabelText(label)).toBeOnTheScreen();
+    }
+    expect(screen.getByText('Gender: Male')).toBeOnTheScreen();
+  });
+
+  it('has no list of other details for a person with none', async () => {
+    await saveMember(db, { ...plain, gender: 'Unspecified' });
+    await openDashboard('plain');
+    expect(screen.queryByText(words.more)).toBeNull();
+    expect(screen.queryByText('Unspecified')).toBeNull();
   });
 });
 
 describe('Family history', () => {
-  it('warns when a parent has a condition that runs in the family', async () => {
+  const band = () => screen.getByTestId('family-history-banner');
+
+  it('says who it is noted for, as a fact, and never what may happen', async () => {
+    await saveMember(db, { ...dadi, conditions: ['Diabetes'], familyFlags: ['thyroid'] });
     await openDashboard();
 
-    expect(
-      screen.getByText('Family history: watch for early signs of diabetes (Dadi)'),
-    ).toBeOnTheScreen();
+    expect(within(band()).getByLabelText('Diabetes is noted for Dadi.')).toBeOnTheScreen();
+    expect(within(band()).getByText('Tell your doctor about family history.')).toBeOnTheScreen();
+    expect(JSON.stringify(screen.toJSON())).not.toMatch(/risk|chance|watch for|early signs|likely/i);
   });
 
-  it('follows the line back through the grandparents', async () => {
-    await saveMember(db, member({ id: 'nani', name: 'Nani', age: 90, familyFlags: ['diabetes', 'thyroid'] }));
-    await saveMember(db, member({ ...papa, parentIds: ['dadi', 'nani'] }));
+  it('shows the faces it came down through, for the eye only, and leads to the tree', async () => {
     await openDashboard();
 
-    expect(
-      screen.getByText('Family history: watch for early signs of diabetes (Dadi, Nani)'),
-    ).toBeOnTheScreen();
-    expect(screen.getByText('Family history: watch for early signs of thyroid (Nani)')).toBeOnTheScreen();
+    expect(screen.queryByTestId('family-history-faces')).toBeNull(); // hidden from a screen reader
+    expect(screen.getByTestId('family-history-faces', { includeHiddenElements: true })).toBeOnTheScreen();
+    await press(words.seeInTree);
+    expect(await screen.findByText('Another screen')).toBeOnTheScreen();
+    expect(screen).toHavePathname('/family-tree');
+    expect(screen).toHaveSearchParams({ focus: 'papa', trace: 'diabetes' });
   });
 
-  it('shows no banner when nobody above has a flag', async () => {
+  it('is not there when nothing is noted for anybody above', async () => {
     await openDashboard('plain');
-
-    expect(screen.queryByText(/Family history/)).not.toBeOnTheScreen();
-    expect(screen.queryByTestId('family-history-banner')).not.toBeOnTheScreen();
+    expect(screen.queryByTestId('family-history-banner')).toBeNull();
   });
 
-  it('does not count the person\'s own flags as family history', async () => {
+  it('says what was noted on the person’s own form', async () => {
     await saveMember(db, member({ id: 'solo', name: 'Solo', age: 50, familyFlags: ['cancer'] }));
     await openDashboard('solo');
-
-    expect(screen.queryByText(/Family history/)).not.toBeOnTheScreen();
-  });
-});
-
-describe('Records', () => {
-  it('holds a place for documents, which arrive in the next update', async () => {
-    await openDashboard();
-
-    expect(screen.getByRole('header', { name: 'Medical records' })).toBeOnTheScreen();
-    expect(screen.getByText('Scanned reports and documents arrive in the next update.')).toBeOnTheScreen();
+    expect(within(band()).getByText(/Cancer/)).toBeOnTheScreen();
+    expect(screen.queryByRole('button', { name: words.seeInTree })).toBeNull();
   });
 });
 
@@ -349,15 +342,24 @@ describe('Recent check-ins', () => {
     expect(screen.queryByTestId('checkin-row')).not.toBeOnTheScreen();
   });
 
-  it('shows the last five, newest first, and no others', async () => {
-    for (let days = 1; days <= 7; days++) await checkin('papa', days, `Complaint ${days}`, 'green');
+  it('shows the last three, newest first, and the way to the rest', async () => {
+    for (let days = 1; days <= 5; days++) await checkin('papa', days, `Complaint ${days}`, 'green');
     await openDashboard();
 
     const rows = screen.getAllByTestId('checkin-row');
-    expect(rows).toHaveLength(5);
+    expect(rows).toHaveLength(3);
     rows.forEach((row, i) => expect(within(row).getByText(`Complaint ${i + 1}`)).toBeOnTheScreen());
-    expect(screen.queryByText('Complaint 6')).not.toBeOnTheScreen();
-    expect(screen.queryByText('Complaint 7')).not.toBeOnTheScreen();
+
+    await press(words.allCheckins);
+    expect(await screen.findByText('Another screen')).toBeOnTheScreen();
+    expect(screen).toHavePathname('/history');
+    expect(screen).toHaveSearchParams({ memberId: 'papa', at: expect.any(String) });
+  });
+
+  it('does not offer the rest when there is no more', async () => {
+    for (let days = 1; days <= 3; days++) await checkin('papa', days, `Complaint ${days}`, 'green');
+    await openDashboard();
+    expect(screen.queryByRole('button', { name: words.allCheckins })).toBeNull();
   });
 
   it("shows only this person's check-ins", async () => {
@@ -369,29 +371,16 @@ describe('Recent check-ins', () => {
     expect(screen.queryByText('Meera cough')).not.toBeOnTheScreen();
   });
 
-  it('gives each light a coloured dot and its word, so colour is never alone', async () => {
-    await checkin('papa', 1, 'Green one', 'green');
-    await checkin('papa', 2, 'Yellow one', 'yellow');
-    await checkin('papa', 3, 'Red one', 'red');
-    await checkin('papa', 4, 'Open one', null);
+  it('says each result in words beside its lamp, so colour is never alone', async () => {
+    await checkin('papa', 1, 'Yellow one', 'yellow');
+    await checkin('papa', 2, 'Red one', 'red');
+    await checkin('papa', 3, 'Open one', null);
     await openDashboard();
 
-    const [green, yellow, red, open] = screen.getAllByTestId('checkin-row');
-    expect(within(green).getByText('Care at home')).toBeOnTheScreen();
-    expect(within(green).getByTestId('checkin-dot')).toHaveStyle({ backgroundColor: dark.green });
-    expect(within(yellow).getByText('Observe')).toBeOnTheScreen();
-    expect(within(yellow).getByTestId('checkin-dot')).toHaveStyle({ backgroundColor: dark.yellow });
+    const [yellow, red, open] = screen.getAllByTestId('checkin-row');
+    expect(within(yellow).getByText('Watch closely')).toBeOnTheScreen();
     expect(within(red).getByText('Urgent')).toBeOnTheScreen();
-    expect(within(red).getByTestId('checkin-dot')).toHaveStyle({ backgroundColor: dark.red });
     expect(within(open).getByText('Not finished')).toBeOnTheScreen();
-  });
-
-  it('draws an unfinished check-in as an empty ring, not a lamp colour', async () => {
-    await checkin('papa', 1, 'Open one', null);
-    await openDashboard();
-
-    const dot = within(screen.getByTestId('checkin-row')).getByTestId('checkin-dot');
-    expect(dot).toHaveStyle({ backgroundColor: 'transparent', borderColor: dark.textMuted });
   });
 
   it('shows how long ago each began', async () => {
@@ -412,7 +401,7 @@ describe('Recent check-ins', () => {
 
     const row = screen.getByTestId('checkin-row');
     const complaint = within(row).getByText('Fever since morning');
-    expect(complaint.props.numberOfLines).toBe(1);
+    expect(complaint.props.numberOfLines).toBe(2);
     expect(within(row).queryByText(/dry cough/)).not.toBeOnTheScreen();
   });
 
@@ -447,26 +436,28 @@ describe('Recent check-ins', () => {
     const id = await checkin('papa', 3, 'Headache', 'green');
     await openDashboard();
 
-    await fireEvent.press(screen.getByRole('button', { name: /Care at home.*Headache/ }));
+    await fireEvent.press(screen.getByRole('button', { name: /^Care at home, Headache/ }));
 
     expect(await screen.findByText(`Result stand-in for ${id}`)).toBeOnTheScreen();
     expect(screen).toHavePathname(`/result/${id}`);
+    // It is being looked at again, so the lamp does not come on as if it were new.
+    expect(screen).toHaveSearchParams({ id, from: 'history' });
   });
 
   it('names a finished row in words for a screen reader, with a hint', async () => {
     await checkin('papa', 3, 'Headache', 'red');
     await openDashboard();
 
-    const row = screen.getByRole('button', { name: 'Urgent, 3 days ago, AI check-in, Headache' });
+    const row = screen.getByRole('button', { name: 'Urgent, Headache, 3 days ago, AI check-in' });
     expect(row.props.accessibilityHint).toMatch(/result/i);
   });
 
-  it('does not open anything for a check-in that was never finished', async () => {
-    await checkin('papa', 3, 'Headache', null);
+  it('goes back into a check-in that was never finished', async () => {
+    const id = await checkin('papa', 3, 'Headache', null);
     await openDashboard();
-
-    expect(screen.getByText('Not finished')).toBeOnTheScreen();
-    expect(screen.queryByRole('button', { name: /Not finished/ })).not.toBeOnTheScreen();
+    await press(/^Not finished/);
+    expect(await screen.findByText('Chat stand-in for papa')).toBeOnTheScreen();
+    expect(screen).toHaveSearchParams({ id: 'papa', checkin: id });
   });
 
   it('shows a check-in made elsewhere when the page comes back into view', async () => {
@@ -486,60 +477,44 @@ describe('When the person cannot be found', () => {
   it('says so, with a Back button that goes to the Family screen when nothing is behind it', async () => {
     await renderScreens(routes, '/member/ghost');
 
-    expect(await screen.findByRole('header', { name: "We couldn't find this person." })).toBeOnTheScreen();
-    expect(screen.queryByText('Health at a glance')).not.toBeOnTheScreen();
-
-    await fireEvent.press(screen.getByRole('button', { name: 'Back' }));
-
+    expect(await screen.findByRole('header', { name: words.missing })).toBeOnTheScreen();
+    expect(screen.queryByText(TITLE)).not.toBeOnTheScreen();
+    await press('Back');
     await waitFor(() => expect(screen).toHavePathname('/family'));
-  });
-
-  it('goes back to where the person came from when there is somewhere to go back to', async () => {
-    await renderScreens(routes, '/family');
-    await screen.findByRole('button', { name: /^Papa/ });
-    // Papa vanishes between the grid being drawn and the tap.
-    await db.run('DELETE FROM members WHERE id = ?', ['papa']);
-    await fireEvent.press(screen.getByRole('button', { name: /^Papa/ }));
-    await screen.findByText("We couldn't find this person.");
-
-    await fireEvent.press(screen.getByRole('button', { name: 'Back' }));
-
-    await waitFor(() => expect(screen).toHavePathname('/family'));
-    expect(await screen.findByRole('header', { name: 'Who is not feeling well today?' })).toBeOnTheScreen();
   });
 });
 
 describe('When the page cannot be read', () => {
   it('says so, rather than showing a blank page, and tries again on request', async () => {
-    const failing = jest.spyOn(db, 'first').mockRejectedValue(new Error('locked'));
+    const failing = jest.spyOn(db, 'all').mockRejectedValue(new Error('locked'));
     await renderScreens(routes, '/member/papa');
 
-    expect(await screen.findByText('We could not open this page.')).toBeOnTheScreen();
-    expect(screen.queryByText('Health at a glance')).not.toBeOnTheScreen();
+    expect(await screen.findByText(words.failed)).toBeOnTheScreen();
+    expect(screen.queryByText(TITLE)).not.toBeOnTheScreen();
 
     failing.mockRestore();
     await fireEvent.press(screen.getByRole('button', { name: 'Try again' }));
 
-    expect(await screen.findByRole('header', { name: 'Health at a glance' })).toBeOnTheScreen();
-    expect(screen.queryByText('We could not open this page.')).not.toBeOnTheScreen();
+    expect(await screen.findByRole('header', { name: TITLE })).toBeOnTheScreen();
+    expect(screen.queryByText(words.failed)).not.toBeOnTheScreen();
   });
 
   it('shows Try again as busy while it reads again, so a second tap is not needed', async () => {
-    const failing = jest.spyOn(db, 'first').mockRejectedValue(new Error('locked'));
+    const failing = jest.spyOn(db, 'all').mockRejectedValue(new Error('locked'));
     await renderScreens(routes, '/member/papa');
-    await screen.findByText('We could not open this page.');
+    await screen.findByText(words.failed);
     failing.mockReturnValue(new Promise(() => undefined));
 
     await fireEvent.press(screen.getByRole('button', { name: 'Try again' }));
 
     expect(screen.getByRole('button', { name: 'Try again' })).toBeBusy();
-    expect(screen.getByText('We could not open this page.')).toBeOnTheScreen();
+    expect(screen.getByText(words.failed)).toBeOnTheScreen();
   });
 
   it('offers Back as well', async () => {
-    jest.spyOn(db, 'first').mockRejectedValue(new Error('locked'));
+    jest.spyOn(db, 'all').mockRejectedValue(new Error('locked'));
     await renderScreens(routes, '/member/papa');
-    await screen.findByText('We could not open this page.');
+    await screen.findByText(words.failed);
 
     await fireEvent.press(screen.getByRole('button', { name: 'Back' }));
 
@@ -553,14 +528,14 @@ describe('When the page cannot be read', () => {
     await fireEvent.press(screen.getByRole('button', { name: 'Edit' }));
     await fireEvent.press(await screen.findByText('Go back without saving'));
 
-    expect(await screen.findByText("We couldn't refresh this page.")).toBeOnTheScreen();
-    expect(screen.getByRole('header', { name: 'Health at a glance' })).toBeOnTheScreen();
+    expect(await screen.findByText(words.stale)).toBeOnTheScreen();
+    expect(screen.getByRole('header', { name: TITLE })).toBeOnTheScreen();
     expect(screen.getByRole('header', { name: 'Papa' })).toBeOnTheScreen();
 
     failing.mockRestore();
     await fireEvent.press(screen.getByRole('button', { name: 'Try again' }));
 
-    await waitFor(() => expect(screen.queryByText("We couldn't refresh this page.")).not.toBeOnTheScreen());
+    await waitFor(() => expect(screen.queryByText(words.stale)).not.toBeOnTheScreen());
   });
 
   it('shows Try again on that notice as busy while it reads again', async () => {
@@ -568,7 +543,7 @@ describe('When the page cannot be read', () => {
     const failing = jest.spyOn(db, 'all').mockRejectedValue(new Error('locked'));
     await fireEvent.press(screen.getByRole('button', { name: 'Edit' }));
     await fireEvent.press(await screen.findByText('Go back without saving'));
-    await screen.findByText("We couldn't refresh this page.");
+    await screen.findByText(words.stale);
     failing.mockReturnValue(new Promise(() => undefined));
 
     await fireEvent.press(screen.getByRole('button', { name: 'Try again' }));
@@ -581,22 +556,7 @@ describe('When the page cannot be read', () => {
   it('does not show that notice when every read has worked', async () => {
     await openDashboard();
 
-    expect(screen.queryByText("We couldn't refresh this page.")).not.toBeOnTheScreen();
-  });
-});
-
-describe('Health at a glance: gender', () => {
-  it('shows the chosen gender', async () => {
-    await openDashboard();
-    expect(screen.getByLabelText('Gender: Male')).toBeOnTheScreen();
-  });
-
-  it('shows a dash when no gender was chosen, heard as "not recorded"', async () => {
-    await saveMember(db, member({ id: 'nogender', name: 'Papa', age: 54, gender: 'Unspecified' }));
-    await openDashboard('nogender');
-
-    expect(screen.getByLabelText('Gender: not recorded')).toBeOnTheScreen();
-    expect(screen.queryByText('Unspecified')).not.toBeOnTheScreen();
+    expect(screen.queryByText(words.stale)).not.toBeOnTheScreen();
   });
 });
 
@@ -614,16 +574,6 @@ describe('Back', () => {
     expect(tree.indexOf('"testID":"dashboard-back"')).toBeLessThan(tree.indexOf('"testID":"section-header"'));
   });
 
-  it('goes back to the Family screen', async () => {
-    await renderScreens(routes, '/family');
-    await fireEvent.press(await screen.findByRole('button', { name: /^Papa/ }));
-    await screen.findByRole('header', { name: 'Health at a glance' });
-
-    await fireEvent.press(screen.getByRole('button', { name: 'Back' }));
-
-    await waitFor(() => expect(screen).toHavePathname('/family'));
-  });
-
   it('goes to the Family screen when the page was opened with nothing underneath', async () => {
     await openDashboard();
 
@@ -634,97 +584,82 @@ describe('Back', () => {
 });
 
 describe('Prescriptions', () => {
-  const newId = ids('rx');
-  const add = (p: Parameters<typeof addPrescription>[1]) =>
-    addPrescription(db, p, { newId, now: () => '2026-10-30T09:00:00.000Z' });
-  const rx = (memberId: string, visitDate: string, rest: object = {}) => ({
-    memberId,
-    visitDate,
-    doctor: '',
-    medicines: [],
-    notes: '',
-    photoPath: null,
-    ...rest,
-  });
+  const add = (memberId: string, visitDate: string, rest: object = {}) =>
+    addPrescription(
+      db,
+      { memberId, visitDate, doctor: '', medicines: [], notes: '', photoPath: null, ...rest },
+      { newId: () => `rx-${memberId}-${visitDate}`, now: () => '2026-10-30T09:00:00.000Z' },
+    );
 
-  it('lists prescriptions with date, doctor and medicines', async () => {
-    await add(rx('papa', '2026-08-01', { doctor: 'Dr Rao', medicines: ['Atorvastatin'] }));
-    await add(rx('papa', '2026-10-12', { doctor: 'Dr Sharma', medicines: ['Paracetamol', 'Cetirizine'] }));
+  it('lists them newest visit first, with doctor, medicines and what the doctor said, each heard as one row', async () => {
+    await add('papa', '2026-08-01', { doctor: 'Dr Rao', medicines: ['Medicine C'] });
+    await add('papa', '2026-10-12', { doctor: 'Dr Sharma', medicines: ['Medicine A', 'Medicine B'], notes: 'Come back in a week', photoPath: 'file:///docs/a.jpg' });
+    await add('dadi', '2026-10-13', { doctor: 'Dr Not Papa' });
     await openDashboard();
 
-    expect(screen.getByRole('header', { name: PRESCRIPTIONS })).toBeOnTheScreen();
-    expect(screen.getByText('12 Oct 2026')).toBeOnTheScreen();
-    expect(screen.getByText('Dr Sharma')).toBeOnTheScreen();
-    expect(screen.getByText('Paracetamol, Cetirizine')).toBeOnTheScreen();
-    expect(screen.getByText('1 Aug 2026')).toBeOnTheScreen();
-    expect(screen.getByText('Dr Rao')).toBeOnTheScreen();
-    expect(screen.getByText('Atorvastatin')).toBeOnTheScreen();
-    // Newest visit first.
-    const tree = JSON.stringify(screen.toJSON());
-    expect(tree.indexOf('12 Oct 2026')).toBeLessThan(tree.indexOf('1 Aug 2026'));
-  });
-
-  it("shows only this person's prescriptions", async () => {
-    await add(rx('dadi', '2026-10-12', { doctor: 'Dr Not Papa' }));
-    await add(rx('papa', '2026-10-11', { doctor: 'Dr Papa' }));
-    await openDashboard();
-
-    expect(screen.getByText('Dr Papa')).toBeOnTheScreen();
-    expect(screen.queryByText('Dr Not Papa')).not.toBeOnTheScreen();
-  });
-
-  it('still shows a prescription that has no doctor and no medicines', async () => {
-    await add(rx('papa', '2026-10-12'));
-    await openDashboard();
-
-    expect(screen.getByText('12 Oct 2026')).toBeOnTheScreen();
-  });
-
-  it('shows no photo button for a prescription without a photo', async () => {
-    await add(rx('papa', '2026-10-12', { doctor: 'Dr Sharma' }));
-    await openDashboard();
-
-    expect(screen.queryByRole('button', { name: /Open the photo/ })).not.toBeOnTheScreen();
-  });
-
-  it('tapping a photo thumbnail opens it full size, with a Close button', async () => {
-    const photo = 'file:///docs/prescriptions/a.jpg';
-    await add(rx('papa', '2026-10-12', { doctor: 'Dr Sharma', photoPath: photo }));
-    await openDashboard();
-    expect(screen.queryByRole('button', { name: CLOSE_PHOTO })).not.toBeOnTheScreen();
-
-    const thumbnail = screen.getByRole('button', { name: 'Open the photo of the prescription from 12 Oct 2026' });
-    expect(StyleSheet.flatten(thumbnail.props.style).minHeight).toBeGreaterThanOrEqual(tokens.touch);
-    expect(StyleSheet.flatten(thumbnail.props.style).minWidth).toBeGreaterThanOrEqual(tokens.touch);
-    await fireEvent.press(thumbnail);
-
-    expect(screen.getByTestId('photo-viewer-image').props.source).toEqual({ uri: photo });
-    const close = screen.getByRole('button', { name: CLOSE_PHOTO });
-    expect(StyleSheet.flatten(close.props.style).minHeight).toBeGreaterThanOrEqual(tokens.touch);
-
-    await fireEvent.press(close);
-
-    expect(screen.queryByTestId('photo-viewer-image')).not.toBeOnTheScreen();
-    expect(screen.queryByRole('button', { name: CLOSE_PHOTO })).not.toBeOnTheScreen();
-  });
-
-  it('names each thumbnail by the visit it belongs to, so a screen reader can tell them apart', async () => {
-    await add(rx('papa', '2026-08-01', { doctor: 'Dr Rao', photoPath: 'file:///docs/prescriptions/a.jpg' }));
-    await add(rx('papa', '2026-10-12', { doctor: 'Dr Sharma', photoPath: 'file:///docs/prescriptions/b.jpg' }));
-    await openDashboard();
-
-    expect(screen.getAllByTestId('prescription-thumbnail').map((t) => t.props.accessibilityLabel)).toEqual([
-      'Open the photo of the prescription from 12 Oct 2026',
-      'Open the photo of the prescription from 1 Aug 2026',
+    expect(screen.getAllByTestId('prescription-row').map((row) => row.props.accessibilityLabel)).toEqual([
+      'Prescription from 12 Oct 2026, Dr Sharma, Medicine A, Medicine B, Come back in a week, With a photo',
+      'Prescription from 1 Aug 2026, Dr Rao, Medicine C',
     ]);
-    expect(openPhotoLabel('1 Aug 2026')).toBe('Open the photo of the prescription from 1 Aug 2026');
+    expect(screen.getByText('Come back in a week')).toBeOnTheScreen();
   });
 
-  it('shows nothing about prescriptions when there are none', async () => {
+  it('opens one from anywhere on its row', async () => {
+    await add('papa', '2026-10-12');
+    await openDashboard();
+    await fireEvent.press(screen.getByTestId('prescription-row'));
+    expect(await screen.findByText('Another screen')).toBeOnTheScreen();
+    expect(screen).toHavePathname('/prescription/rx-papa-2026-10-12');
+  });
+
+  it('shows three, then all when asked', async () => {
+    for (let day = 11; day <= 15; day++) await add('papa', `2026-10-${day}`);
+    await openDashboard();
+    expect(screen.getAllByTestId('prescription-row')).toHaveLength(3);
+    await press(rxWords.showAll(5));
+    expect(screen.getAllByTestId('prescription-row')).toHaveLength(5);
+  });
+
+  it('offers to add one for this person even when there are none', async () => {
+    await openDashboard();
+    expect(screen.getByText(rxWords.none)).toBeOnTheScreen();
+    await press(rxWords.add);
+    expect(await screen.findByText('Another screen')).toBeOnTheScreen();
+    expect(screen).toHavePathname('/prescription/new');
+    expect(screen).toHaveSearchParams({ memberId: 'papa' });
+  });
+});
+
+describe('For every reader', () => {
+  const window = Dimensions.get('window');
+  afterEach(async () => act(async () => Dimensions.set({ window })));
+
+  it('has no English left in it in Hindi, but for names and what the family typed', async () => {
+    await saveMember(db, { ...papa, relation: 'Papa', conditions: ['Diabetes'], medicines: [], allergies: ['Dust'], bloodGroup: undefined });
+    await saveMember(db, { ...dadi, relation: 'Dadi' });
+    await checkin('papa', 3, '', 'green', true);
+    await renderScreens({ ...routes, _layout: layoutIn('Hindi') }, '/member/papa');
+    await screen.findByText(personCopy('Hindi').doctorTitle);
+
+    const said: string[] = [];
+    const walk = (node: unknown) => {
+      if (typeof node === 'string') said.push(node);
+      else if (Array.isArray(node)) node.forEach(walk);
+      else if (node !== null && typeof node === 'object') walk((node as { children?: unknown }).children);
+    };
+    walk(screen.toJSON());
+    expect(said.length).toBeGreaterThan(20);
+    expect(said.filter((text) => /[A-Za-z]{2,}/.test(text) && !['Papa', 'Dadi', 'Meera', 'index'].includes(text) && !/Papa|Dadi/.test(text))).toEqual([]);
+  });
+
+  it('is one column of whole words on a narrow phone with large text', async () => {
+    Dimensions.set({ window: { ...window, width: 320, fontScale: Math.fround(1.3) } });
+    await checkin('papa', 3, 'Headache', 'red');
     await openDashboard();
 
-    expect(screen.queryByText(PRESCRIPTIONS)).not.toBeOnTheScreen();
-    expect(screen.queryByText(/prescription/i)).not.toBeOnTheScreen();
-    expect(screen.queryByTestId('section-prescriptions')).not.toBeOnTheScreen();
+    expect(screen.queryByTestId('family-history-faces', { includeHiddenElements: true })).toBeNull();
+    expect(screen.queryByTestId('screen-backdrop', { includeHiddenElements: true })).toBeNull();
+    expect(StyleSheet.flatten(screen.getByTestId('checkin-row').props.style).flexDirection).not.toBe('row');
+    expect(screen.getByRole('button', { name: 'Start a care chat' })).toBeOnTheScreen();
   });
 });

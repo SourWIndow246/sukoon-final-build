@@ -1,6 +1,7 @@
 // The chat's top bar: the back button says "Back" in words, in the language of the chat.
 
-import { fireEvent, render, screen } from '@testing-library/react-native';
+import { Dimensions } from 'react-native';
+import { act, fireEvent, render, screen } from '@testing-library/react-native';
 
 import { ChatHeader } from '../../src/chat/ChatHeader';
 import { ThemeProvider } from '../../src/theme/ThemeProvider';
@@ -36,6 +37,25 @@ describe('ChatHeader back button', () => {
 
   it('still shows who the chat is about', async () => {
     await renderHeader('Hindi');
+    expect(screen.getByText('Papa')).toBeOnTheScreen();
+  });
+});
+
+describe('ChatHeader with large text', () => {
+  const before = Dimensions.get('window');
+  afterEach(() => act(async () => Dimensions.set({ window: before })));
+
+  it('gives the room to the name: Back is its arrow, still "Back" to a screen reader', async () => {
+    await act(async () => Dimensions.set({ window: { ...before, width: 412, fontScale: 1 } }));
+    await renderHeader('English');
+    expect(screen.getByText('Back')).toBeOnTheScreen();
+    expect(screen.getByText('Father, 62')).toBeOnTheScreen();
+
+    await act(async () => Dimensions.set({ window: { ...before, width: 412, fontScale: Math.fround(1.3) } }));
+
+    expect(screen.queryByText('Back')).toBeNull();
+    expect(screen.queryByText('Father, 62')).toBeNull();
+    expect(screen.getByRole('button', { name: 'Back' })).toBeOnTheScreen();
     expect(screen.getByText('Papa')).toBeOnTheScreen();
   });
 });

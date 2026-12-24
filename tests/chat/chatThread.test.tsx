@@ -41,6 +41,11 @@ function chatWith(overrides: Partial<CareChat>): CareChat {
     busy: false,
     error: null,
     resumable: null,
+    unsaved: false,
+    canUndo: false,
+    canPick: () => true,
+    pick: jest.fn().mockResolvedValue(true),
+    undoLast: jest.fn().mockResolvedValue(undefined),
     send: jest.fn().mockResolvedValue(true),
     retry: jest.fn().mockResolvedValue(undefined),
     continueLast: jest.fn().mockResolvedValue(undefined),
@@ -194,7 +199,15 @@ describe('ChatThread scrolling to the question', () => {
     expect(scrollTarget({ questionY: 420, buttons: true })).toEqual({ y: 412 });
   });
 
-  it('goes to the end for anything else: a question answered in words, or a result', () => {
+  it('brings the top of the finished card into view, not its last button', () => {
+    expect(scrollTarget({ questionY: 420, buttons: false, finished: true, resultY: 900 })).toEqual({ y: 892 });
+  });
+
+  it('waits until the finished card has been laid out', () => {
+    expect(scrollTarget({ questionY: 420, buttons: false, finished: true })).toBe('wait');
+  });
+
+  it('goes to the end for anything else: a question answered in words', () => {
     expect(scrollTarget({ questionY: 420, buttons: false })).toBe('end');
     expect(scrollTarget({ questionY: null, buttons: false })).toBe('end');
   });
@@ -273,11 +286,38 @@ describe('ChatThread typing dots', () => {
   });
 });
 
+// Bugs-1: the next words may be an emergency, so nothing but an empty box or a result may hold them back.
+describe('ChatThread composer', () => {
+  it.each([
+    ['a reply is on its way', { busy: true }],
+    ['a reply failed', { error: 'reply' }],
+    ['the smart chat has reached its limit', { kind: 'ai', error: 'limit' }],
+  ] as const)('takes what is typed while %s', async (_when, state) => {
+    const chat = chatWith({ messages: [...QUESTION_ONE, user(2, 'A headache')], ...state });
+    await render(thread(chat));
+
+    await fireEvent.changeText(screen.getByTestId('composer-input'), 'he cannot breathe');
+    await fireEvent.press(screen.getByRole('button', { name: 'Send' }));
+
+    expect(chat.send).toHaveBeenCalledWith('he cannot breathe');
+  });
+
+  it('sends a tapped answer through `pick`, which ignores the second tap of a double tap', async () => {
+    const chat = chatWith({ messages: QUESTION_ONE, options: ['Mild'] });
+    await render(thread(chat));
+
+    await fireEvent.press(screen.getByRole('button', { name: 'Mild' }));
+
+    expect(chat.pick).toHaveBeenCalledWith('Mild');
+    expect(chat.send).not.toHaveBeenCalled();
+  });
+});
+
 describe('ChatThread finished card', () => {
   it.each([
     ['English', 'See the full result', 'Start a new check-in'],
-    ['Hindi', 'पूरा नतीजा देखें', 'नई जाँच शुरू करें'],
-    ['Hinglish', 'Poora nateeja dekhein', 'Nayi jaanch shuru karein'],
+    ['Hindi', 'पूरा नतीजा देखें', 'नई बातचीत शुरू करें'],
+    ['Hinglish', 'Poora nateeja dekhein', 'Nayi baatcheet shuru karein'],
   ] as const)('speaks %s on its buttons, like the rest of the chat', async (lang, open, fresh) => {
     const result = { light: 'green', heading: 'Rest at home', practice: true } as unknown as CareChat['result'];
     await render(thread(chatWith({ lang, messages: QUESTION_ONE, result })));

@@ -74,9 +74,10 @@ Android asks. Check the file first: in the `releases` folder, `sha256sum -c Suko
 
 ### First launch and the one-time sign-in
 
-1. Read the disclaimer and tap "I understand".
-2. Enter your email and tap "Send code". Sukoon emails you a code (6 to 10 digits, no password).
-3. Enter the code and tap "Sign in".
+1. Choose your language: English, Hindi or Hinglish.
+2. Read the disclaimer and tap "I understand".
+3. Continue with Google, or choose email, enter yours and tap "Send code". Sukoon emails you a code (6 to 10
+   digits, no password). Enter it and tap "Log in".
 
 The session is saved securely on the phone, so this is needed once. Your family's records live in
 a database on the phone that belongs to that account (`sukoon-<userId>.db`).
@@ -95,4 +96,4 @@ maestro test .maestro/demo-path.yaml
 ```
 
 Do not clear the app's data between runs (that signs the account out). To run it again, remove Papa
-first: on the Family tab press and hold his face, tap "Remove", then tap "Yes, remove" to confirm.
+first: on the Family tab tap his leaf, tap "Remove from family", type DELETE and tap "Yes, remove".

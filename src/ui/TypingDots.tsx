@@ -3,7 +3,6 @@ import { StyleSheet, View } from 'react-native';
 import Animated, {
   interpolate,
   useAnimatedStyle,
-  useReducedMotion,
   useSharedValue,
   withDelay,
   withTiming,
@@ -11,8 +10,9 @@ import Animated, {
 } from 'react-native-reanimated';
 
 import { useTheme } from '../theme/ThemeProvider';
-import { tokens } from '../theme/tokens';
-import { EASE_OUT, useLoop } from './motion';
+import { bubbleCorner, tokens } from '../theme/tokens';
+import { DECIDED, EASE_OUT, useLoop } from './motion';
+import { useReduceMotion } from './useReduceMotion';
 
 type TypingDotsProps = {
   /** Read out instead of the dots: "Sukoon is writing", in the chat's language. */
@@ -50,15 +50,17 @@ function Dot({ beat, testID }: { beat: SharedValue<number>; testID: string }) {
  */
 export function TypingDots({ label, testID = 'typing-dots' }: TypingDotsProps) {
   const { c } = useTheme();
-  const reduced = useReducedMotion();
+  const reduced = useReduceMotion();
   const first = useLoop(true, 0);
   const second = useLoop(true, TURN_MS);
   const third = useLoop(true, 2 * TURN_MS);
 
   const shown = useSharedValue(reduced ? 1 : 0);
   useEffect(() => {
-    if (!reduced) {
-      shown.value = withDelay(tokens.motion.base, withTiming(1, { duration: tokens.motion.fast, easing: EASE_OUT }));
+    if (reduced) {
+      shown.value = 1;
+    } else {
+      shown.value = withDelay(tokens.motion.base, withTiming(1, { duration: tokens.motion.fast, easing: EASE_OUT, ...DECIDED }));
     }
   }, [reduced, shown]);
   const bubbleStyle = useAnimatedStyle(() => ({
@@ -72,7 +74,7 @@ export function TypingDots({ label, testID = 'typing-dots' }: TypingDotsProps) {
       accessibilityLabel={label}
       accessibilityLiveRegion="polite"
       testID={testID}
-      style={[styles.bubble, { backgroundColor: c.surface, borderColor: c.line }, bubbleStyle]}
+      style={[styles.bubble, { backgroundColor: c.surface }, bubbleStyle]}
     >
       <View style={styles.row}>
         <Dot beat={first} testID={`${testID}-1`} />
@@ -84,14 +86,13 @@ export function TypingDots({ label, testID = 'typing-dots' }: TypingDotsProps) {
 }
 
 const styles = StyleSheet.create({
-  // Shaped like Sukoon's own bubbles, so it reads as the next thing Sukoon will say.
+  // Shaped like Sukoon's own bubbles, so it reads as the next thing Sukoon will say, and a reply
+  // drawn with `unfold` seems to grow out of it.
   bubble: {
     alignSelf: 'flex-start',
     paddingVertical: tokens.space[3],
     paddingHorizontal: tokens.space[3],
-    borderWidth: tokens.border.hair,
-    borderRadius: tokens.radius.md,
-    borderBottomLeftRadius: tokens.radius.sm,
+    ...bubbleCorner(false),
   },
   row: { flexDirection: 'row', alignItems: 'center', gap: tokens.space[1] },
   dot: { width: DOT, height: DOT, borderRadius: DOT / 2 },

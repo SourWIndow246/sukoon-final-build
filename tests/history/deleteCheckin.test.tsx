@@ -46,11 +46,11 @@ const rows = () => screen.queryAllByTestId('history-row');
 async function longPressRow(index = 0) {
   const found = await screen.findAllByTestId('history-row');
   await fireEvent(found[index], 'longPress');
-  await screen.findByText('Delete this check-in for ever?');
+  await screen.findByText('Delete this check-in?');
 }
 
-const typeWord = (text: string) => fireEvent.changeText(screen.getByLabelText('Type DELETE'), text);
-const deleteButton = () => screen.getByRole('button', { name: 'Delete for ever' });
+const typeWord = (text: string) => fireEvent.changeText(screen.getByLabelText('Type DELETE to confirm'), text);
+const deleteButton = () => screen.getByRole('button', { name: 'Delete' });
 
 beforeEach(async () => {
   db = await freshDb();
@@ -67,6 +67,11 @@ describe('isDeleteWord', () => {
     ['DELETE', true],
     [' delete ', true],
     ['Delete', true],
+    ['HATAO', true],
+    ['hatao ', true],
+    ['हटाएँ', true],
+    ['हटाएं', true],
+    ['हटा', false],
     ['DELET', false],
     ['DELETE!', false],
     ['', false],
@@ -76,13 +81,13 @@ describe('isDeleteWord', () => {
 });
 
 describe('History: delete a check-in', () => {
-  it('long-pressing a row opens the sheet; "Delete for ever" is disabled until DELETE is typed', async () => {
+  it('long-pressing a row opens the sheet; "Delete" is disabled until DELETE is typed', async () => {
     await checkin('papa', 1, 'green');
     await openHistory();
 
     await longPressRow();
 
-    expect(screen.getByText(/Type DELETE to confirm\./)).toBeOnTheScreen();
+    expect(screen.getByText('Type DELETE to confirm')).toBeOnTheScreen();
     expect(deleteButton()).toBeDisabled();
     await typeWord('DELET');
     expect(deleteButton()).toBeDisabled();
@@ -107,18 +112,18 @@ describe('History: delete a check-in', () => {
     expect(await getCheckin(db, gone)).toBeNull();
     expect(await messagesFor(db, gone)).toEqual([]);
     expect(await getCheckin(db, keep)).not.toBeNull();
-    await waitFor(() => expect(screen.queryByText('Delete this check-in for ever?')).not.toBeOnTheScreen());
+    await waitFor(() => expect(screen.queryByText('Delete this check-in?')).not.toBeOnTheScreen());
   });
 
-  it('Cancel leaves the row', async () => {
+  it('Keep it leaves the row', async () => {
     const id = await checkin('papa', 1, 'green');
     await openHistory();
     await longPressRow();
     await typeWord('DELETE');
 
-    await fireEvent.press(screen.getByRole('button', { name: 'Cancel' }));
+    await fireEvent.press(screen.getByRole('button', { name: 'Keep it' }));
 
-    await waitFor(() => expect(screen.queryByText('Delete this check-in for ever?')).not.toBeOnTheScreen());
+    await waitFor(() => expect(screen.queryByText('Delete this check-in?')).not.toBeOnTheScreen());
     expect(rows()).toHaveLength(1);
     expect(await getCheckin(db, id)).not.toBeNull();
   });
@@ -128,12 +133,12 @@ describe('History: delete a check-in', () => {
     await openHistory();
     await longPressRow();
     await typeWord('DELETE');
-    await fireEvent.press(screen.getByRole('button', { name: 'Cancel' }));
-    await waitFor(() => expect(screen.queryByText('Delete this check-in for ever?')).not.toBeOnTheScreen());
+    await fireEvent.press(screen.getByRole('button', { name: 'Keep it' }));
+    await waitFor(() => expect(screen.queryByText('Delete this check-in?')).not.toBeOnTheScreen());
 
     await longPressRow();
 
-    expect(screen.getByLabelText('Type DELETE').props.value).toBe('');
+    expect(screen.getByLabelText('Type DELETE to confirm').props.value).toBe('');
     expect(deleteButton()).toBeDisabled();
   });
 
@@ -146,14 +151,14 @@ describe('History: delete a check-in', () => {
 
     await fireEvent.press(deleteButton());
 
-    expect(await screen.findByText('Could not delete it. Please try again.')).toBeOnTheScreen();
-    expect(screen.getByText('Delete this check-in for ever?')).toBeOnTheScreen();
+    expect(await screen.findByText('Not deleted. Please try again.')).toBeOnTheScreen();
+    expect(screen.getByText('Delete this check-in?')).toBeOnTheScreen();
     expect(rows()).toHaveLength(1);
     expect(screen.queryByText('Check-in deleted')).not.toBeOnTheScreen();
     expect(await getCheckin(db, id)).not.toBeNull();
   });
 
-  it('deleting the only row shows the none-yet card', async () => {
+  it('deleting the only row says there are none yet', async () => {
     await checkin('papa', 1, 'green');
     await openHistory();
     await longPressRow();
@@ -187,6 +192,6 @@ describe('History: delete a check-in', () => {
       row.props.onAccessibilityAction({ nativeEvent: { actionName: 'delete' } });
     });
 
-    expect(await screen.findByText('Delete this check-in for ever?')).toBeOnTheScreen();
+    expect(await screen.findByText('Delete this check-in?')).toBeOnTheScreen();
   });
 });

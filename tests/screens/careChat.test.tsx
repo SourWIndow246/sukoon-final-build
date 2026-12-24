@@ -2,8 +2,8 @@
 // real in-memory database. The result screen belongs to a later step, so a stand-in route takes
 // its place and the tests check where "See the full result" sent the user.
 
-import { AccessibilityInfo, Linking, ScrollView, StyleSheet, Text as NativeText } from 'react-native';
-import { useLocalSearchParams } from 'expo-router';
+import { AccessibilityInfo, AppState, Linking, ScrollView, StyleSheet, Text as NativeText } from 'react-native';
+import { router, useLocalSearchParams } from 'expo-router';
 import * as Speech from 'expo-speech';
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react-native';
 
@@ -12,6 +12,7 @@ import { sendCareChat } from '../../src/ai/careChatClient';
 import { getSupabase, readCachedUserId } from '../../src/auth/supabase';
 import {
   addMessage,
+  deleteIfNothingSaid,
   getCheckin,
   listCheckins,
   messagesFor,
@@ -22,13 +23,16 @@ import {
 import type { OpenDb } from '../../src/db/Db';
 import { saveMember } from '../../src/db/members';
 import { getSetting, setSetting } from '../../src/db/settings';
+import { ANSWER_GUARD_MS } from '../../src/chat/useCareChat';
 import { questionBanks } from '../../src/domain/questions';
 import { PracticeEngine } from '../../src/engine/PracticeEngine';
 import { tokens } from '../../src/theme/tokens';
+
 import { member } from '../db/fixtures';
 import { keyboard, onAndroid } from '../ui/keyboardEvents';
+import { recognition, resetRecognition } from '../voice/fakeRecognition';
 import { closeDb, freshDb } from './currentDb';
-import { renderScreens, tabRoutes } from './harness';
+import { layoutIn, renderScreens, tabRoutes } from './harness';
 
 jest.mock('../../src/db/DbProvider', () => jest.requireActual('./currentDb').dbProviderMock);
 // The smart chat is reached only through these two: no test touches the network.
@@ -65,6 +69,8 @@ const dadi = member({ id: 'dadi', name: 'Dadi', age: 84, face: 7, relation: 'Gra
 const english = questionBanks.English;
 const OPENING = "Let's talk. What is troubling Papa today?";
 const STILL_LISTENING = 'Still listening…';
+/** What a screen reader hears for the lanterns before the first answer. */
+const DARK = 'Still listening…. 0 of 8 questions answered';
 const WAITING_SUB = 'The light turns on once Sukoon is sure';
 
 function ResultStandIn() {
@@ -98,11 +104,22 @@ async function openPapa(language: string | null = 'English') {
 /** Type words into the composer and press Send. */
 async function say(text: string) {
   await fireEvent.changeText(screen.getByTestId('composer-input'), text);
-  await fireEvent.press(screen.getByRole('button', { name: 'Send' }));
+  await fireEvent.press(screen.getByRole('button', { name: /^(Send|भेजें|Bhejein)$/ }));
 }
 
+/** The button, once a tap on it counts: new answer buttons ignore one for a moment (ANSWER_GUARD_MS). */
+async function lateEnough(label: string) {
+  // A screen reader hears a comma where the words show a dot.
+  const button = await screen.findByRole('button', { name: label.replace(' · ', ', ') });
+  // The router's test library runs every screen on a pretend clock, which only moves when told to.
+  await act(async () => {
+    jest.advanceTimersByTime(ANSWER_GUARD_MS);
+  });
+  return button;
+}
 async function tap(label: string) {
-  await fireEvent.press(await screen.findByRole('button', { name: label }));
+  const button = await lateEnough(label);
+  await fireEvent.press(button);
 }
 
 const questionText = (index: number) => english[index].message;
@@ -125,7 +142,7 @@ async function runToGreen() {
   await screen.findByText(questionText(6));
   await tap('All as usual');
   await screen.findByText(questionText(7));
-  await tap('No known additional history');
+  await tap('Nothing like that');
   await screen.findByRole('button', { name: 'See the full result' });
 }
 
@@ -134,13 +151,19 @@ async function runToGreen() {
  * It uses the accessibility click a screen reader sends, which reaches the button's own handler.
  */
 async function doublePress(label: string) {
-  const button = await screen.findByRole('button', { name: label });
+  const button = await lateEnough(label);
   const click = button.props.onClick as (event: unknown) => void;
   const event = { currentTarget: button, target: button, nativeEvent: {} };
   await act(async () => {
     click(event);
     click(event);
   });
+}
+
+/** Every check-in, also one nobody has said anything in yet, which listCheckins leaves out. */
+async function allCheckins() {
+  const rows = await db.all<{ id: string }>('SELECT id FROM checkins ORDER BY started_at, rowid');
+  return Promise.all(rows.map(async ({ id }) => (await getCheckin(db, id)) as NonNullable<Awaited<ReturnType<typeof getCheckin>>>));
 }
 
 const userBubbles = () => screen.queryAllByLabelText(/^You: /);
@@ -166,10 +189,11 @@ describe('Care chat: opening', () => {
     await openPapa();
 
     expect(screen.getByText(OPENING)).toBeOnTheScreen();
-    expect(screen.getByLabelText('Traffic light: still listening')).toBeOnTheScreen();
+    expect(screen.getByLabelText(DARK)).toBeOnTheScreen();
     expect(screen.getByText(STILL_LISTENING)).toBeOnTheScreen();
     expect(screen.getByText(WAITING_SUB)).toBeOnTheScreen();
-    expect(screen.getAllByTestId(/^lamp-/)).toHaveLength(3);
+    expect(screen.getAllByTestId(/^lamp-(green|yellow|red)$/, { includeHiddenElements: true })).toHaveLength(3);
+    expect(screen.queryAllByTestId(/^lamp-.*-on$/, { includeHiddenElements: true })).toHaveLength(0);
   });
 
   it('always shows the practice banner, and no disclaimer under the composer', async () => {
@@ -224,13 +248,13 @@ describe('Care chat: opening', () => {
   it('saves the opening line as the first message of a new practice check-in', async () => {
     await openPapa();
 
-    const [checkin] = await listCheckins(db);
+    const [checkin] = await allCheckins();
     expect(checkin).toMatchObject({ memberId: 'papa', practice: true, endedAt: null });
     expect((await messagesFor(db, checkin.id)).map((m) => [m.role, m.text])).toEqual([['assistant', OPENING]]);
   });
 
-  it('shows the screen in Hinglish when no language was chosen', async () => {
-    await openChat('papa', null);
+  it("speaks the app's language when none was saved for the account", async () => {
+    await renderScreens({ ...routes, _layout: layoutIn('Hinglish') }, '/chat/papa');
 
     await screen.findByText('Aaiye baat karein. Papa ko aaj kya takleef hai?');
     expect(screen.getByPlaceholderText('Apne shabdon mein batayein…')).toBeOnTheScreen();
@@ -276,7 +300,7 @@ describe('Care chat: the conversation', () => {
     expect(StyleSheet.flatten(theirs.props.style).alignSelf).toBe('flex-start');
 
     for (const option of english[0].options) {
-      expect(screen.getByRole('button', { name: option })).toBeOnTheScreen();
+      expect(screen.getByRole('button', { name: option.replace(' · ', ', ') })).toBeOnTheScreen();
     }
     // The text box is cleared once the words are sent.
     expect(screen.getByTestId('composer-input').props.value).toBe('');
@@ -311,16 +335,16 @@ describe('Care chat: the conversation', () => {
 
   it('fills one segment of the progress line per answered question', async () => {
     await openPapa();
-    expect(screen.getByLabelText('0 of 8 questions answered')).toBeOnTheScreen();
+    expect(screen.getByText('0 of 8 questions answered')).toBeOnTheScreen();
 
     await say('stomach ache');
     await screen.findByText(questionText(0));
     // The complaint is not a question.
-    expect(screen.getByLabelText('0 of 8 questions answered')).toBeOnTheScreen();
+    expect(screen.getByText('0 of 8 questions answered')).toBeOnTheScreen();
 
     await tap('None of these');
     await screen.findByText(questionText(1));
-    expect(screen.getByLabelText('1 of 8 questions answered')).toBeOnTheScreen();
+    expect(screen.getByText('1 of 8 questions answered')).toBeOnTheScreen();
   });
 
   it('saves every message and the complaint as it goes', async () => {
@@ -354,7 +378,7 @@ describe('Care chat: the conversation', () => {
     const [checkin] = await listCheckins(db);
     const said = (await messagesFor(db, checkin.id)).filter((m) => m.role === 'user').map((m) => m.text);
     expect(said).toEqual(['stomach ache', 'None of these']);
-    expect(screen.getByLabelText('1 of 8 questions answered')).toBeOnTheScreen();
+    expect(screen.getByText('1 of 8 questions answered')).toBeOnTheScreen();
   });
 
   it('sends a double tap on Send once', async () => {
@@ -374,7 +398,7 @@ describe('Care chat: the conversation', () => {
     await fireEvent.press(screen.getByRole('button', { name: 'Send' }));
 
     expect(userBubbles()).toHaveLength(0);
-    expect((await listCheckins(db)).length).toBe(1);
+    expect((await allCheckins()).length).toBe(1);
   });
 
   it('keeps the newest bubble in view', async () => {
@@ -506,7 +530,7 @@ describe('Care chat: emergency words', () => {
     await say('he cannot breathe');
 
     await screen.findByRole('button', { name: 'See the full result' });
-    expect(screen.getByLabelText('Traffic light: red, go to hospital now')).toBeOnTheScreen();
+    expect(screen.getByLabelText('Urgent. Go to hospital now. Practice result')).toBeOnTheScreen();
     expect(screen.queryByTestId('answer-buttons')).not.toBeOnTheScreen();
     expect(screen.queryByText(questionText(0))).not.toBeOnTheScreen();
     const [checkin] = await listCheckins(db);
@@ -523,10 +547,10 @@ describe('Care chat: in Hinglish', () => {
 
     // The finished card speaks the chat's language too, its buttons included.
     await screen.findByRole('button', { name: 'Poora nateeja dekhein' });
-    expect(screen.getByRole('button', { name: 'Nayi jaanch shuru karein' })).toBeOnTheScreen();
-    expect(screen.getByText('Abhi hospital jaayein')).toBeOnTheScreen();
-    expect(screen.getByLabelText('Traffic light: red, abhi hospital jaayein')).toBeOnTheScreen();
-    expect(within(screen.getByTestId('finished-card')).getByText('Turant')).toBeOnTheScreen();
+    expect(screen.getByRole('button', { name: 'Nayi baatcheet shuru karein' })).toBeOnTheScreen();
+    expect(screen.getByText('Abhi hospital jayein')).toBeOnTheScreen();
+    expect(screen.getByLabelText('Turant madad ki zaroorat. Abhi hospital jayein. Practice result')).toBeOnTheScreen();
+    expect(within(screen.getByTestId('finished-card')).getByText('Turant madad ki zaroorat')).toBeOnTheScreen();
   });
 });
 
@@ -535,15 +559,15 @@ describe('Care chat: finishing', () => {
     await openPapa();
     await runToGreen();
 
-    expect(screen.getByLabelText('Traffic light: green, no danger sign in your answers. keep watching.')).toBeOnTheScreen();
+    expect(screen.getByLabelText(/^Care at home\. No danger sign in your answers\./)).toBeOnTheScreen();
     expect(screen.getByText('No danger sign in your answers. Keep watching.')).toBeOnTheScreen();
     expect(screen.getByText('Practice result')).toBeOnTheScreen();
     expect(screen.queryByTestId('composer-input')).not.toBeOnTheScreen();
     expect(screen.queryByRole('button', { name: 'Send' })).not.toBeOnTheScreen();
 
     const card = screen.getByTestId('finished-card');
-    expect(within(card).getByText('Care at home')).toBeOnTheScreen();
-    expect(within(card).getByText('Some care at home')).toBeOnTheScreen();
+    // The light's name and the engine's heading say the same thing on green.
+    expect(within(card).getAllByText('Care at home').length).toBeGreaterThan(0);
     expect(within(card).getByRole('button', { name: 'See the full result' })).toBeOnTheScreen();
     expect(screen.getByRole('button', { name: 'Start a new check-in' })).toBeOnTheScreen();
     // The notice stays.
@@ -585,14 +609,14 @@ describe('Care chat: finishing', () => {
     await fireEvent.press(screen.getByRole('button', { name: 'Start a new check-in' }));
 
     // The opening now recalls the check-in that was just finished.
-    await screen.findByText(/you told me: "a mild cold"/);
-    expect(screen.getByLabelText('Traffic light: still listening')).toBeOnTheScreen();
+    await screen.findByText(/you told me about Papa: "a mild cold"/);
+    expect(screen.getByLabelText(DARK)).toBeOnTheScreen();
     expect(screen.getByTestId('composer-input')).toBeOnTheScreen();
     expect(userBubbles()).toHaveLength(0);
     expect(screen.queryByTestId('finished-card')).not.toBeOnTheScreen();
-    expect(screen.getByLabelText('0 of 8 questions answered')).toBeOnTheScreen();
+    expect(screen.getByText('0 of 8 questions answered')).toBeOnTheScreen();
 
-    const checkins = await listCheckins(db);
+    const checkins = await allCheckins();
     expect(checkins).toHaveLength(2);
     expect(checkins.find((c) => c.id === finished.id)?.light).toBe('green');
     expect(checkins.find((c) => c.id !== finished.id)).toMatchObject({ endedAt: null, practice: true });
@@ -609,7 +633,7 @@ describe('Care chat: finishing', () => {
     await doublePress('Start a new check-in');
     await screen.findByText(/you told me/);
 
-    expect(await listCheckins(db)).toHaveLength(2);
+    expect(await allCheckins()).toHaveLength(2);
   });
 });
 
@@ -628,7 +652,7 @@ describe('Care chat: coming back to an unfinished check-in', () => {
     // The app is closed part-way through, then opened again.
     await first.unmount();
     await openChat('papa');
-    expect(await screen.findByText('Continue your last check-in?')).toBeOnTheScreen();
+    expect(await screen.findByText('Carry on from last time?')).toBeOnTheScreen();
     expect(screen.getByText('“stomach ache”')).toBeOnTheScreen();
     expect(screen.queryByTestId('composer-input')).not.toBeOnTheScreen();
     await tap('Continue');
@@ -640,8 +664,8 @@ describe('Care chat: coming back to an unfinished check-in', () => {
       'You: None of these',
       'You: since yesterday',
     ]);
-    expect(screen.getByLabelText('2 of 8 questions answered')).toBeOnTheScreen();
-    expect(screen.queryByText('Continue your last check-in?')).not.toBeOnTheScreen();
+    expect(screen.getByText('2 of 8 questions answered')).toBeOnTheScreen();
+    expect(screen.queryByText('Carry on from last time?')).not.toBeOnTheScreen();
     // Nothing was saved a second time, and it is still the one check-in.
     expect(await listCheckins(db)).toHaveLength(1);
     expect(await messagesFor(db, checkin.id)).toHaveLength(stored.length);
@@ -669,7 +693,7 @@ describe('Care chat: coming back to an unfinished check-in', () => {
 
     await screen.findByText(questionText(3));
     for (const option of english[3].options) {
-      expect(screen.getByRole('button', { name: option })).toBeOnTheScreen();
+      expect(screen.getByRole('button', { name: option.replace(' · ', ', ') })).toBeOnTheScreen();
     }
   });
 
@@ -681,12 +705,12 @@ describe('Care chat: coming back to an unfinished check-in', () => {
     await first.unmount();
 
     await openChat('papa');
-    await tap('Start fresh');
+    await tap('Start again');
 
     await screen.findByText(OPENING);
     expect(userBubbles()).toHaveLength(0);
     expect(screen.queryByText(questionText(0))).not.toBeOnTheScreen();
-    const checkins = await listCheckins(db);
+    const checkins = await allCheckins();
     expect(checkins).toHaveLength(2);
     expect(await getCheckin(db, old.id)).toMatchObject({ endedAt: null, light: null });
     expect((await messagesFor(db, old.id)).map((m) => m.role)).toEqual(['assistant', 'user', 'assistant']);
@@ -699,8 +723,8 @@ describe('Care chat: coming back to an unfinished check-in', () => {
     await openChat('papa');
 
     await screen.findByText(OPENING);
-    expect(screen.queryByText('Continue your last check-in?')).not.toBeOnTheScreen();
-    expect(await listCheckins(db)).toHaveLength(1);
+    expect(screen.queryByText('Carry on from last time?')).not.toBeOnTheScreen();
+    expect(await allCheckins()).toHaveLength(1);
   });
 
   it('replaces a smart check-in that has nothing said in it, rather than offering it', async () => {
@@ -708,7 +732,7 @@ describe('Care chat: coming back to an unfinished check-in', () => {
     await openChat('papa');
 
     await screen.findByText(OPENING);
-    expect(screen.queryByText('Continue your last check-in?')).not.toBeOnTheScreen();
+    expect(screen.queryByText('Carry on from last time?')).not.toBeOnTheScreen();
   });
 
   it('does not offer a check-in that belongs to someone else', async () => {
@@ -717,7 +741,7 @@ describe('Care chat: coming back to an unfinished check-in', () => {
 
     await openPapa();
 
-    expect(screen.queryByText('Continue your last check-in?')).not.toBeOnTheScreen();
+    expect(screen.queryByText('Carry on from last time?')).not.toBeOnTheScreen();
   });
 
   it('does not offer the finished check-in again', async () => {
@@ -727,8 +751,8 @@ describe('Care chat: coming back to an unfinished check-in', () => {
 
     await openChat('papa');
 
-    await screen.findByText(/you told me: "a mild cold"/);
-    expect(screen.queryByText('Continue your last check-in?')).not.toBeOnTheScreen();
+    await screen.findByText(/you told me about Papa: "a mild cold"/);
+    expect(screen.queryByText('Carry on from last time?')).not.toBeOnTheScreen();
   });
 });
 
@@ -738,7 +762,7 @@ describe('Care chat: when something goes wrong', () => {
 
     expect(await screen.findByText("We couldn't find this person.")).toBeOnTheScreen();
     expect(screen.queryByTestId('composer-input')).not.toBeOnTheScreen();
-    expect(await listCheckins(db)).toEqual([]);
+    expect(await allCheckins()).toEqual([]);
 
     await fireEvent.press(screen.getByRole('button', { name: 'Back' }));
 
@@ -756,7 +780,7 @@ describe('Care chat: when something goes wrong', () => {
 
     await say('stomach ache');
 
-    expect(await screen.findByText("We couldn't save that. Please try again.")).toBeOnTheScreen();
+    expect(await screen.findByText("That was not saved. Please send it again.")).toBeOnTheScreen();
     expect(screen.queryByText(/SQLITE/)).not.toBeOnTheScreen();
     expect(screen.getByTestId('composer-input').props.value).toBe('stomach ache');
     expect(userBubbles()).toHaveLength(0);
@@ -765,7 +789,7 @@ describe('Care chat: when something goes wrong', () => {
     jest.restoreAllMocks();
     await fireEvent.press(screen.getByRole('button', { name: 'Send' }));
     await screen.findByText(questionText(0));
-    expect(screen.queryByText("We couldn't save that. Please try again.")).not.toBeOnTheScreen();
+    expect(screen.queryByText("That was not saved. Please send it again.")).not.toBeOnTheScreen();
     expect(screen.getByLabelText('You: stomach ache')).toBeOnTheScreen();
   });
 
@@ -781,7 +805,7 @@ describe('Care chat: when something goes wrong', () => {
 
     await tap('None of these');
 
-    expect(await screen.findByText("We couldn't save that. Please try again.")).toBeOnTheScreen();
+    expect(await screen.findByText("That was not saved. Please send it again.")).toBeOnTheScreen();
     expect(screen.getByRole('button', { name: 'None of these' })).toBeOnTheScreen();
     expect(screen.queryAllByLabelText('You: None of these')).toHaveLength(0);
   });
@@ -792,7 +816,7 @@ describe('Care chat: when something goes wrong', () => {
 
     await say('stomach ache');
 
-    expect(await screen.findByText("Sukoon couldn't reply just now.")).toBeOnTheScreen();
+    expect(await screen.findByText("Sukoon couldn't reply. Please try again.")).toBeOnTheScreen();
     expect(screen.queryByText(/exploded/)).not.toBeOnTheScreen();
     // What was said stays; only the reply is missing.
     expect(screen.getByLabelText('You: stomach ache')).toBeOnTheScreen();
@@ -800,7 +824,7 @@ describe('Care chat: when something goes wrong', () => {
     await fireEvent.press(screen.getByRole('button', { name: 'Try again' }));
 
     await screen.findByText(questionText(0));
-    expect(screen.queryByText("Sukoon couldn't reply just now.")).not.toBeOnTheScreen();
+    expect(screen.queryByText("Sukoon couldn't reply. Please try again.")).not.toBeOnTheScreen();
     expect(screen.queryAllByLabelText('You: stomach ache')).toHaveLength(1);
   });
 
@@ -808,7 +832,7 @@ describe('Care chat: when something goes wrong', () => {
     jest.spyOn(PracticeEngine.prototype, 'start').mockRejectedValueOnce(new Error('engine exploded: code 0x80'));
     await openChat('papa');
 
-    expect(await screen.findByText('Sorry, the chat could not open.')).toBeOnTheScreen();
+    expect(await screen.findByText('The chat could not open. Please try again.')).toBeOnTheScreen();
     expect(screen.queryByText(/exploded/)).not.toBeOnTheScreen();
 
     await fireEvent.press(screen.getByRole('button', { name: 'Try again' }));
@@ -827,7 +851,7 @@ describe('Care chat: navigation', () => {
     // It sits over the tabs, so there is no tab bar.
     expect(screen.queryByRole('tab', { name: 'Home' })).not.toBeOnTheScreen();
 
-    await fireEvent.press(screen.getByRole('button', { name: 'Wapas' }));
+    await fireEvent.press(screen.getByRole('button', { name: 'Back' }));
 
     await waitFor(() => expect(screen).toHavePathname('/chat'));
     expect(await screen.findByRole('header', { name: 'Who is unwell?' })).toBeOnTheScreen();
@@ -862,25 +886,111 @@ describe('Care chat: the keyboard', () => {
 
 // Final review I3: on a red result nobody should need another tap to reach the dialler.
 describe('Care chat: emergency buttons in the chat', () => {
-  it('offers Call 112 and the nearest emergency department in the finished card, above "See the full result"', async () => {
+  /** Everything inside `testID`, as text, to see what stands before what. */
+  const order = (...marks: string[]) => {
+    const tree = JSON.stringify(screen.toJSON());
+    return marks.map((mark) => tree.indexOf(mark));
+  };
+
+  it('keeps Call 112 at the foot of the screen, outside the thread, where the composer was', async () => {
     const open = jest.spyOn(Linking, 'openURL').mockResolvedValue(undefined);
-    try {
-      await openPapa();
-      await say('he cannot breathe');
-      await screen.findByRole('button', { name: 'See the full result' });
+    await openPapa();
+    await say('he cannot breathe');
 
-      const card = screen.getByTestId('finished-card');
-      const call = within(card).getByRole('button', { name: 'Call 112' });
-      expect(within(card).getByRole('button', { name: 'Nearest emergency department' })).toBeOnTheScreen();
-      const tree = JSON.stringify(screen.toJSON());
-      expect(tree.indexOf('"testID":"red-call"')).toBeGreaterThan(-1);
-      expect(tree.indexOf('"testID":"red-call"')).toBeLessThan(tree.indexOf('See the full result'));
+    const call = within(await screen.findByTestId('emergency-bar')).getByRole('button', { name: 'Call 112' });
+    expect(within(screen.getByTestId('chat-thread')).queryByRole('button', { name: 'Call 112' })).toBeNull();
+    expect(screen.getAllByRole('button', { name: 'Call 112' })).toHaveLength(1);
+    expect(screen.queryByTestId('composer-input')).toBeNull();
+    // And over the keyboard, should it still be open.
+    expect(within(screen.getByTestId('chat-keyboard-avoider')).getByTestId('emergency-bar')).toBeOnTheScreen();
 
-      await fireEvent.press(call);
-      expect(open).toHaveBeenCalledWith('tel:112');
-    } finally {
-      open.mockRestore();
-    }
+    await fireEvent.press(call);
+    expect(open).toHaveBeenCalledWith('tel:112');
+  });
+
+  it('offers the nearest emergency department in the finished card, above "See the full result"', async () => {
+    const open = jest.spyOn(Linking, 'openURL').mockResolvedValue(undefined);
+    await openPapa();
+    await say('he cannot breathe');
+
+    const nearest = within(await screen.findByTestId('finished-card')).getByRole('button', { name: 'Nearest emergency department' });
+    const [first, second] = order('"testID":"red-nearest"', 'See the full result');
+    expect(first).toBeGreaterThan(-1);
+    expect(first).toBeLessThan(second);
+
+    await fireEvent.press(nearest);
+    expect(open).toHaveBeenCalledWith(expect.stringMatching(/^geo:/));
+  });
+
+  it('leaves what to do by hand on the screen when the dialler does not open', async () => {
+    jest.spyOn(Linking, 'openURL').mockRejectedValue(new Error('no dialler'));
+    await openPapa();
+    await say('he cannot breathe');
+
+    await fireEvent.press(await screen.findByRole('button', { name: 'Call 112' }));
+    await screen.findByText('Please dial 112 on your phone.');
+    await act(async () => {
+      jest.advanceTimersByTime(60_000);
+    });
+
+    expect(within(screen.getByTestId('emergency-bar')).getByText('Please dial 112 on your phone.')).toBeOnTheScreen();
+  });
+
+  it('has no leaves on a red page', async () => {
+    await openPapa();
+    expect(screen.getByTestId('foliage-quiet', { includeHiddenElements: true })).toBeOnTheScreen();
+
+    await say('he cannot breathe');
+    await screen.findByTestId('emergency-bar');
+
+    expect(screen.queryByTestId('foliage-quiet', { includeHiddenElements: true })).toBeNull();
+    expect(screen.queryByTestId('twig', { includeHiddenElements: true })).toBeNull();
+  });
+
+  it('shows a red that could not be saved, says so, and saves it on "Try again"', async () => {
+    await openPapa();
+    const real = db.run.bind(db);
+    const run = jest.spyOn(db, 'run').mockImplementation(async (sql, args) => {
+      if (/INSERT INTO messages/.test(sql)) throw new Error('SQLITE_FULL');
+      return real(sql, args);
+    });
+
+    await say('he cannot breathe');
+
+    await screen.findByText('This result is not saved on the phone yet. If you leave this chat now, it may be lost.');
+    expect(screen.getByRole('button', { name: 'Call 112' })).toBeOnTheScreen();
+
+    run.mockRestore();
+    await fireEvent.press(screen.getByRole('button', { name: 'Try again' }));
+
+    await waitFor(() => expect(screen.queryByText('This result is not saved on the phone yet. If you leave this chat now, it may be lost.')).toBeNull());
+    expect((await listCheckins(db))[0]).toMatchObject({ light: 'red' });
+  });
+
+  it('never loses a red that could not be saved, even if its check-in is replaced meanwhile', async () => {
+    await openPapa();
+    const [{ id }] = await allCheckins();
+    const real = db.run.bind(db);
+    const run = jest.spyOn(db, 'run').mockImplementation(async (sql, args) => {
+      if (/INSERT INTO messages/.test(sql)) throw new Error('SQLITE_FULL');
+      return real(sql, args);
+    });
+    await say('he cannot breathe');
+    await screen.findByText('This result is not saved on the phone yet. If you leave this chat now, it may be lost.');
+
+    // The result page would find nothing, and its "Finish the chat" would begin a calm new one.
+    expect(screen.queryByRole('button', { name: 'See the full result' })).toBeNull();
+    expect(screen).toHavePathname('/chat/papa');
+
+    // Another chat with Papa, opened from elsewhere, takes away a check-in with nothing said in it.
+    run.mockRestore();
+    await deleteIfNothingSaid(db, id);
+    expect(await getCheckin(db, id)).toBeNull();
+    await fireEvent.press(screen.getByRole('button', { name: 'Try again' }));
+
+    await fireEvent.press(await screen.findByRole('button', { name: 'See the full result' }));
+    expect(await screen.findByText(`Result stand-in for ${id}`)).toBeOnTheScreen();
+    expect(await getCheckin(db, id)).toMatchObject({ light: 'red', complaint: 'he cannot breathe' });
   });
 
   it('shows no emergency buttons when the check-in ends green', async () => {
@@ -892,14 +1002,152 @@ describe('Care chat: emergency buttons in the chat', () => {
   });
 });
 
+describe('Care chat: a red that must not slip away', () => {
+  /** A smart chat whose next reply is held back until the test lets it go. */
+  async function smartChatWaiting() {
+    mockSupabase.mockReturnValue({} as ReturnType<typeof getSupabase>);
+    mockUser.mockResolvedValue('user-1');
+    await setSetting(db, 'aiChat', 'on');
+    let answer: (turn: Awaited<ReturnType<typeof sendCareChat>>) => void = () => undefined;
+    mockSend.mockImplementationOnce(() => new Promise((resolve) => (answer = resolve)));
+    await openPapa();
+    await say('something feels very wrong inside');
+    await waitFor(() => expect(mockSend).toHaveBeenCalled());
+    await fireEvent.press(screen.getByRole('button', { name: 'Back' }));
+    expect(screen).toHavePathname('/family');
+    return (light: 'red' | 'green') =>
+      act(async () => {
+        answer({
+          message: 'Please get help.',
+          options: [],
+          done: true,
+          result: { light, heading: 'Heading', reasons: [], doNow: ['Call 112'], watchFor: [], howToWatch: [], doctor: 'Now' },
+        });
+        await jest.advanceTimersByTimeAsync(100);
+      });
+  }
+
+  it('shows the result when a red reply arrives after the person has left the chat', async () => {
+    const answer = await smartChatWaiting();
+    await answer('red');
+
+    const [{ id, light }] = await allCheckins();
+    expect(light).toBe('red');
+    expect(await screen.findByText(`Result stand-in for ${id}`)).toBeOnTheScreen();
+  });
+
+  it('shows the way to 112 even when that late red could not be saved', async () => {
+    const answer = await smartChatWaiting();
+    const real = db.run.bind(db);
+    jest.spyOn(db, 'run').mockImplementation(async (sql, args) => {
+      if (/SET ended_at/.test(sql)) throw new Error('SQLITE_FULL');
+      return real(sql, args);
+    });
+    await answer('red');
+
+    const [{ id }] = await allCheckins();
+    expect(await screen.findByText(`Result stand-in for ${id}`)).toBeOnTheScreen();
+  });
+
+  it('stays quiet when the account the red belongs to has been closed: someone else may be signed in', async () => {
+    const answer = await smartChatWaiting();
+    const closed = async () => Promise.reject(new Error('The database is closed'));
+    const calls = [jest.spyOn(db, 'run'), jest.spyOn(db, 'all'), jest.spyOn(db, 'first'), jest.spyOn(db, 'tx')];
+    for (const call of calls) call.mockImplementation(closed as never);
+    await answer('red');
+    for (const call of calls) call.mockRestore();
+
+    expect(screen.queryByText(/Result stand-in/)).toBeNull();
+    expect(screen).toHavePathname('/family');
+  });
+
+  it('interrupts nothing for a calm reply that arrives after the person has left', async () => {
+    mockSend.mockReset();
+    const answer = await smartChatWaiting();
+    await answer('green');
+    expect(screen).toHavePathname('/family');
+  });
+
+  it('does not let the second tap of a double tap start a new chat over a red that has just appeared', async () => {
+    await openPapa();
+    await say('he cannot breathe');
+    const again = await screen.findByRole('button', { name: 'Start a new check-in' });
+
+    await fireEvent.press(again);
+    expect(screen.getByTestId('emergency-bar')).toBeOnTheScreen();
+    expect(await allCheckins()).toHaveLength(1);
+
+    await act(async () => {
+      jest.advanceTimersByTime(ANSWER_GUARD_MS);
+    });
+    await fireEvent.press(again);
+    await waitFor(() => expect(screen.queryByTestId('emergency-bar')).toBeNull());
+    expect(await allCheckins()).toHaveLength(2);
+  });
+
+  it('says what leaving would cost, after what to do first, and saves when the app is put away', async () => {
+    const listeners: ((state: string) => void)[] = [];
+    jest.spyOn(AppState, 'addEventListener').mockImplementation((_type, listener) => {
+      listeners.push(listener as (state: string) => void);
+      return { remove: () => listeners.splice(listeners.indexOf(listener as (state: string) => void), 1) } as never;
+    });
+    await openPapa();
+    const real = db.run.bind(db);
+    const run = jest.spyOn(db, 'run').mockImplementation(async (sql, args) => {
+      if (/INSERT INTO messages/.test(sql)) throw new Error('SQLITE_FULL');
+      return real(sql, args);
+    });
+    await say('he cannot breathe');
+
+    await screen.findByText('This result is not saved on the phone yet. If you leave this chat now, it may be lost.');
+    const tree = JSON.stringify(screen.toJSON());
+    expect(tree.indexOf('"testID":"not-saved"')).toBeGreaterThan(tree.indexOf('"testID":"red-nearest"'));
+
+    run.mockRestore();
+    await act(async () => {
+      for (const listener of [...listeners]) listener('background');
+      await jest.advanceTimersByTimeAsync(100);
+    });
+    expect((await listCheckins(db))[0]).toMatchObject({ light: 'red' });
+    await waitFor(() => expect(screen.queryByTestId('not-saved')).toBeNull());
+  });
+
+  it('offers 112 while an unfinished check-in is waiting to be carried on', async () => {
+    const open = jest.spyOn(Linking, 'openURL').mockResolvedValue(undefined);
+    const id = await startCheckin(db, 'papa', true);
+    await addMessage(db, id, { role: 'user', text: 'a mild cold' });
+    await openChat();
+
+    await fireEvent.press(await screen.findByRole('button', { name: 'In an emergency, call 112' }));
+    expect(open).toHaveBeenCalledWith('tel:112');
+  });
+
+  it('stops reading aloud when 112 is pressed, so nothing talks over the call', async () => {
+    jest.spyOn(Linking, 'openURL').mockResolvedValue(undefined);
+    await openPapa();
+    await say('he cannot breathe');
+    const call = await screen.findByRole('button', { name: 'Call 112' });
+    const stop = jest.spyOn(Speech, 'stop');
+    stop.mockClear();
+
+    await fireEvent.press(call);
+    expect(stop).toHaveBeenCalled();
+  });
+});
+
 describe('Care chat: choosing the smart chat', () => {
   const CONSENT_TITLE = "Use Sukoon's smart chat?";
   const CONSENT_BODY =
-    "To understand free replies, Sukoon sends the conversation and your family member's health details (age, conditions, medicines, allergies) to an AI service called Groq. We take their name out of what we send. This applies to everyone in your family; you can change it in Settings.";
+    "Smart chat understands replies in your own words. To do that, Sukoon sends the conversation and your family member's details (relation, age, gender, conditions, medicines, allergies, family history, the last check-in, and the weather if it is on) to an AI service called Groq. Names of people in your family list are taken out first; please don't type other names. This applies to everyone in your family; you can change it in Settings.";
   const AI_BANNER = 'Smart chat by AI — not a doctor';
   const PRACTICE = 'Practice conversation — not a medical assessment';
   const AI_TAG = 'AI suggestion — not a medical assessment';
   const FIRST_QUESTION = 'How long has it been?';
+
+  /** Every sentence of it is there, one to a line. */
+  const expectConsentBody = () => {
+    for (const sentence of CONSENT_BODY.split(/(?<=\.) /)) expect(screen.getByText(sentence)).toBeOnTheScreen();
+  };
 
   const signIn = () => {
     mockSupabase.mockReturnValue({} as ReturnType<typeof getSupabase>);
@@ -915,12 +1163,12 @@ describe('Care chat: choosing the smart chat', () => {
       await openChat('papa');
 
       expect(await screen.findByText(CONSENT_TITLE)).toBeOnTheScreen();
-      expect(screen.getByText(CONSENT_BODY)).toBeOnTheScreen();
+      expectConsentBody();
       expect(screen.getByRole('button', { name: 'Allow' })).toBeOnTheScreen();
       expect(screen.getByRole('button', { name: 'Use the practice chat' })).toBeOnTheScreen();
       // Nothing opened, saved or sent before the answer.
       expect(screen.queryByText(OPENING)).not.toBeOnTheScreen();
-      expect(await listCheckins(db)).toEqual([]);
+      expect(await allCheckins()).toEqual([]);
       expect(await getSetting(db, 'aiChat')).toBeNull();
       expect(mockSend).not.toHaveBeenCalled();
     });
@@ -931,7 +1179,8 @@ describe('Care chat: choosing the smart chat', () => {
 
       await openChat('me');
 
-      expect(await screen.findByText(CONSENT_BODY)).toBeOnTheScreen();
+      await screen.findByText(CONSENT_TITLE);
+      expectConsentBody();
       expect(screen.queryByText(/Self's/)).not.toBeOnTheScreen();
     });
 
@@ -943,10 +1192,11 @@ describe('Care chat: choosing the smart chat', () => {
 
       await screen.findByText(OPENING);
       expect(await getSetting(db, 'aiChat')).toBe('on');
-      expect(screen.queryByText(CONSENT_TITLE)).not.toBeOnTheScreen();
+      // The question slides away over the chat that has opened.
+      await waitFor(() => expect(screen.queryByText(CONSENT_TITLE)).not.toBeOnTheScreen());
       expect(screen.getByText(AI_BANNER)).toBeOnTheScreen();
       expect(screen.queryByText(PRACTICE)).not.toBeOnTheScreen();
-      const [checkin] = await listCheckins(db);
+      const [checkin] = await allCheckins();
       expect(checkin.practice).toBe(false);
 
       modelSays(FIRST_QUESTION, ['A day', 'More']);
@@ -968,7 +1218,7 @@ describe('Care chat: choosing the smart chat', () => {
       expect(await getSetting(db, 'aiChat')).toBe('off');
       expect(screen.getByText(PRACTICE)).toBeOnTheScreen();
       expect(screen.queryByText(AI_BANNER)).not.toBeOnTheScreen();
-      expect((await listCheckins(db))[0].practice).toBe(true);
+      expect((await allCheckins())[0].practice).toBe(true);
 
       await say('stomach ache');
       await screen.findByText(questionText(0));
@@ -998,7 +1248,7 @@ describe('Care chat: choosing the smart chat', () => {
 
       await waitFor(() => expect(screen).not.toHavePathname('/chat/papa'));
       expect(await getSetting(db, 'aiChat')).toBeNull();
-      expect(await listCheckins(db)).toEqual([]);
+      expect(await allCheckins()).toEqual([]);
       expect(mockSend).not.toHaveBeenCalled();
     });
 
@@ -1010,7 +1260,7 @@ describe('Care chat: choosing the smart chat', () => {
 
       await tap('Allow');
 
-      expect(await screen.findByText('Could not save your choice. Please try again.')).toBeOnTheScreen();
+      expect(await screen.findByText('Your choice was not saved. Please try again.')).toBeOnTheScreen();
       expect(screen.getByText(CONSENT_TITLE)).toBeOnTheScreen();
       expect(screen.queryByText(OPENING)).not.toBeOnTheScreen();
       expect(mockSend).not.toHaveBeenCalled();
@@ -1051,6 +1301,7 @@ describe('Care chat: choosing the smart chat', () => {
       signIn();
       await setSetting(db, 'aiChat', 'on');
       const open = jest.spyOn(Linking, 'openURL').mockResolvedValue(undefined);
+      open.mockClear();
 
       await openChat('papa');
       await screen.findByText(OPENING);
@@ -1172,7 +1423,7 @@ describe('Care chat: choosing the smart chat', () => {
       // Written in Hinglish, so the finished card is in Hinglish.
       await screen.findByRole('button', { name: 'Poora nateeja dekhein' });
       const card = screen.getByTestId('finished-card');
-      expect(within(card).getByText('Turant')).toBeOnTheScreen();
+      expect(within(card).getByText('Turant madad ki zaroorat')).toBeOnTheScreen();
       expect(screen.getByText(AI_TAG)).toBeOnTheScreen();
       expect(screen.queryByText('Practice result')).not.toBeOnTheScreen();
       expect(mockSend).not.toHaveBeenCalled();
@@ -1187,7 +1438,7 @@ describe('Care chat: choosing the smart chat', () => {
 
       await say('stomach ache');
 
-      expect(await screen.findByText("Sukoon couldn't reply just now.")).toBeOnTheScreen();
+      expect(await screen.findByText("Sukoon couldn't reply. Check the internet and try again.")).toBeOnTheScreen();
       // Their words are saved and shown; nothing half-saved after them.
       expect(userBubbles().map((b) => b.props.accessibilityLabel)).toEqual(['You: stomach ache']);
       const [checkin] = await listCheckins(db);
@@ -1197,7 +1448,7 @@ describe('Care chat: choosing the smart chat', () => {
       await tap('Try again');
 
       expect(await screen.findByText(FIRST_QUESTION)).toBeOnTheScreen();
-      expect(screen.queryByText("Sukoon couldn't reply just now.")).not.toBeOnTheScreen();
+      expect(screen.queryByText("Sukoon couldn't reply. Check the internet and try again.")).not.toBeOnTheScreen();
       expect(userBubbles()).toHaveLength(1);
     });
 
@@ -1218,7 +1469,7 @@ describe('Care chat: choosing the smart chat', () => {
         mockUser.mockResolvedValue('user-1');
 
         await openChat('papa');
-        expect(await screen.findByText('Continue your last check-in?')).toBeOnTheScreen();
+        expect(await screen.findByText('Carry on from last time?')).toBeOnTheScreen();
         expect(screen.getByText('“stomach ache”')).toBeOnTheScreen();
         await tap('Continue');
 
@@ -1226,7 +1477,7 @@ describe('Care chat: choosing the smart chat', () => {
         expect(screen.getByRole('button', { name: 'A day' })).toBeOnTheScreen();
         expect(screen.getByRole('button', { name: 'More' })).toBeOnTheScreen();
         expect(screen.getByTestId('ai-banner')).toBeOnTheScreen();
-        expect(screen.queryByText("Sukoon couldn't reply just now.")).not.toBeOnTheScreen();
+        expect(screen.queryByText("Sukoon couldn't reply. Check the internet and try again.")).not.toBeOnTheScreen();
         expect(mockSend).not.toHaveBeenCalled();
         expect(await messagesFor(db, id)).toHaveLength(3);
         expect(await listCheckins(db)).toHaveLength(1);
@@ -1245,16 +1496,16 @@ describe('Care chat: choosing the smart chat', () => {
         await openChat('papa');
 
         await screen.findByText(OPENING);
-        expect(screen.queryByText('Continue your last check-in?')).not.toBeOnTheScreen();
+        expect(screen.queryByText('Carry on from last time?')).not.toBeOnTheScreen();
         expect(screen.getByTestId('practice-banner')).toBeOnTheScreen();
         expect(screen.queryByTestId('ai-banner')).not.toBeOnTheScreen();
         expect(screen.queryByText(FIRST_QUESTION)).not.toBeOnTheScreen();
-        expect(screen.queryByText("Sukoon couldn't reply just now.")).not.toBeOnTheScreen();
+        expect(screen.queryByText("Sukoon couldn't reply. Check the internet and try again.")).not.toBeOnTheScreen();
         expect(mockSend).not.toHaveBeenCalled();
         // The smart check-in stays as it was, unfinished, for History; the new one is practice.
         expect(await getCheckin(db, id)).toMatchObject({ endedAt: null, practice: false });
         expect(await messagesFor(db, id)).toHaveLength(trailing === undefined ? 3 : 4);
-        expect((await listCheckins(db)).map((c) => c.practice).sort()).toEqual([false, true]);
+        expect((await allCheckins()).map((c) => c.practice).sort()).toEqual([false, true]);
 
         // And the chat that opened is the practice chat all the way: still no call to the AI.
         await say('stomach ache');
@@ -1269,7 +1520,7 @@ describe('Care chat: choosing the smart chat', () => {
         await openChat('papa');
         await tap('Continue');
 
-        expect(await screen.findByText("Sukoon couldn't reply just now.")).toBeOnTheScreen();
+        expect(await screen.findByText("Sukoon couldn't reply. Check the internet and try again.")).toBeOnTheScreen();
         expect(userBubbles().map((b) => b.props.accessibilityLabel)).toEqual(['You: stomach ache', 'You: A day']);
         expect(await messagesFor(db, id)).toHaveLength(4);
 
@@ -1285,16 +1536,287 @@ describe('Care chat: choosing the smart chat', () => {
         const old = await leaveSmartOpen();
 
         await openChat('papa');
-        expect(await screen.findByText('Continue your last check-in?')).toBeOnTheScreen();
+        expect(await screen.findByText('Carry on from last time?')).toBeOnTheScreen();
         await setSetting(db, 'aiChat', 'off'); // withdrawn while the offer is on the screen
-        await tap('Start fresh');
+        await tap('Start again');
 
         await screen.findByText(OPENING);
         expect(screen.getByTestId('practice-banner')).toBeOnTheScreen();
         expect(await getCheckin(db, old)).toMatchObject({ endedAt: null, practice: false });
-        expect((await listCheckins(db)).map((c) => c.practice).sort()).toEqual([false, true]);
+        expect((await allCheckins()).map((c) => c.practice).sort()).toEqual([false, true]);
         expect(mockSend).not.toHaveBeenCalled();
       });
     });
+  });
+});
+
+let made = 0;
+/** For a check-in that was begun some time ago. */
+const at = (iso: string) => ({ now: () => iso, newId: () => `old-${++made}` });
+
+/** Every word a person can see, in order. */
+function wordsOnScreen(): string[] {
+  const found: string[] = [];
+  const walk = (node: unknown): void => {
+    if (typeof node === 'string') found.push(node);
+    else if (Array.isArray(node)) node.forEach(walk);
+    else if (node !== null && typeof node === 'object') walk((node as { children?: unknown }).children);
+  };
+  walk(screen.toJSON());
+  return found.filter((text) => text.trim() !== '');
+}
+const inHindi = { ...routes, _layout: layoutIn('Hindi') };
+
+describe('Care chat: while it opens', () => {
+  it('shows who it is about, a way back and the typing dots, and never an empty page', async () => {
+    let open: () => void = () => undefined;
+    const gate = new Promise<void>((resolve) => (open = resolve));
+    const start = PracticeEngine.prototype.start;
+    jest.spyOn(PracticeEngine.prototype, 'start').mockImplementationOnce(async function (this: PracticeEngine, ctx) {
+      await gate;
+      return start.call(this, ctx);
+    });
+
+    await openChat('papa');
+
+    expect(await screen.findByRole('header', { name: 'Papa' })).toBeOnTheScreen();
+    expect(screen.getByRole('button', { name: 'Back' })).toBeOnTheScreen();
+    expect(screen.getByLabelText('Sukoon is writing…')).toBeOnTheScreen();
+    expect(screen.getByText(STILL_LISTENING)).toBeOnTheScreen();
+
+    await act(async () => open());
+    expect(await screen.findByText(OPENING)).toBeOnTheScreen();
+    expect(screen.queryByLabelText('Sukoon is writing…')).toBeNull();
+  });
+});
+
+describe('Care chat: one check-in in particular, from History', () => {
+  async function leave(practice: boolean, complaint: string, startedAt?: string) {
+    const id = await startCheckin(db, 'papa', practice, startedAt === undefined ? undefined : at(startedAt));
+    await addMessage(db, id, { role: 'assistant', text: OPENING });
+    await addMessage(db, id, { role: 'user', text: complaint });
+    await setComplaint(db, id, complaint);
+    return id;
+  }
+
+  it('offers the one that was tapped, not the newest', async () => {
+    const older = await leave(true, 'back pain', '2026-10-01T10:00:00.000Z');
+    await leave(true, 'cough', '2026-10-20T10:00:00.000Z');
+    await setSetting(db, 'language', 'English');
+
+    await renderScreens(routes, `/chat/papa?checkin=${older}`);
+
+    expect(await screen.findByText('“back pain”')).toBeOnTheScreen();
+    expect(screen.queryByText('“cough”')).toBeNull();
+    // Its answers may be out of date by now, so the day is there in full.
+    expect(screen.getByText(/1 Oct 2026/)).toBeOnTheScreen();
+    expect(screen.getByText('This was a while ago. If things have changed, start again.')).toBeOnTheScreen();
+  });
+
+  it('shows a smart one to read while the smart chat is off, sends nothing, and starts a new one', async () => {
+    const id = await leave(false, 'back pain');
+    await setSetting(db, 'language', 'English');
+    await setSetting(db, 'aiChat', 'off');
+
+    await renderScreens(routes, `/chat/papa?checkin=${id}`);
+
+    expect(await screen.findByLabelText('You: back pain')).toBeOnTheScreen();
+    expect(screen.getByText(/You can read this smart chat/)).toBeOnTheScreen();
+    expect(screen.queryByTestId('composer-input')).toBeNull();
+
+    await fireEvent.press(screen.getByRole('button', { name: 'Start a new check-in' }));
+    expect(await screen.findByTestId('composer-input')).toBeOnTheScreen();
+    expect(screen.getByTestId('practice-banner')).toBeOnTheScreen();
+    expect(mockSend).not.toHaveBeenCalled();
+  });
+});
+
+describe('Care chat: changing an answer', () => {
+  it('asks the question again and forgets the answer to it', async () => {
+    await openPapa();
+    await say('stomach ache');
+    await screen.findByText(questionText(0));
+    await tap('Not sure');
+    await screen.findByText(questionText(1));
+
+    await fireEvent.press(await screen.findByRole('button', { name: 'Change my last answer' }));
+
+    await waitFor(() => expect(screen.queryByText(questionText(1))).toBeNull());
+    expect(await lateEnough('None of these')).not.toBeSelected();
+    expect(screen.queryByLabelText('You: Not sure')).toBeNull();
+    expect(screen.getByText('0 of 8 questions answered')).toBeOnTheScreen();
+
+    await tap('None of these');
+    expect(await screen.findByText(questionText(1))).toBeOnTheScreen();
+  });
+});
+
+describe('Care chat: a tapped answer', () => {
+  it('is seen lit after a save that is done at once, and then the next question comes', async () => {
+    await openPapa();
+    await say('stomach ache');
+    await screen.findByText(questionText(0));
+
+    await tap('None of these');
+
+    expect(screen.getByRole('button', { name: 'None of these' })).toBeSelected();
+    expect(await screen.findByText(questionText(1))).toBeOnTheScreen();
+    expect(screen.queryByRole('button', { name: 'None of these' })).toBeNull();
+    expect(screen.getByLabelText('You: None of these')).toBeOnTheScreen();
+  });
+
+  it('that could not be taken back says so in its own words and can be tried again', async () => {
+    await openPapa();
+    await say('stomach ache');
+    await screen.findByText(questionText(0));
+    await tap('Not sure');
+    await screen.findByText(questionText(1));
+    const broken = jest.spyOn(db, 'tx').mockRejectedValue(new Error('disk full'));
+
+    await fireEvent.press(await screen.findByRole('button', { name: 'Change my last answer' }));
+    expect(await screen.findByText('Your answer was not changed. Please try again.')).toBeOnTheScreen();
+
+    broken.mockRestore();
+    await fireEvent.press(screen.getByRole('button', { name: 'Change my last answer' }));
+    await waitFor(() => expect(screen.queryByText(questionText(1))).toBeNull());
+    expect(screen.queryByTestId('chat-notice')).toBeNull();
+  });
+});
+
+describe('Care chat: a double tap', () => {
+  it('opens the result once, so one Back returns to the chat', async () => {
+    await openPapa();
+    await say('he cannot breathe');
+    await screen.findByRole('button', { name: 'See the full result' });
+
+    await doublePress('See the full result');
+    await screen.findByText(/^Result stand-in for/);
+    await act(async () => router.back());
+
+    expect(screen).toHavePathname('/chat/papa');
+  });
+});
+
+describe('Care chat: speaking', () => {
+  const FIRST_NOTE = /Voice typing uses Google's speech service/;
+
+  beforeEach(() => {
+    resetRecognition();
+    recognition.available = true;
+  });
+  afterEach(() => resetRecognition());
+
+  it('says where the voice goes in the thread, the first time only', async () => {
+    const first = await openPapa();
+    await fireEvent.press(screen.getByRole('button', { name: 'Speak' }));
+    const note = await within(screen.getByTestId('chat-thread')).findByText(FIRST_NOTE);
+    expect(note).toBeOnTheScreen();
+    await first.unmount();
+
+    await openPapa();
+    await fireEvent.press(screen.getByRole('button', { name: 'Speak' }));
+    await screen.findByRole('button', { name: 'Stop' });
+    expect(screen.queryByText(FIRST_NOTE)).toBeNull();
+  });
+
+  it('stops when an answer is tapped, and the next question is then read aloud', async () => {
+    await setSetting(db, 'readAloud', 'on');
+    await openPapa();
+    await say('stomach ache');
+    await screen.findByText(questionText(0));
+    await fireEvent.press(screen.getByRole('button', { name: 'Speak' }));
+    await screen.findByRole('button', { name: 'Stop' });
+    jest.mocked(Speech.speak).mockClear();
+
+    await tap('None of these');
+    await screen.findByText(questionText(1));
+
+    expect(recognition.aborted).toBe(1);
+    expect(screen.getByRole('button', { name: 'Speak' })).toBeOnTheScreen();
+    await waitFor(() => expect(Speech.speak).toHaveBeenCalledWith(questionText(1), expect.anything()));
+  });
+
+  it('is not talked over: a reply that comes while the microphone is open is not read aloud, but a red is', async () => {
+    await setSetting(db, 'readAloud', 'on');
+    await openPapa();
+    let answer: () => void = () => undefined;
+    const reply = PracticeEngine.prototype.reply;
+    const slow = jest.spyOn(PracticeEngine.prototype, 'reply').mockImplementation(async function (this: PracticeEngine, text) {
+      await new Promise<void>((resolve) => (answer = resolve));
+      return reply.call(this, text);
+    });
+    await say('stomach ache');
+    await fireEvent.press(await screen.findByRole('button', { name: 'Speak' }));
+    await screen.findByRole('button', { name: 'Stop' });
+    jest.mocked(Speech.speak).mockClear();
+
+    await act(async () => answer());
+    await screen.findByText(questionText(0));
+    await act(async () => {
+      jest.advanceTimersByTime(1000);
+    });
+    expect(Speech.speak).not.toHaveBeenCalled();
+
+    slow.mockRestore();
+    await say('he cannot breathe');
+    await screen.findByTestId('emergency-bar');
+    await waitFor(() => expect(Speech.speak).toHaveBeenCalled());
+  });
+
+  it('says how to allow the microphone, with the way to the phone\'s settings', async () => {
+    recognition.permission = false;
+    const settings = jest.spyOn(Linking, 'openSettings').mockResolvedValue(undefined);
+    await openPapa();
+
+    await fireEvent.press(screen.getByRole('button', { name: 'Speak' }));
+
+    expect(await screen.findByText(/Turn it on in your phone's settings/)).toBeOnTheScreen();
+    await fireEvent.press(screen.getByRole('button', { name: 'Open phone settings' }));
+    expect(settings).toHaveBeenCalled();
+  });
+});
+
+describe('Care chat: in Hindi from end to end', () => {
+  // Fixed English that the product requires word for word, and the name as the family wrote it.
+  const FIXED = /Practice conversation — not a medical assessment|Practice result|Papa/g;
+  const latin = () => wordsOnScreen().filter((text) => /[A-Za-z]{2,}/.test(text.replace(FIXED, '')));
+
+  it('has no English left on the chat, its questions or a red result', async () => {
+    await renderScreens(inHindi, '/chat/papa');
+    await screen.findByTestId('composer-input');
+    expect(latin()).toEqual([]);
+
+    await say('पेट में दर्द है');
+    await screen.findByText(questionBanks.Hindi[0].message);
+    expect(latin()).toEqual([]);
+
+    await say('साँस नहीं आ रही');
+    expect(within(await screen.findByTestId('emergency-bar')).getByRole('button', { name: '112 पर कॉल करें' })).toBeOnTheScreen();
+    expect(latin()).toEqual([]);
+  });
+
+  it('has none when an unfinished check-in is waiting, or the person is not found', async () => {
+    const id = await startCheckin(db, 'papa', true, at('2026-10-01T10:00:00.000Z'));
+    await addMessage(db, id, { role: 'user', text: 'पेट में दर्द' });
+    await setComplaint(db, id, 'पेट में दर्द');
+    const first = await renderScreens(inHindi, '/chat/papa');
+    await screen.findByText('पिछली बातचीत आगे बढ़ाएँ?');
+    expect(latin()).toEqual([]);
+    await first.unmount();
+
+    await renderScreens(inHindi, '/chat/nobody');
+    await screen.findByText('यह व्यक्ति नहीं मिला।');
+    expect(screen.getByRole('button', { name: 'इमरजेंसी में 112 पर कॉल करें' })).toBeOnTheScreen();
+    expect(latin()).toEqual([]);
+  });
+
+  it('asks about the smart chat in the language of the app', async () => {
+    mockSupabase.mockReturnValue({} as ReturnType<typeof getSupabase>);
+    mockUser.mockResolvedValue('user-1');
+    await renderScreens(inHindi, '/chat/papa');
+
+    expect(await screen.findByText('सुकून की स्मार्ट चैट इस्तेमाल करें?')).toBeOnTheScreen();
+    expect(screen.getByRole('button', { name: 'हाँ, इजाज़त है' })).toBeOnTheScreen();
+    expect(screen.getByText('यह इसी फ़ोन पर रहती है, AI को कुछ नहीं भेजती।')).toBeOnTheScreen();
   });
 });

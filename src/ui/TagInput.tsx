@@ -1,11 +1,14 @@
 import { useState } from 'react';
-import { Pressable, StyleSheet, TextInput, View } from 'react-native';
-import { Plus, X } from 'lucide-react-native';
+import { StyleSheet, TextInput, View } from 'react-native';
 
+import { say, useLang } from '../i18n';
 import { useTheme } from '../theme/ThemeProvider';
-import { tokens } from '../theme/tokens';
+import { leafCorner, tokens } from '../theme/tokens';
 import { Button } from './Button';
 import { Chip } from './Chip';
+import { tick } from './haptics';
+import { CloseIcon, PlusIcon } from './icons';
+import { PressableScale } from './PressableScale';
 import { Text } from './Text';
 
 type TagInputProps = {
@@ -13,19 +16,22 @@ type TagInputProps = {
   onChange: (next: string[]) => void;
   /** Quick picks. Ones already added are left out, and typing narrows the rest. */
   suggestions: string[];
-  /** What a screen reader calls the field, such as "Allergies". */
+  /** What a tag or a quick pick is called on the screen. The stored word is what `value` holds. */
+  labelOf?: (stored: string) => string;
+  /** What a screen reader calls the field, such as "Allergies". The words left out below follow the app's language. */
   label?: string;
   placeholder?: string;
   addLabel?: string;
   /** Said before the tag's name on its remove button, as in "Remove Peanuts". */
   removeLabel?: string;
+  /** What the field starts with, typed before but not added. Read once, when the field first shows. */
+  initialDraft?: string;
   /** Told whatever is typed in the field, and '' once it is added or cleared, so a screen can use text not yet added. */
   onDraftChange?: (draft: string) => void;
 };
 
-const ICON_SIZE = tokens.space[4];
-
 const clean = (raw: string) => raw.trim().replace(/\s+/g, ' ');
+const asStored = (stored: string) => stored;
 const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
 
 /** A list of short words, such as allergies or medicines, typed in or picked from suggestions. */
@@ -33,14 +39,17 @@ export function TagInput({
   value,
   onChange,
   suggestions,
-  label = 'Type here to add',
+  labelOf = asStored,
+  label,
   placeholder,
-  addLabel = 'Add',
-  removeLabel = 'Remove',
+  addLabel,
+  removeLabel,
+  initialDraft = '',
   onDraftChange,
 }: TagInputProps) {
-  const { c, t } = useTheme();
-  const [draft, setDraftState] = useState('');
+  const { c, t, icon, easyReading, largeText } = useTheme();
+  const lang = useLang();
+  const [draft, setDraftState] = useState(initialDraft);
 
   function setDraft(next: string) {
     setDraftState(next);
@@ -57,7 +66,8 @@ export function TagInput({
   const typed = clean(draft).toLowerCase();
   const picks = suggestions.filter(
     (suggestion) =>
-      !value.some((existing) => same(existing, suggestion)) && suggestion.toLowerCase().includes(typed),
+      !value.some((existing) => same(existing, suggestion)) &&
+      (suggestion.toLowerCase().includes(typed) || labelOf(suggestion).toLowerCase().includes(typed)),
   );
 
   return (
@@ -65,23 +75,33 @@ export function TagInput({
       {value.length > 0 && (
         <View style={styles.wrap}>
           {value.map((tag) => (
-            <Pressable
+            <PressableScale
               key={tag}
-              accessibilityLabel={`${removeLabel} ${tag}`}
+              accessibilityLabel={
+                removeLabel === undefined
+                  ? say(lang, `Remove ${labelOf(tag)}`, `${labelOf(tag)} हटाएँ`, `${labelOf(tag)} hatayein`)
+                  : `${removeLabel} ${labelOf(tag)}`
+              }
               accessibilityRole="button"
-              onPress={() => onChange(value.filter((existing) => existing !== tag))}
-              style={[styles.tag, { backgroundColor: c.raised, borderColor: c.line }]}
+              onPress={() => {
+                tick();
+                onChange(value.filter((existing) => existing !== tag));
+              }}
+              style={[styles.tag, easyReading && styles.tall, { backgroundColor: c.raised }]}
             >
-              <Text variant="label">{tag}</Text>
-              <X color={c.accent} size={ICON_SIZE} />
-            </Pressable>
+              <Text variant="label" style={styles.tagWords}>
+                {labelOf(tag)}
+              </Text>
+              <CloseIcon color={c.accent} size={icon.small} />
+            </PressableScale>
           ))}
         </View>
       )}
 
-      <View style={styles.row}>
+      {/* With large text the button goes below the field, so both have the whole width. */}
+      <View style={largeText ? styles.stack : styles.row}>
         <TextInput
-          accessibilityLabel={label}
+          accessibilityLabel={label ?? say(lang, 'Type here to add', 'जोड़ने के लिए यहाँ लिखें', 'Jodne ke liye yahan likhein')}
           autoCorrect={false}
           onChangeText={setDraft}
           onSubmitEditing={() => add(draft)}
@@ -92,15 +112,17 @@ export function TagInput({
           style={[
             t.body,
             styles.field,
-            { color: c.text, backgroundColor: c.surface, borderColor: c.textMuted },
+            easyReading && styles.tall,
+            !largeText && styles.grow,
+            { color: c.text, backgroundColor: c.surface, borderColor: c.outline },
           ]}
           submitBehavior="submit"
           value={draft}
         />
         <Button
           disabled={clean(draft) === ''}
-          icon={Plus}
-          label={addLabel}
+          icon={PlusIcon}
+          label={addLabel ?? say(lang, 'Add', 'जोड़ें', 'Jodein')}
           onPress={() => add(draft)}
           variant="secondary"
         />
@@ -109,7 +131,7 @@ export function TagInput({
       {picks.length > 0 && (
         <View style={styles.wrap}>
           {picks.map((suggestion) => (
-            <Chip key={suggestion} label={suggestion} onPress={() => add(suggestion)} />
+            <Chip key={suggestion} label={labelOf(suggestion)} onPress={() => add(suggestion)} />
           ))}
         </View>
       )}
@@ -121,21 +143,26 @@ const styles = StyleSheet.create({
   root: { gap: tokens.space[2] },
   wrap: { flexDirection: 'row', flexWrap: 'wrap', gap: tokens.space[1] },
   row: { flexDirection: 'row', alignItems: 'center', gap: tokens.space[1] },
+  stack: { gap: tokens.space[1] },
+  grow: { flex: 1 },
+  tall: { minHeight: tokens.touch + tokens.space[1] },
   field: {
-    flex: 1,
     minHeight: tokens.touch,
     paddingHorizontal: tokens.space[3],
+    paddingVertical: tokens.space[1],
     borderWidth: tokens.border.strong,
-    borderRadius: tokens.radius.md,
+    ...leafCorner('input'),
   },
   tag: {
     minHeight: tokens.touch,
+    maxWidth: '100%',
     flexDirection: 'row',
     alignItems: 'center',
     gap: tokens.space[1],
+    paddingVertical: tokens.space[1],
     paddingLeft: tokens.space[3],
     paddingRight: tokens.space[2],
-    borderWidth: tokens.border.hair,
-    borderRadius: tokens.radius.lg,
+    ...leafCorner('chip'),
   },
+  tagWords: { flexShrink: 1 },
 });

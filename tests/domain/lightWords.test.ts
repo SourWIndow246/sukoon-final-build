@@ -8,9 +8,9 @@ const LANGS: Lang[] = ['English', 'Hindi', 'Hinglish'];
 const DEVANAGARI = /[ऀ-ॿ]/;
 
 describe('lightLabel', () => {
-  it('keeps the English words the app already shows', () => {
+  it('names each light with one describing word', () => {
     expect(lightLabel('green', 'English')).toBe('Care at home');
-    expect(lightLabel('yellow', 'English')).toBe('Observe');
+    expect(lightLabel('yellow', 'English')).toBe('Watch closely');
     expect(lightLabel('red', 'English')).toBe('Urgent');
     expect(lightLabel(null, 'English')).toBe('Not finished');
   });
@@ -29,11 +29,22 @@ describe('lightLabel', () => {
   });
 });
 
+describe('the red label', () => {
+  // It stands beside check-ins from weeks ago, so it says how things were and tells nobody to act.
+  it.each(LANGS)('gives no order in %s', (lang) => {
+    expect(lightLabel('red', lang)).not.toMatch(/\bnow\b|get help|जाएँ|लें$|jayein|lein$/i);
+  });
+});
+
 describe('lightHeadline', () => {
   it('says what to do, in plain English', () => {
     expect(lightHeadline('green', 'English')).toBe('No danger sign in your answers. Keep watching.');
     expect(lightHeadline('yellow', 'English')).toBe('Watch closely');
     expect(lightHeadline('red', 'English')).toBe('Go to hospital now');
+  });
+
+  it.each(LANGS)('calls yellow by the same name as everywhere else in %s', (lang) => {
+    expect(lightHeadline('yellow', lang)).toBe(lightLabel('yellow', lang));
   });
 
   it.each(LANGS)('gives a different headline to every light in %s', (lang) => {

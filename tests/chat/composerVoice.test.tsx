@@ -1,14 +1,14 @@
 // Voice typing in the composer. What is heard goes into the text box; nothing is ever sent until
 // the person taps Send. The recogniser is the fake from tests/voice/fakeRecognition.ts.
 
+import { createRef } from 'react';
 import { act, fireEvent, render, renderHook, screen, within } from '@testing-library/react-native';
 
-import { Composer } from '../../src/chat/Composer';
+import { Composer, type ComposerHandle } from '../../src/chat/Composer';
 import type { Lang } from '../../src/domain/types';
 import { ThemeProvider } from '../../src/theme/ThemeProvider';
 import { useDictation } from '../../src/voice/dictation';
-import { MIC_DENIED, START_VOICE, STOP_VOICE, VOICE_FAILED } from '../../src/voice/voiceCopy';
-import { heard, emit, listenerCount, recognition, resetRecognition } from '../voice/fakeRecognition';
+import { heard, emit, listenerCount, recognition, recognitionMock, resetRecognition } from '../voice/fakeRecognition';
 
 function renderComposer(over: { lang?: Lang; onSend?: jest.Mock; onNotice?: jest.Mock; onVoiceStart?: jest.Mock } = {}) {
   const props = {
@@ -21,13 +21,15 @@ function renderComposer(over: { lang?: Lang; onSend?: jest.Mock; onNotice?: jest
     ...props,
     view: render(
       <ThemeProvider>
-        <Composer lang={props.lang} busy={false} onSend={props.onSend} onNotice={props.onNotice} onVoiceStart={props.onVoiceStart} />
+        <Composer lang={props.lang} onSend={props.onSend} onNotice={props.onNotice} onVoiceStart={props.onVoiceStart} />
       </ThemeProvider>,
     ),
   };
 }
 
 const input = () => screen.getByTestId('composer-input');
+const START_VOICE = /^(Speak|बोलिए|Boliye)$/;
+const STOP_VOICE = /^(Stop|बस|Bas)$/;
 const mic = () => screen.getByRole('button', { name: START_VOICE });
 
 beforeEach(() => {
@@ -48,7 +50,7 @@ describe('Composer voice typing', () => {
     await view;
     const buttons = screen.getByTestId('composer-buttons');
     expect(within(buttons).getByRole('button', { name: START_VOICE })).toBeOnTheScreen();
-    expect(within(buttons).getByRole('button', { name: 'Send' })).toBeOnTheScreen();
+    expect(within(buttons).getByRole('button', { name: 'Bhejein' })).toBeOnTheScreen();
     expect(within(buttons).queryByTestId('composer-input')).toBeNull();
   });
 
@@ -81,6 +83,18 @@ describe('Composer voice typing', () => {
     expect(mic()).toBeOnTheScreen();
   });
 
+  it('has its word on it, and says in words that it is listening and how to stop', async () => {
+    const { view } = renderComposer({ lang: 'English' });
+    await view;
+    expect(within(mic()).getByText('Speak')).toBeOnTheScreen();
+    expect(screen.queryByText('Listening… tap Stop when you finish.')).toBeNull();
+
+    await fireEvent.press(mic());
+
+    expect(within(screen.getByRole('button', { name: STOP_VOICE })).getByText('Stop')).toBeOnTheScreen();
+    expect(screen.getByText('Listening… tap Stop when you finish.')).toBeOnTheScreen();
+  });
+
   it('stops when the mic is pressed again', async () => {
     const { view } = renderComposer();
     await view;
@@ -108,7 +122,7 @@ describe('Composer voice typing', () => {
     await view;
     await fireEvent.press(mic());
 
-    expect(onNotice).toHaveBeenCalledWith(MIC_DENIED);
+    expect(onNotice).toHaveBeenCalledWith('denied');
     expect(recognition.started).toEqual([]);
   });
 
@@ -145,7 +159,7 @@ describe('Composer voice typing', () => {
     await act(async () => emit('end'));
     await fireEvent.press(mic());
     await act(async () => emit('error', { error: 'network', message: 'offline' }));
-    expect(onNotice).toHaveBeenCalledWith(VOICE_FAILED);
+    expect(onNotice).toHaveBeenCalledWith('failed');
   });
 
   it('lets go of the recogniser when it leaves the screen', async () => {
@@ -171,5 +185,63 @@ describe('Composer listening ring', () => {
 
     await act(async () => emit('end'));
     expect(ring()).toBeNull();
+  });
+});
+
+describe('Composer when the question is answered another way', () => {
+  async function withHandle() {
+    const ref = createRef<ComposerHandle>();
+    const onListening = jest.fn();
+    await render(
+      <ThemeProvider>
+        <Composer ref={ref} lang="English" onSend={jest.fn(async () => true)} onListening={onListening} />
+      </ThemeProvider>,
+    );
+    return { onListening, stop: () => ref.current?.stopListening() };
+  }
+
+  it('closes the microphone, keeps the words heard so far, and takes no more', async () => {
+    const { onListening, stop } = await withHandle();
+    await fireEvent.press(mic());
+    await act(async () => heard('fever'));
+    expect(onListening).toHaveBeenLastCalledWith(true);
+
+    await act(async () => stop());
+    await act(async () => heard('fever since the next question'));
+
+    expect(recognition.aborted).toBe(1);
+    expect(input().props.value).toBe('fever');
+    expect(mic()).toBeOnTheScreen();
+    expect(onListening).toHaveBeenLastCalledWith(false);
+  });
+
+  it('also when it was only about to listen', async () => {
+    const { stop } = await withHandle();
+    await act(async () => {
+      (mic().props.onClick as (event: unknown) => void)({ nativeEvent: {}, currentTarget: mic(), target: mic() });
+      stop();
+    });
+    expect(mic()).toBeOnTheScreen();
+    expect(recognition.aborted).toBe(1);
+  });
+});
+
+describe('voice typing that is still starting', () => {
+  it('does not open the microphone once the composer has gone', async () => {
+    const hook = await renderHook(() => useDictation());
+    // The answer to "may Sukoon use the microphone?" comes only after the composer has gone.
+    let allow: () => void = () => undefined;
+    jest
+      .spyOn(recognitionMock.ExpoSpeechRecognitionModule, 'requestPermissionsAsync')
+      .mockImplementationOnce(() => new Promise((resolve) => (allow = () => resolve({ granted: true, status: 'granted' }))));
+    const started = hook.result.current.start('English', () => undefined);
+    await hook.unmount();
+    await act(async () => {
+      allow();
+      await started;
+    });
+
+    expect(recognition.started).toHaveLength(0);
+    expect(listenerCount('result')).toBe(0);
   });
 });

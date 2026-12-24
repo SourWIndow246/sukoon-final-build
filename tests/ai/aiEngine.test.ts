@@ -257,12 +257,12 @@ describe('the name stays on the phone', () => {
     expect(source).not.toContain('\\p{');
   });
 
-  it('swaps a Devanagari name as a whole word and keeps a longer word that contains it', async () => {
+  it('swaps a Devanagari name, with a respectful ending joined on too', async () => {
     const devi = member({ id: 'devi', name: 'आशा देवी', relation: 'Mother' });
     const { engine, send } = setup([ask('Q1')]);
     await engine.start(ctx({ member: devi }));
-    await engine.reply('आशा को बुखार है, आशाजी भी हैं, देवी।');
-    expect(sentTexts(send.mock.calls[0][0])[1]).toBe('user:Mother को बुखार है, आशाजी भी हैं, Mother।');
+    await engine.reply('आशा को बुखार है, आशाजी भी हैं, आशावादी, देवी।');
+    expect(sentTexts(send.mock.calls[0][0])[1]).toBe('user:Mother को बुखार है, Mother भी हैं, आशावादी, Mother।');
   });
 
   it('keeps a word that only starts or ends with the name, and an accented neighbour', async () => {
@@ -289,6 +289,40 @@ describe('the name stays on the phone', () => {
     expect(sentTexts(send.mock.calls[0][0])[1]).toBe('user:Mother ji has a fever, Mother madam says so');
     expect(send.mock.calls[0][0].lastCheckin?.complaint).toBe('Mother had a cough');
     expect(sentTexts(send.mock.calls[1][0]).at(-1)).toBe('user:Ashanti is her neighbour');
+  });
+
+  it('takes out every relative in any script, and names in the profile lists', async () => {
+    const { engine, send } = setup([ask('Q1')]);
+    await engine.start(
+      ctx({
+        member: { ...asha, conditions: ["knee pain after Vikram's wedding"], familyFlags: ['diabetes from Vikram Verma'] },
+        people: [{ name: 'Vikram Verma', relation: 'Husband' }, { name: 'रोहन', relation: 'Son' }],
+        lastCheckin: { endedAt: '2026-10-30T09:00:00.000Z', light: 'green', complaint: 'Rohan and Asha had a cough' },
+      }),
+    );
+    await engine.reply('आशा को बुखार है, Vikramji aur Rohan ko bhi, call 9876543210');
+    const req = send.mock.calls[0][0];
+    expect(JSON.stringify(req)).not.toMatch(/asha|vikram|rohan|verma|आशा|रोहन|9876543210/i);
+    expect(req.transcript[1].text).toBe('Mother को बुखार है, Husband aur Son ko bhi, call (phone number)');
+    expect(req.profile.conditions).toEqual(["knee pain after Husband's wedding"]);
+    expect(req.lastCheckin?.complaint).toBe('Son and Mother had a cough');
+  });
+
+  it("takes out every doctor on this person's prescriptions, also from a chat carried on after a newer one", async () => {
+    const { engine, send } = setup([ask('Q1')]);
+    const old = openingMessage(asha.name, undefined, NOW, 'English', undefined, { visitDate: '2026-09-01', doctor: 'Dr. Rao' });
+    await engine.resume(
+      ctx({
+        latestPrescription: { visitDate: '2026-10-20', doctor: 'Dr Iqbal', medicines: ['paracetamol'] },
+        doctors: ['Dr Iqbal', 'Dr. Rao'],
+        lastCheckin: { endedAt: '2026-10-30T09:00:00.000Z', light: 'green', complaint: 'dr rao said cough' },
+      }),
+      [{ role: 'assistant', text: old, options: [] }],
+    );
+    await engine.reply('Rao and iqbal both saw her');
+    const req = send.mock.calls[0][0];
+    expect(JSON.stringify(req)).not.toMatch(/rao|iqbal/i);
+    expect(req.lastCheckin?.complaint).toBe('doctor said cough');
   });
 
   it('keeps the saved conversation as the person saw it', async () => {
@@ -577,6 +611,44 @@ describe('a non-done turn after the minimum answers', () => {
     expect(turn.result).toBeUndefined();
     expect(turn.message).toBe(`Q${MIN_ANSWERS + 2}`);
     expect(turn.answered).toBe(MIN_ANSWERS + 1);
+  });
+});
+
+describe('a reply that arrives too late', () => {
+  /** An engine whose first send waits until the test lets it answer. */
+  function slowFirst(...later: ModelTurn[]) {
+    let release: (turn: ModelTurn) => void = () => undefined;
+    const queue = [...later];
+    const send = jest.fn((_req: ChatRequest): Promise<ModelTurn> => {
+      if (send.mock.calls.length === 1) return new Promise((resolve) => (release = resolve));
+      return Promise.resolve(queue.shift() as ModelTurn);
+    });
+    return { engine: new AiEngine(send), release: (turn: ModelTurn) => release(turn) };
+  }
+
+  it('does not undo a red that came first', async () => {
+    const { engine, release } = slowFirst();
+    await engine.start(ctx());
+    const slow = engine.reply('feeling low');
+    const red = await engine.reply("she can't breathe");
+    expect(red.result?.light).toBe('red');
+
+    release(finish({ light: 'green' }));
+
+    expect(await slow).toBe(red);
+    expect(await engine.reply('and now?')).toBe(red);
+  });
+
+  it('is dropped when a newer reply has already been worked out', async () => {
+    const { engine, release } = slowFirst(ask('Q2'), ask('Q3'));
+    await engine.start(ctx());
+    const slow = engine.reply('feeling low');
+    const newer = await engine.reply('and a cough');
+
+    release(ask('too late'));
+
+    expect(await slow).toBe(newer);
+    expect((await engine.reply('no')).message).toBe('Q3');
   });
 });
 

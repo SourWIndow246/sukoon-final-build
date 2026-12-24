@@ -1,17 +1,17 @@
-// The words the result screen itself says, not the engine's: card titles, the red actions, what to
+// The words the result screen itself says, not the engine's: its headings, the red actions, what to
 // take along. They follow the language the chat was in, as the engine's own words do, so a result
 // reads in one language from top to bottom. The messages for a result that cannot be shown have no
-// chat to take a language from, and stay in English.
+// chat to take a language from, so they follow the app's.
 
-import { pick } from '../domain/language';
 import type { Lang, Light } from '../domain/types';
+import { pick } from '../i18n/say';
 
 export function whyTitle(lang: Lang = 'English'): string {
   return pick(lang, 'Why', 'क्यों', 'Kyon');
 }
 
 export function watchForTitle(lang: Lang = 'English'): string {
-  return pick(lang, 'Watch for', 'इन पर ध्यान दें', 'In par dhyan dein');
+  return pick(lang, 'Watch for', 'इन बातों पर नज़र रखें', 'In baaton par nazar rakhein');
 }
 
 export function howToWatchTitle(lang: Lang = 'English'): string {
@@ -23,7 +23,7 @@ export function whoToSeeTitle(lang: Lang = 'English'): string {
 }
 
 export function takeAlongTitle(lang: Lang = 'English'): string {
-  return pick(lang, 'What to take along', 'साथ क्या ले जाएँ', 'Saath kya le jaayein');
+  return pick(lang, 'What to take along', 'साथ क्या ले जाएँ', 'Saath kya le jayein');
 }
 
 /** At home the engine's steps are home care; for yellow and red they are simply what to do. */
@@ -48,7 +48,12 @@ export function call112(lang: Lang = 'English'): string {
 }
 
 export function nearestEmergency(lang: Lang = 'English'): string {
-  return pick(lang, 'Nearest emergency department', 'सबसे पास का इमरजेंसी विभाग', 'Sabse paas ka emergency vibhag');
+  return pick(lang, 'Nearest emergency department', 'सबसे पास की इमरजेंसी देखें', 'Sabse paas ki emergency dekhein');
+}
+
+/** On a screen that has gone wrong, where nobody knows how the person is. */
+export function emergencyCall(lang: Lang = 'English'): string {
+  return pick(lang, 'In an emergency, call 112', 'इमरजेंसी में 112 पर कॉल करें', 'Emergency mein 112 par call karein');
 }
 
 /** Shown when the phone would not open the dialler, so the person knows to do it by hand. */
@@ -66,15 +71,60 @@ export function nearestFailed(lang: Lang = 'English'): string {
   );
 }
 
-export function exportForDoctor(lang: Lang = 'English'): string {
-  return pick(lang, 'Export for your doctor', 'डॉक्टर के लिए सहेजें', 'Doctor ke liye save karein');
+/** One name for the doctor's PDF everywhere: this button, the one in History, and the title of the share sheet. */
+export function shareWithDoctor(lang: Lang = 'English'): string {
+  return pick(lang, 'Share with your doctor', 'अपने डॉक्टर को भेजें', 'Apne doctor ko bhejein');
+}
+
+/** Under that button: what it makes, and that the person chooses where it goes. */
+export function shareWithDoctorHint(lang: Lang = 'English'): string {
+  return pick(
+    lang,
+    'Makes a report with their health details and every check-in. You choose who gets it.',
+    'इनकी सेहत की जानकारी और हर बातचीत की रिपोर्ट बनती है। किसे भेजनी है, आप चुनते हैं।',
+    'Inki sehat ki jaankari aur har baatcheet ki report banti hai. Kise bhejni hai, aap chunte hain.',
+  );
+}
+
+export function deleteThisCheckin(lang: Lang = 'English'): string {
+  return pick(lang, 'Delete this check-in', 'यह बातचीत हटाएँ', 'Yeh baatcheet hatayein');
 }
 
 export function resultFor(name: string, lang: Lang = 'English'): string {
   return pick(lang, `Result for ${name}`, `${name} का नतीजा`, `${name} ka nateeja`);
 }
 
-export const MISSING = "We couldn't find this check-in.";
-export const UNFINISHED = "This check-in isn't finished yet.";
-export const CONTINUE_CHAT = 'Continue the chat';
-export const LOAD_FAILED = 'Sorry, this result could not open.';
+/** The check-in was deleted, or its person is no longer on this phone. */
+export function missingResult(lang: Lang): string {
+  return pick(lang, 'This check-in is no longer on this phone.', 'यह बातचीत अब इस फ़ोन पर नहीं है।', 'Yeh baatcheet ab is phone par nahi hai.');
+}
+
+export function unfinishedResult(lang: Lang): string {
+  return pick(
+    lang,
+    'This check-in is not finished, so there is no result yet.',
+    'यह बातचीत पूरी नहीं हुई, इसलिए अभी नतीजा नहीं है।',
+    'Yeh baatcheet poori nahi hui, isliye abhi nateeja nahi hai.',
+  );
+}
+
+export function finishChat(lang: Lang): string {
+  return pick(lang, 'Finish the chat', 'बातचीत पूरी करें', 'Baatcheet poori karein');
+}
+
+/** In its place when the person has died: the chat opens to be read. */
+export function readChat(lang: Lang): string {
+  return pick(lang, 'Read the chat', 'बातचीत पढ़ें', 'Baatcheet padhein');
+}
+
+export function resultLoadFailed(lang: Lang): string {
+  return pick(lang, 'This result could not open.', 'नतीजा नहीं खुल पाया।', 'Nateeja nahi khul paya.');
+}
+
+export function backLabel(lang: Lang): string {
+  return pick(lang, 'Back', 'वापस', 'Wapas');
+}
+
+export function tryAgain(lang: Lang): string {
+  return pick(lang, 'Try again', 'फिर से कोशिश करें', 'Phir se koshish karein');
+}

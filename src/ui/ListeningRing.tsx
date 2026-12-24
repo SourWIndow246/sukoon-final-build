@@ -1,9 +1,10 @@
 import { StyleSheet } from 'react-native';
-import Animated, { useAnimatedStyle, useReducedMotion } from 'react-native-reanimated';
+import Animated, { useAnimatedStyle } from 'react-native-reanimated';
 
 import { useTheme } from '../theme/ThemeProvider';
 import { tokens } from '../theme/tokens';
 import { EASE_OUT, useLoop } from './motion';
+import { useReduceMotion } from './useReduceMotion';
 
 type ListeningRingProps = {
   /** The width and height of the round button it sits behind. */
@@ -21,7 +22,7 @@ const START = tokens.opacity.disabled;
  */
 export function ListeningRing({ size }: ListeningRingProps) {
   const { c } = useTheme();
-  const reduced = useReducedMotion();
+  const reduced = useReduceMotion();
   const beat = useLoop(!reduced, 0, EASE_OUT);
 
   const style = useAnimatedStyle(() => ({

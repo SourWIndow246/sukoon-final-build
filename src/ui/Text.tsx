@@ -3,7 +3,7 @@ import { Text as NativeText, type TextProps as NativeTextProps } from 'react-nat
 
 import { useTheme } from '../theme/ThemeProvider';
 
-export type TextVariant = 'display' | 'title' | 'body' | 'label' | 'caption';
+export type TextVariant = 'display' | 'title' | 'body' | 'label' | 'caption' | 'tab';
 
 type TextProps = NativeTextProps & {
   variant?: TextVariant;
@@ -19,7 +19,12 @@ const DEVANAGARI = /[ऀ-ॿ]/;
 // Vowel marks sit above and below Devanagari letters, so the lines need more room than Latin.
 const DEVANAGARI_LINE_HEIGHT = 1.5;
 
-const BOLD_VARIANTS: readonly TextVariant[] = ['display', 'title', 'label'];
+/**
+ * Android 14 makes big text grow less than small text, and it does so to the font size and the line
+ * height separately, so a fixed line height ends up tight around a heading. From this font size
+ * setting on, headings and Hindi leave the line height to the font, whose own spacing always fits.
+ */
+const OWN_SPACING_FROM = 1.15;
 
 function plainText(node: ReactNode): string {
   if (typeof node === 'string') return node;
@@ -29,32 +34,30 @@ function plainText(node: ReactNode): string {
 
 /** Every piece of copy in the app goes through this, so type, script and colour are decided once. */
 export function Text({ variant = 'body', muted = false, style, children, ...rest }: TextProps) {
-  const { c, t, easyReading } = useTheme();
+  const { c, t, fontScale } = useTheme();
   const onHero = useContext(OnHeroContext);
 
-  const scale = {
+  const { fontFamily, fontSize, lineHeight } = {
     display: t.h1,
     title: t.h2,
-    // Easy reading makes the plain body face heavier; the stronger faces are already bold.
-    body: easyReading ? { ...t.body, fontFamily: t.family.semibold } : t.body,
+    body: t.body,
     label: t.bodyStrong,
     caption: t.caption,
+    tab: t.tab,
   }[variant];
 
   const hindi = DEVANAGARI.test(plainText(children));
-  const typeStyle = hindi
-    ? {
-        fontFamily: BOLD_VARIANTS.includes(variant) ? t.family.devanagariBold : t.family.devanagari,
-        fontSize: scale.fontSize,
-        lineHeight: Math.max(scale.lineHeight, Math.round(scale.fontSize * DEVANAGARI_LINE_HEIGHT)),
-      }
-    : scale;
+  const heading = variant === 'display' || variant === 'title';
+  const spacing =
+    fontScale > OWN_SPACING_FROM && (heading || hindi)
+      ? null
+      : { lineHeight: hindi ? Math.max(lineHeight, Math.round(fontSize * DEVANAGARI_LINE_HEIGHT)) : lineHeight };
 
   // The hero panel has one text colour; there is no quieter variant of it.
   const color = onHero ? c.onHero : muted ? c.textMuted : c.text;
 
   return (
-    <NativeText {...rest} style={[typeStyle, { color }, style]}>
+    <NativeText {...rest} style={[{ fontFamily, fontSize, ...spacing }, { color }, style]}>
       {children}
     </NativeText>
   );

@@ -23,11 +23,11 @@ import { conversationLanguage, detectLanguage } from '../domain/language';
 import type { Lang, Light, Member, TriageSuggestion } from '../domain/types';
 import { hasSelfHarmWords, hasUrgentWords } from '../domain/urgent';
 import type { Weather } from '../weather/weather';
-import type { CareContext, CareEngine, EngineTurn } from '../engine/CareEngine';
+import { AI_EXPECTED, type CareContext, type CareEngine, type EngineTurn } from '../engine/CareEngine';
 import { sendCareChat } from './careChatClient';
+import { makeNameFilter, type NameFilter } from './nameFilter';
 
-/** How many questions the progress line expects. The AI decides when to stop; this is only a guide. */
-export const AI_EXPECTED = 8;
+export { AI_EXPECTED };
 
 type Message = ChatRequest['transcript'][number];
 
@@ -48,13 +48,22 @@ export function toProfile(member: Member): ChatProfile {
 /** Where one check-in has got to. */
 type Session = {
   ctx: CareContext;
+  /** Takes the names of the family and the doctors out of everything that is sent. */
+  names: NameFilter;
   lang: Lang;
   /** Everything said so far, starting with the opening line; only a successful send extends it. */
   transcript: Message[];
   /** The turn most recently returned. */
   turn: EngineTurn;
   done: boolean;
+  /** Counts the replies asked for, so one that comes back after a newer one is told apart. */
+  asked: number;
 };
+
+function namesIn({ member, people, doctors, latestPrescription }: CareContext): NameFilter {
+  const latest = latestPrescription?.doctor;
+  return makeNameFilter(member, people, [...(doctors ?? []), ...(latest === undefined ? [] : [latest])]);
+}
 
 const LIGHTS: readonly string[] = ['green', 'yellow', 'red'];
 
@@ -122,61 +131,9 @@ function resultOf(
 
 const clip = (text: string) => text.slice(0, MAX_CHARS);
 
-/**
- * What counts as a letter when looking for whole words: Latin (with accents) and Devanagari with its
- * vowel signs. Plain ranges only: the engine on the phone may lack regex lookbehind and Unicode
- * property escapes, and a throw here would break every send.
- */
-const LETTER = 'A-Za-z\\u00C0-\\u024F\\u1E00-\\u1EFF\\u0900-\\u0963\\u0971-\\u097F';
-
-const escapeForRegExp = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-
-/** What stands in for a name that would otherwise end up in the relation itself. */
-const NAMELESS_RELATION = 'family member';
-
-/** Names shorter than this are never swapped: a one-letter name would garble every standalone letter. */
-const MIN_NAME_CHARS = 2;
-
-/**
- * `text` with the member's name (the whole name, then each word of it) replaced by `replacement`. A
- * word that only contains the name ("Ashanti") is left alone. The character before a match is
- * captured and put back, instead of being looked behind for.
- */
-function replaceName(text: string, member: Member, replacement: string): string {
-  const full = member.name.trim();
-  const words = full.split(/\s+/);
-  const names = [full, ...words]
-    .filter((name) => name.length >= MIN_NAME_CHARS)
-    .sort((a, b) => b.length - a.length);
-  if (names.length === 0) return text;
-  const pattern = new RegExp(`(^|[^${LETTER}])(?:${names.map(escapeForRegExp).join('|')})(?![${LETTER}])`, 'gi');
-  return text.replace(pattern, (_match, before: string) => before + replacement);
-}
-
-/**
- * The relation as it may be sent: the relation is free text and can hold the name ("Sunita (wife)"),
- * so the name is taken out of it too. It is also what stands in for the name in the conversation, so
- * it must never carry the name back in.
- */
+/** The relation as it may be sent: it is free text and can hold the name ("Sunita (wife)"), which is taken out. */
 export function relationOf(member: Member): string {
-  return replaceName(member.relation, member, NAMELESS_RELATION).trim() || NAMELESS_RELATION;
-}
-
-/**
- * The text with the member's name replaced by their relation. The opening line says the name, so
- * every line sent to the AI goes through this: the name stays on the phone.
- */
-function withoutName(text: string, member: Member): string {
-  return replaceName(text, member, relationOf(member));
-}
-
-/** Doctors' names shorter than this are left alone, for the same reason as MIN_NAME_CHARS. */
-const MIN_DOCTOR_CHARS = 3;
-
-/** The text without the prescribing doctor's name, which the opening line says and the AI does not need. */
-function withoutDoctor(text: string, doctor: string | undefined): string {
-  const name = doctor?.trim() ?? '';
-  return name.length < MIN_DOCTOR_CHARS ? text : text.split(name).join('doctor');
+  return makeNameFilter(member).relation;
 }
 
 export class AiEngine implements CareEngine {
@@ -194,10 +151,12 @@ export class AiEngine implements CareEngine {
     };
     this.session = {
       ctx,
+      names: namesIn(ctx),
       lang: ctx.lang,
       transcript: [{ role: 'assistant', text: turn.message }],
       turn,
       done: false,
+      asked: 0,
     };
     return turn;
   }
@@ -221,7 +180,15 @@ export class AiEngine implements CareEngine {
       expected: AI_EXPECTED,
     };
     const userTexts = transcript.filter((m) => m.role === 'user').map((m) => m.text);
-    this.session = { ctx, lang: conversationLanguage(userTexts, ctx.lang), transcript, turn, done: false };
+    this.session = {
+      ctx,
+      names: namesIn(ctx),
+      lang: conversationLanguage(userTexts, ctx.lang),
+      transcript,
+      turn,
+      done: false,
+      asked: 0,
+    };
     return turn;
   }
 
@@ -232,6 +199,8 @@ export class AiEngine implements CareEngine {
     const reply = text.trim();
     // A finished check-in stays finished, and a blank reply answers nothing.
     if (session.done || reply === '') return session.turn;
+    session.asked += 1;
+    const mine = session.asked;
 
     const lang = detectLanguage(reply, session.lang);
     const isComplaint = !session.transcript.some((m) => m.role === 'user');
@@ -252,6 +221,8 @@ export class AiEngine implements CareEngine {
 
     const transcript: Message[] = [...session.transcript, { role: 'user', text: reply }];
     const raw = await this.send(this.request(session, lang, transcript)); // a failure leaves the session as it was
+    // Too late: an emergency ended the check-in meanwhile, or a newer reply was asked for.
+    if (session.done || session.asked !== mine) return session.turn;
 
     const answered = answeredCount(transcript);
     const { result, held } = resultOf(raw, answered, lang, session.ctx.member);
@@ -283,29 +254,34 @@ export class AiEngine implements CareEngine {
 
   private request(session: Session, lang: Lang, transcript: Message[]): ChatRequest {
     const { member, weather, latestPrescription, lastCheckin } = session.ctx;
+    const { names } = session;
+    const profile = toProfile(member);
     const req: ChatRequest = {
       lang,
       profile: {
-        ...toProfile(member),
-        relation: relationOf(member),
-        familyFlags: [...member.familyFlags, ...(session.ctx.familyHistory ?? [])],
+        ...profile,
+        relation: names.relation,
+        conditions: names.list(profile.conditions),
+        allergies: names.list(profile.allergies),
+        medicines: names.list(profile.medicines),
+        familyFlags: [...names.list(profile.familyFlags), ...(session.ctx.familyHistory ?? [])],
       },
       // Only the newest messages fit in one request; a longer chat is not worth failing over.
       // Each message is clipped last, after the name swap, which can make a line longer.
       transcript: transcript
         .slice(-MAX_MESSAGES)
-        .map((m) => ({ role: m.role, text: clip(withoutName(withoutDoctor(m.text, latestPrescription?.doctor), member)) })),
+        .map((m) => ({ role: m.role, text: clip(names.text(m.text)) })),
     };
     if (weather) req.weather = pickWeather(weather);
     if (latestPrescription) {
       req.prescription = {
         visitDate: latestPrescription.visitDate,
         doctor: '', // never sent; the empty field keeps servers that still expect one working
-        medicines: latestPrescription.medicines ?? [],
+        medicines: names.list(latestPrescription.medicines ?? []),
       };
     }
     if (lastCheckin) {
-      req.lastCheckin = { complaint: clip(withoutName(lastCheckin.complaint, member)), light: lastCheckin.light, endedAt: lastCheckin.endedAt };
+      req.lastCheckin = { complaint: clip(names.text(lastCheckin.complaint)), light: lastCheckin.light, endedAt: lastCheckin.endedAt };
     }
     return req;
   }

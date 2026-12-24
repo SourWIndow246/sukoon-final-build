@@ -3,7 +3,6 @@
 
 import { DISCLAIMER } from '../../src/auth/consent';
 import type { Prescription } from '../../src/db/prescriptions';
-import { weatherLine } from '../../src/domain/careCopy';
 import { memberReportHtml, type ReportCheckin } from '../../src/export/pdf';
 import { member, suggestion } from '../db/fixtures';
 
@@ -53,6 +52,12 @@ describe('memberReportHtml: the person', () => {
   it('names the person and gives their age, gender, blood group, height and weight', () => {
     expect(html).toContain('Sunita Devi');
     expect(html).toContain('64 years');
+    expect(memberReportHtml(member({ id: 'tara', age: 0, ageMonths: 8 }), [], generatedAt)).toContain('<td>8 months</td>');
+    expect(memberReportHtml(member({ id: 'p', age: 88, passedAway: true }), [], generatedAt)).toContain('<td>88 years (when they passed away)</td>');
+    // An age nobody knows is never made up.
+    const unknown = memberReportHtml(member({ id: 'p', age: 75, passedAway: true, ageNotedOn: null }), [], generatedAt);
+    expect(unknown).not.toContain('75 years');
+    expect(unknown).toContain('<th>Age</th><td>Not recorded</td>');
     expect(html).toContain('Female');
     expect(html).toContain('B+');
     expect(html).toContain('158 cm');
@@ -104,7 +109,7 @@ describe('memberReportHtml: check-ins', () => {
     expect(html).toContain('20 Oct 2026, 3:30 pm');
     expect(html).toContain('3 Sep 2026, 8:15 am');
     expect(html).toContain('11 Aug 2026, 7:00 pm');
-    for (const word of ['Observe', 'Urgent', 'Care at home']) expect(html).toContain(word);
+    for (const word of ['Watch closely', 'Urgent', 'Care at home']) expect(html).toContain(word);
     for (const text of [
       'Keep a close watch',
       'Fever for two days',
@@ -299,20 +304,31 @@ describe('gender in the profile', () => {
   });
 });
 
+describe('when no doctor was seen', () => {
+  it('says so by itself, never as something the doctor said', () => {
+    const feedback = { verdict: 'none' as const, note: 'Going on <Monday>', at: '2026-10-21T10:00:00.000Z' };
+    const html = memberReportHtml(mother, [checkin({ doctorFeedback: feedback })], generatedAt);
+
+    expect(html).toContain('<strong>No doctor visit after this check-in</strong> &mdash; Going on &lt;Monday&gt;');
+    expect(html).not.toContain('What the doctor said');
+  });
+});
+
 describe('weather in a check-in', () => {
   const weather = { tempC: 41, feelsLikeC: 44, humidity: 30, at: '2026-10-20T10:00:00.000Z' };
 
   it('shows the weather line for a check-in that had weather', () => {
     const html = memberReportHtml(mother, [checkin({ weather })], generatedAt);
 
-    expect(html).toContain(weatherLine(weather, 'English'));
-    expect(html).toContain('Weather near you now: 41°C, feels like 44°C.');
+    // Read weeks later by a doctor, so never "now" or "near you".
+    expect(html).toContain('Weather at the time: 41°C, felt like 44°C.');
+    expect(html).not.toContain('near you');
   });
 
   it('shows no weather line for a check-in without weather', () => {
     const html = memberReportHtml(mother, [checkin()], generatedAt);
 
-    expect(html).not.toContain('Weather near you');
+    expect(html).not.toContain('Weather');
   });
 
   it('escapes the weather line like every other line', () => {

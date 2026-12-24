@@ -9,16 +9,33 @@
 import { File } from 'expo-file-system';
 
 import type { Db } from '../db/Db';
+import { dayOf } from '../domain/age';
 import { accountFolder, sealedPhoto, sweepPhotos } from '../prescriptions/photos';
 import { BackupError } from './envelope';
 
-/** The tables a backup carries, in an order that keeps every reference pointing at a row already put back. */
-const TABLES = ['members', 'member_parents', 'checkins', 'messages', 'prescriptions', 'settings'] as const;
-type Table = (typeof TABLES)[number];
+/**
+ * The tables a backup carries, in an order that keeps every reference pointing at a row already put
+ * back, each with the schema version it arrived in. An older backup does not have a table that came
+ * later: it is empty then. When a table is added to the schema, add it here with its version, or it
+ * is lost on every restore.
+ */
+const TABLE_SINCE = {
+  members: 1,
+  member_parents: 1,
+  member_partners: 6,
+  checkins: 1,
+  messages: 1,
+  prescriptions: 3,
+  settings: 1,
+} as const;
+type Table = keyof typeof TABLE_SINCE;
+const TABLES = Object.keys(TABLE_SINCE) as Table[];
+/** The version from which a member's age is stored with the day it was typed. */
+const AGE_NOTED_SINCE = 6;
 type Row = Record<string, unknown>;
 
 /** Settings that describe the family and its choices. Never the list of PDFs, or a resting day. */
-const KEPT_SETTINGS = ['appearance', 'language', 'plus', 'easyReading', 'weather', 'aiChat', 'readAloud', 'rxReading'];
+const KEPT_SETTINGS = ['selfId', 'appearance', 'language', 'plus', 'easyReading', 'weather', 'aiChat', 'readAloud', 'rxReading'];
 
 /** A photo's file name as Sukoon makes them (a fresh id), so a name from a file can never reach outside the folder. */
 const PHOTO_NAME = /^[A-Za-z0-9-]+\.jpg$/;
@@ -58,21 +75,30 @@ export async function takeSnapshot(db: Db, userId: string): Promise<Snapshot> {
     if (!PHOTO_NAME.test(name)) continue;
     try {
       const sealed = await sealedPhoto(db, path);
-      if (sealed !== null) {
-        photos[name] = sealed;
-      } else {
-        const file = new File(path); // not sealed yet
-        if (file.exists) photos[name] = await file.base64();
-      }
+      const file = sealed === null ? new File(path) : null; // not sealed yet
+      const data = file?.exists ? await file.base64() : sealed;
+      if (data) photos[name] = data;
     } catch {
-      // A photo that cannot be read is left out; its prescription still comes back, without it.
+      // A photo that cannot be read is left out; its prescription still comes back, without it, and
+      // `photosLeftOut` counts it so the person is told.
     }
     row.photo_path = `${folder}/${name}`;
   }
   return { app: 'sukoon', schema: await schemaVersion(db), tables, photos };
 }
 
+/** How many prescriptions in a snapshot had a photo that is not in it, because it could not be read. */
+export function photosLeftOut({ tables, photos }: Snapshot): number {
+  return tables.prescriptions.filter(({ photo_path: path }) => typeof path === 'string' && !photos[fileName(path)]).length;
+}
+
 const isRow = (value: unknown): value is Row => typeof value === 'object' && value !== null && !Array.isArray(value);
+
+/** Text, a number or nothing: all that Sukoon ever stores in a column. */
+const isStored = (value: unknown) => value === null || typeof value === 'string' || typeof value === 'number';
+
+/** A couple as Sukoon writes one: two different people, the smaller id first. */
+const isCouple = ({ a_id, b_id }: Row) => typeof a_id === 'string' && typeof b_id === 'string' && a_id < b_id;
 
 /** The columns each table really has, so a column name from a file is only ever one of these. */
 async function columnsOf(db: Db, table: Table): Promise<Set<string>> {
@@ -80,28 +106,70 @@ async function columnsOf(db: Db, table: Table): Promise<Set<string>> {
   return new Set(info.map((column) => column.name));
 }
 
-/** The snapshot checked against this database's schema, or a BackupError. */
+/** The snapshot checked against this database's schema and filled up to it, or a BackupError. */
 async function checked(db: Db, value: unknown): Promise<Snapshot> {
   if (!isRow(value) || value.app !== 'sukoon' || !isRow(value.tables) || !isRow(value.photos)) {
     throw new BackupError('damaged');
   }
-  if (typeof value.schema !== 'number') throw new BackupError('damaged');
-  if (value.schema > (await schemaVersion(db))) throw new BackupError('newer');
+  const { schema } = value;
+  if (typeof schema !== 'number' || !Number.isInteger(schema) || schema < 1) throw new BackupError('damaged');
+  if (schema > (await schemaVersion(db))) throw new BackupError('newer');
 
-  const tables = value.tables as Record<string, unknown>;
+  const tables = {} as Record<Table, Row[]>;
   for (const table of TABLES) {
-    const rows = tables[table];
+    const rows: unknown = (value.tables as Record<string, unknown>)[table];
+    if (schema < TABLE_SINCE[table]) {
+      // That version could not have written this table, so a file that has it was made by someone else.
+      if (rows !== undefined) throw new BackupError('damaged');
+      tables[table] = [];
+      continue;
+    }
     if (!Array.isArray(rows) || !rows.every(isRow)) throw new BackupError('damaged');
     const columns = await columnsOf(db, table);
     for (const row of rows) {
       if (!Object.keys(row).every((key) => columns.has(key))) throw new BackupError('damaged');
       if (columns.has('id') && typeof row.id !== 'string') throw new BackupError('damaged');
+      if (!Object.values(row).every(isStored)) throw new BackupError('damaged');
+      if (table === 'member_partners' && !isCouple(row)) throw new BackupError('damaged');
     }
+    tables[table] = rows;
+  }
+  if (schema < AGE_NOTED_SINCE) {
+    // An age from an older file may have been corrected at any time, so it counts from today, as it
+    // does when an older phone is updated.
+    const today = dayOf(new Date());
+    tables.members = tables.members.map((row) => ({ ...row, age_noted_on: today }));
   }
   for (const [name, data] of Object.entries(value.photos)) {
     if (!PHOTO_NAME.test(name) || typeof data !== 'string') throw new BackupError('damaged');
   }
-  return value as unknown as Snapshot;
+  return { app: 'sukoon', schema, tables, photos: value.photos as Record<string, string> };
+}
+
+/** What a person is told about a backup before it replaces what is on the phone. */
+export type BackupContents = {
+  people: number;
+  checkins: number;
+  prescriptions: number;
+  photos: number;
+  /** Prescriptions whose photo could not be read when the backup was made. */
+  photosLeftOut: number;
+  /** It brings back a "yes" to sending things to the AI, for the chat or for prescription photos. */
+  ai: boolean;
+};
+
+/** What is in an opened backup, checked the way restoring checks it. Throws the same BackupErrors, and writes nothing. */
+export async function backupContents(db: Db, value: unknown): Promise<BackupContents> {
+  const snapshot = await checked(db, value);
+  const { members, checkins, prescriptions, settings } = snapshot.tables;
+  return {
+    people: members.length,
+    checkins: checkins.length,
+    prescriptions: prescriptions.length,
+    photos: Object.keys(snapshot.photos).length,
+    photosLeftOut: photosLeftOut(snapshot),
+    ai: settings.some(({ key, value: saved }) => (key === 'aiChat' || key === 'rxReading') && saved === 'on'),
+  };
 }
 
 /** Replace this account's data with the snapshot's. Throws a BackupError, or the write error, and then changes nothing. */

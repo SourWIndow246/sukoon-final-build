@@ -1,153 +1,199 @@
-import { useCallback, useState } from 'react';
-import { StyleSheet, View } from 'react-native';
-import { useFocusEffect, useRouter } from 'expo-router';
-import { MessageCircle } from 'lucide-react-native';
+import { StyleSheet, useWindowDimensions, View } from 'react-native';
+import { useRouter } from 'expo-router';
 
-import type { Db } from '../../src/db/Db';
+import { addSomeone, addSomeoneYouLookAfter, startsAChat, tapAFace, thenSukoonAsks, tryAgain } from '../../src/chat/chatCopy';
 import { useDb } from '../../src/db/DbProvider';
-import { listCheckins, type Checkin } from '../../src/db/checkins';
-import { listMembers } from '../../src/db/members';
-import { lightLabel } from '../../src/domain/lightWords';
-import { timeAgo } from '../../src/domain/timeAgo';
 import type { Member } from '../../src/domain/types';
-import { ThemeToggle } from '../../src/home/ThemeToggle';
+import { noneYetHint, startChat } from '../../src/history/historyCopy';
+import { FamilyBranch } from '../../src/home/FamilyBranch';
+import { FirstLeaf } from '../../src/home/FirstLeaf';
+import {
+  addFirst,
+  allCheckins,
+  everyoneInFamily,
+  firstDayBody,
+  firstDayTitle,
+  homeDidNotOpen,
+  recentTitle,
+  whoToday,
+} from '../../src/home/homeCopy';
+import { HomeTop } from '../../src/home/HomeTop';
+import { loadHome, onBranch, type HomeData, type Recent } from '../../src/home/loadHome';
+import { RecentRow } from '../../src/home/RecentRow';
+import { useLang } from '../../src/i18n';
 import { useTheme } from '../../src/theme/ThemeProvider';
 import { tokens } from '../../src/theme/tokens';
+import { Foliage } from '../../src/ui/art';
 import { Button } from '../../src/ui/Button';
-import { Card } from '../../src/ui/Card';
-import { FaceAvatar } from '../../src/ui/FaceAvatar';
+import { FaceTile } from '../../src/ui/FaceTile';
+import { AddPersonIcon, ChatIcon, FamilyIcon, HistoryIcon, RetryIcon } from '../../src/ui/icons';
 import { Screen } from '../../src/ui/Screen';
 import { Text } from '../../src/ui/Text';
+import { useFocusLoad } from '../../src/ui/useFocusLoad';
+import { useOpenOnce } from '../../src/ui/useOpenOnce';
 
-const RECENT_COUNT = 3;
+const CROWN = tokens.touch * 3.5;
+/** With large text everyone has the whole width, so only the first few are here and the rest a tap away. */
+const LARGE_PLACES = 4;
 
-type Recent = { checkin: Checkin; member: Member };
-
-/** The newest few check-ins, each with the person it was for. */
-async function loadRecent(db: Db): Promise<Recent[]> {
-  const [members, checkins] = await Promise.all([listMembers(db), listCheckins(db)]);
-  const byId = new Map(members.map((member) => [member.id, member]));
-  return checkins
-    .slice(0, RECENT_COUNT)
-    .flatMap((checkin) => {
-      const member = byId.get(checkin.memberId);
-      return member ? [{ checkin, member }] : [];
-    });
-}
-
-const LAMP_SIZE = tokens.space[2];
-
-function RecentRow({ checkin, member }: Recent) {
-  const { c, t } = useTheme();
-  // Language follows the Settings choice once Settings is built; until then, English.
-  const when = timeAgo(new Date(checkin.startedAt), new Date(), 'English');
-
-  return (
-    <Card style={styles.row} testID="recent-checkin">
-      <FaceAvatar face={member.face} size={tokens.touch} />
-      <View style={styles.rowText}>
-        <Text variant="label" numberOfLines={1}>
-          {member.name}
-        </Text>
-        <Text muted numberOfLines={1}>
-          {checkin.complaint === '' ? 'Check-in' : checkin.complaint}
-        </Text>
-        <View style={styles.meta}>
-          {/* The words say how it went; the lamp is only a second cue. */}
-          {checkin.light ? <View style={[styles.lamp, { backgroundColor: c[checkin.light] }]} /> : null}
-          <Text variant="caption" style={{ fontFamily: t.family.bold }}>
-            {checkin.light ? lightLabel(checkin.light, 'English') : 'In progress'}
-          </Text>
-          <Text variant="caption" muted>
-            {checkin.practice ? `${when} · Practice` : when}
-          </Text>
-        </View>
-      </View>
-    </Card>
-  );
-}
-
-/** Home: a way to start a care chat, and the last few check-ins. */
+/** Home: who is unwell today, one clear way to start a care chat, and the last few check-ins on a short vine. */
 export default function Home() {
-  const { c } = useTheme();
   const db = useDb();
   const router = useRouter();
-  const [recent, setRecent] = useState<Recent[] | null>(null);
-  const [failed, setFailed] = useState(false);
+  const once = useOpenOnce();
+  const lang = useLang();
+  const { width } = useWindowDimensions();
+  // Read again whenever Home comes back into view: check-ins and people are made on other screens.
+  const { data, error, loading, reload } = useFocusLoad(() => loadHome(db), [db]);
 
-  // Read again whenever Home comes back into view: check-ins are made on other screens.
-  useFocusEffect(
-    useCallback(() => {
-      let live = true;
-      loadRecent(db).then(
-        (next) => {
-          if (!live) return;
-          setRecent(next);
-          setFailed(false);
-        },
-        () => {
-          if (live) setFailed(true);
-        },
+  const goAdd = () => once(() => router.push('/member/edit'));
+  const goChoose = () => once(() => router.navigate('/(tabs)/chat'));
+  const goChat = (member: Member) => once(() => router.push(`/chat/${encodeURIComponent(member.id)}`));
+  const goCheckin = ({ checkin, member }: Recent) =>
+    once(() => {
+      const id = encodeURIComponent(checkin.id);
+      // An unfinished one opens its own chat; a finished one is only being looked at again.
+      if (checkin.light === null) router.push(`/chat/${encodeURIComponent(member.id)}?checkin=${id}`);
+      else router.push(`/result/${id}?from=history`);
+    });
+
+  const page = (() => {
+    if (data === null) {
+      return (
+        <>
+          {/* No question yet: on the first day there is nobody to ask about. */}
+          <HomeTop />
+          {error ? (
+            <View style={styles.close}>
+              <Text accessibilityLiveRegion="polite">{homeDidNotOpen(lang)}</Text>
+              <Button label={tryAgain(lang)} icon={RetryIcon} variant="secondary" loading={loading} onPress={reload} />
+            </View>
+          ) : null}
+        </>
       );
-      return () => {
-        live = false;
-      };
-    }, [db]),
-  );
+    }
+    if (data.nobodyYet) {
+      return (
+        <>
+          {/* Its own key, so the lantern is a new one and lights up, not the one from while this was read. */}
+          <HomeTop key="first-day" title={firstDayTitle(lang)} play />
+          <FirstLeaf onAdd={goAdd} />
+          <Text>{firstDayBody(lang)}</Text>
+          <Button label={addFirst(lang)} icon={AddPersonIcon} size="large" onPress={goAdd} />
+        </>
+      );
+    }
+    return (
+      <>
+        {data.people.length === 0 ? (
+          <>
+            <HomeTop title={addSomeoneYouLookAfter(lang)} sub={thenSukoonAsks(lang)} />
+            <Button label={addSomeone(lang)} icon={AddPersonIcon} size="large" onPress={goAdd} />
+          </>
+        ) : (
+          <WhoIsUnwell data={data} onOpen={goChat} onChoose={goChoose} onAdd={goAdd} />
+        )}
+        <View style={styles.close}>
+          <Text variant="title" accessibilityRole="header">
+            {recentTitle(lang)}
+          </Text>
+          {data.recent.length === 0 ? (
+            <Text muted>{noneYetHint(lang)}</Text>
+          ) : (
+            <View>
+              {data.recent.map((item, index) => (
+                <RecentRow
+                  key={item.checkin.id}
+                  {...item}
+                  now={data.readAt}
+                  lang={lang}
+                  bend={index % 2 === 1}
+                  last={index === data.recent.length - 1}
+                  onOpen={() => goCheckin(item)}
+                />
+              ))}
+            </View>
+          )}
+          {data.more ? (
+            <Button
+              label={allCheckins(lang)}
+              icon={HistoryIcon}
+              variant="ghost"
+              // Its own `at` each time, so History shows everyone even if it was left on one person.
+              onPress={() => once(() => router.navigate({ pathname: '/(tabs)/history', params: { memberId: '', at: String(Date.now()) } }))}
+            />
+          ) : null}
+        </View>
+      </>
+    );
+  })();
 
   return (
-    <Screen scroll edges={['top', 'left', 'right']}>
-      <View style={styles.top}>
-        <Text variant="display" style={{ color: c.accent }}>
-          sukoon.
-        </Text>
-        <ThemeToggle />
-      </View>
-
-      <Card tone="hero" style={styles.hero}>
-        <Text variant="title" accessibilityRole="header">
-          Not feeling quite like yourself?
-        </Text>
-        <Text>Sukoon will ask a few simple questions.</Text>
-        <Button
-          label="Start a care chat"
-          variant="hero"
-          icon={MessageCircle}
-          onPress={() => router.navigate('/(tabs)/chat')}
-        />
-      </Card>
-
-      <Text variant="title" accessibilityRole="header" style={styles.heading}>
-        Recent check-ins
-      </Text>
-      {recent === null ? (
-        failed ? (
-          <Text>Your recent check-ins could not be loaded.</Text>
-        ) : null
-      ) : recent.length === 0 ? (
-        <Card style={styles.none}>
-          <Text variant="label">No check-ins yet</Text>
-          <Text muted>After a care chat, your check-ins show up here.</Text>
-        </Card>
-      ) : (
-        <View style={styles.list}>
-          {recent.map((item) => (
-            <RecentRow key={item.checkin.id} {...item} />
-          ))}
-        </View>
-      )}
+    <Screen scroll edges={['top', 'left', 'right']} backdrop={<Foliage variant="crown" width={width} height={CROWN} />}>
+      <View style={styles.page}>{page}</View>
     </Screen>
   );
 }
 
+type WhoIsUnwellProps = {
+  data: HomeData;
+  onOpen: (member: Member) => void;
+  /** To the Care chat tab, where everyone is. */
+  onChoose: () => void;
+  onAdd: () => void;
+};
+
+/** The question, the family to answer it with, and the one big button. */
+function WhoIsUnwell({ data, onOpen, onChoose, onAdd }: WhoIsUnwellProps) {
+  const lang = useLang();
+  const { largeText } = useTheme();
+  const { people } = data;
+  const recentIds = data.recent.map(({ member }) => member.id);
+
+  // With one person there is nobody to choose between.
+  const start = (
+    <Button
+      label={startChat(lang)}
+      icon={ChatIcon}
+      size="large"
+      hint={people.length === 1 ? startsAChat(lang) : undefined}
+      onPress={people.length === 1 ? () => onOpen(people[0]) : onChoose}
+    />
+  );
+
+  if (!largeText) {
+    return (
+      <>
+        <HomeTop title={whoToday(lang)} sub={tapAFace(lang)} />
+        <FamilyBranch people={people} recentIds={recentIds} lang={lang} onOpen={onOpen} onEveryone={onChoose} onAdd={onAdd} />
+        {start}
+      </>
+    );
+  }
+
+  const { members, last } = onBranch(people, recentIds, LARGE_PLACES);
+  return (
+    <>
+      <HomeTop title={whoToday(lang)} />
+      {/* Before the faces, which are a long way down the page when each has a row of its own. */}
+      {start}
+      <View style={styles.close}>
+        <Text>{tapAFace(lang)}</Text>
+        {members.map((member, index) => (
+          <FaceTile key={member.id} member={member} index={index} hint={startsAChat(lang)} onPress={() => onOpen(member)} />
+        ))}
+        {last === 'everyone' ? (
+          <Button label={everyoneInFamily(people.length, lang)} icon={FamilyIcon} variant="secondary" onPress={onChoose} />
+        ) : last === 'add' ? (
+          <Button label={addSomeone(lang)} icon={AddPersonIcon} variant="secondary" onPress={onAdd} />
+        ) : null}
+      </View>
+    </>
+  );
+}
+
 const styles = StyleSheet.create({
-  top: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: tokens.space[3] },
-  hero: { gap: tokens.space[2], padding: tokens.space[4], borderRadius: tokens.radius.lg },
-  heading: { marginTop: tokens.space[4], marginBottom: tokens.space[2] },
-  list: { gap: tokens.space[2] },
-  none: { gap: tokens.space[0] },
-  row: { flexDirection: 'row', alignItems: 'center', gap: tokens.space[3] },
-  rowText: { flex: 1 },
-  meta: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: tokens.space[1] },
-  lamp: { width: LAMP_SIZE, height: LAMP_SIZE, borderRadius: LAMP_SIZE / 2 },
+  // The tab bar lies over the last of the page.
+  page: { gap: tokens.space[4], paddingBottom: tokens.space[2] },
+  close: { gap: tokens.space[2] },
 });

@@ -1,4 +1,4 @@
-// Which cards the result shows, and in what order. The words inside them are the engine's own,
+// Which parts the result shows, and in what order: what to do before why. The words inside them are the engine's own,
 // handed through untouched; only the card titles and the red "What to take along" list are the
 // screen's.
 
@@ -9,21 +9,21 @@ const titles = (light: Parameters<typeof suggestion>[0], overrides = {}) =>
   resultSections(suggestion(light, overrides)).map((section) => section.title);
 
 describe('resultSections', () => {
-  it('gives green the home-care card first, then what to watch', () => {
-    expect(titles('green', { howToWatch: [] })).toEqual(['Why', 'What to do at home', 'Watch for', 'Who to see']);
+  it('gives green what to do at home first, then what to watch, and why last', () => {
+    expect(titles('green', { howToWatch: [] })).toEqual(['What to do at home', 'Watch for', 'Who to see', 'Why']);
   });
 
   it('gives yellow what to watch, how to watch it, and who to see', () => {
-    expect(titles('yellow')).toEqual(['Why', 'What to do', 'Watch for', 'How to watch', 'Who to see']);
+    expect(titles('yellow')).toEqual(['What to do', 'Watch for', 'How to watch', 'Who to see', 'Why']);
   });
 
   it('gives red the list of what to take along, right after what to do', () => {
     expect(titles('red', { howToWatch: [] })).toEqual([
-      'Why',
       'What to do',
       'What to take along',
       'Watch for',
       'Who to see',
+      'Why',
     ]);
   });
 
@@ -64,9 +64,8 @@ describe('resultSections', () => {
     }
   });
 
-  it('shows who to see as a plain line, and the rest as bullets', () => {
-    const sections = resultSections(suggestion('yellow'));
-    expect(sections.find((section) => section.title === 'Who to see')?.bullets).toBe(false);
-    for (const section of sections.filter((s) => s.title !== 'Who to see')) expect(section.bullets).toBe(true);
+  it('marks only what to do and what to take along as things for now', () => {
+    const now = resultSections(suggestion('red')).filter((section) => section.now);
+    expect(now.map((section) => section.key)).toEqual(['do', 'take-along']);
   });
 });

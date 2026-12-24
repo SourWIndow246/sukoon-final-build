@@ -1,23 +1,28 @@
 // The result screen: the real route, real expo-router navigation and a real in-memory database. The
 // chat is not under test here, so a stand-in route takes its place and the tests check where
-// "Continue the chat" sent the user. Motion is covered by tests/result/resultView.test.tsx; here
+// "Finish the chat" sent the user. Motion is covered by tests/result/resultView.test.tsx; here
 // reduce motion is on so every card is simply there.
 
 import { Text as NativeText } from 'react-native';
-import { useLocalSearchParams } from 'expo-router';
-import { fireEvent, screen, waitFor } from '@testing-library/react-native';
+import * as Print from 'expo-print';
+import * as Sharing from 'expo-sharing';
+import { router, useLocalSearchParams } from 'expo-router';
+import { act, fireEvent, screen, waitFor } from '@testing-library/react-native';
 
+import CareChatRoute from '../../app/chat/[memberId]';
 import ResultRoute from '../../app/result/[checkinId]';
-import { finishCheckin, getCheckin, setDoctorFeedback, startCheckin } from '../../src/db/checkins';
+import { finishCheckin, getCheckin, setComplaint, setDoctorFeedback, startCheckin } from '../../src/db/checkins';
 import type { OpenDb } from '../../src/db/Db';
 import { saveMember } from '../../src/db/members';
 import { setSetting } from '../../src/db/settings';
 import { addMessage } from '../../src/db/checkins';
 import type { TriageSuggestion } from '../../src/domain/types';
 import { emergencyResult } from '../../src/domain/careCopy';
+import { tokens } from '../../src/theme/tokens';
 import { member, suggestion } from '../db/fixtures';
+import { makeReportFile, resetFiles } from '../export/fakeFileSystem';
 import { closeDb, freshDb } from './currentDb';
-import { renderScreens, tabRoutes } from './harness';
+import { layoutIn, renderScreens, tabRoutes } from './harness';
 
 jest.mock('../../src/db/DbProvider', () => jest.requireActual('./currentDb').dbProviderMock);
 // The native module behind randomUUID does not exist under Jest, so Node's stands in.
@@ -29,22 +34,29 @@ jest.mock('react-native-reanimated', () => ({
   ...jest.requireActual('react-native-reanimated'),
   useReducedMotion: () => true,
 }));
+jest.mock('expo-print', () => ({ printToFileAsync: jest.fn() }));
+jest.mock('expo-sharing', () => ({ shareAsync: jest.fn() }));
+jest.mock('expo-file-system', () => jest.requireActual('../export/fakeFileSystem').fileSystemMock);
 jest.mock('../../src/actions/emergency', () => ({
   callEmergency: jest.fn().mockResolvedValue(true),
   nearestEmergency: jest.fn().mockResolvedValue(true),
 }));
+
+const printToFile = Print.printToFileAsync as jest.Mock;
+const share = Sharing.shareAsync as jest.Mock;
 
 let db: OpenDb;
 
 const papa = member({ id: 'papa', name: 'Papa', age: 62, face: 2, relation: 'Father' });
 
 function ChatStandIn() {
-  const { memberId } = useLocalSearchParams<{ memberId?: string }>();
-  return <NativeText>{`Chat stand-in for ${memberId}`}</NativeText>;
+  const { memberId, checkin } = useLocalSearchParams<{ memberId?: string; checkin?: string }>();
+  return <NativeText>{`Chat stand-in for ${memberId}, check-in ${checkin}`}</NativeText>;
 }
 
 const routes = {
   ...tabRoutes,
+  '(tabs)/family': () => <NativeText>The Family tab</NativeText>,
   'result/[checkinId]': ResultRoute,
   'chat/[memberId]': ChatStandIn,
 };
@@ -65,6 +77,9 @@ beforeEach(async () => {
   await saveMember(db, papa);
   // The result speaks the chat's language; these tests read it in English unless they say otherwise.
   await setSetting(db, 'language', 'English');
+  resetFiles();
+  printToFile.mockReset().mockImplementation(async () => makeReportFile());
+  share.mockReset().mockResolvedValue(undefined);
 });
 
 afterEach(async () => {
@@ -77,14 +92,14 @@ describe('Result screen: a finished check-in', () => {
     ['green', 'No danger sign in your answers. Keep watching.'],
     ['yellow', 'Watch closely'],
     ['red', 'Go to hospital now'],
-  ] as const)('opens the %s result for Papa, with the lamp, the meter and the engine words', async (light, headline) => {
+  ] as const)('opens the %s result for Papa, with the lantern, the headline and the engine words', async (light, headline) => {
     const id = await finished(suggestion(light, { heading: 'The engine heading' }));
     await openResult(id);
 
     expect(await screen.findByRole('header', { name: 'Result for Papa' })).toBeOnTheScreen();
-    expect(screen.getByLabelText(`Traffic light: ${light}, ${headline.toLowerCase()}`)).toBeOnTheScreen();
-    expect(screen.getByLabelText(`Meter: ${headline.toLowerCase()}`)).toBeOnTheScreen();
-    expect(screen.getByRole('header', { name: 'The engine heading' })).toBeOnTheScreen();
+    expect(screen.getByTestId('lantern-row')).toHaveAccessibleName(headline);
+    expect(screen.getByRole('header', { name: headline })).toBeOnTheScreen();
+    expect(screen.getByText('The engine heading')).toBeOnTheScreen();
     expect(screen.getByText('Fever for two days')).toBeOnTheScreen();
   });
 
@@ -94,7 +109,7 @@ describe('Result screen: a finished check-in', () => {
 
     expect(await screen.findByRole('button', { name: 'Call 112' })).toBeOnTheScreen();
     expect(screen.getByRole('button', { name: 'Nearest emergency department' })).toBeOnTheScreen();
-    expect(screen.getByRole('header', { name: 'Get urgent medical help' })).toBeOnTheScreen();
+    expect(screen.getByText('Get urgent help now')).toBeOnTheScreen();
     expect(screen.getByRole('header', { name: 'What to take along' })).toBeOnTheScreen();
   });
 
@@ -104,8 +119,8 @@ describe('Result screen: a finished check-in', () => {
     await openResult(id);
 
     expect(screen.queryByRole('header', { name: 'Result for Papa' })).not.toBeOnTheScreen();
-    expect(screen.queryByText("We couldn't find this check-in.")).not.toBeOnTheScreen();
-    expect(screen.queryByText('Sorry, this result could not open.')).not.toBeOnTheScreen();
+    expect(screen.queryByText('This check-in is no longer on this phone.')).not.toBeOnTheScreen();
+    expect(screen.queryByText('This result could not open.')).not.toBeOnTheScreen();
   });
 
   it('tags a practice check-in as a practice result', async () => {
@@ -141,26 +156,27 @@ describe('Result screen: a finished check-in', () => {
     await waitFor(() => expect(screen).toHavePathname('/family'));
   });
 
-  it("sends Export for your doctor to this person's history", async () => {
-    const id = await finished(suggestion('green'));
+  it('shows what was wrong and when, for a result opened long after', async () => {
+    const id = await startCheckin(db, 'papa', false, { newId: () => 'old', now: () => '2026-12-09T06:00:00.000Z' });
+    await setComplaint(db, id, 'Chest feels tight');
+    await finishCheckin(db, id, suggestion('green'), { newId: () => 'x', now: () => '2026-12-09T06:05:00.000Z' });
     await openResult(id);
 
-    await fireEvent.press(await screen.findByRole('button', { name: 'Export for your doctor' }));
-
-    await waitFor(() => expect(screen).toHavePathname('/history'));
-    expect(screen).toHaveSearchParams({ memberId: 'papa', at: expect.stringMatching(/^\d+$/) });
+    expect(await screen.findByText('“Chest feels tight”')).toBeOnTheScreen();
+    expect(screen.getByTestId('result-when')).toHaveTextContent(/^9 Dec 2026 · /);
   });
 
-  it('keeps an odd id in a member id safe when sending it to history', async () => {
-    await saveMember(db, member({ id: 'a b&c', name: 'Odd' }));
-    const id = await startCheckin(db, 'a b&c', false);
-    await finishCheckin(db, id, suggestion('green'));
-    await openResult(id);
+  it('opens one screen less, not two, for a double tap on Back', async () => {
+    const id = await finished(suggestion('green'));
+    await renderScreens(routes, '/history');
+    await act(async () => router.push('/chat/papa'));
+    await act(async () => router.push(`/result/${id}`));
+    const back = await screen.findByRole('button', { name: 'Back' });
 
-    await fireEvent.press(await screen.findByRole('button', { name: 'Export for your doctor' }));
+    await fireEvent.press(back);
+    await fireEvent.press(back);
 
-    await waitFor(() => expect(screen).toHavePathname('/history'));
-    expect(screen).toHaveSearchParams({ memberId: 'a b&c', at: expect.stringMatching(/^\d+$/) });
+    expect(screen).toHavePathname('/chat/papa');
   });
 });
 
@@ -168,8 +184,8 @@ describe('Result screen: when there is no result to show', () => {
   it('says plainly it cannot find a check-in that is not there, and offers Back', async () => {
     await openResult('no-such-checkin');
 
-    expect(await screen.findByRole('header', { name: "We couldn't find this check-in." })).toBeOnTheScreen();
-    expect(screen.queryByRole('button', { name: 'Call 112' })).not.toBeOnTheScreen();
+    expect(await screen.findByRole('header', { name: 'This check-in is no longer on this phone.' })).toBeOnTheScreen();
+    expect(screen.getByRole('button', { name: 'In an emergency, call 112' })).toBeOnTheScreen();
     expect(screen.queryByRole('button', { name: 'Try again' })).not.toBeOnTheScreen();
 
     await fireEvent.press(screen.getByRole('button', { name: 'Back' }));
@@ -181,14 +197,19 @@ describe('Result screen: when there is no result to show', () => {
     const id = await startCheckin(db, 'papa', true);
     await openResult(id);
 
-    expect(await screen.findByRole('header', { name: "This check-in isn't finished yet." })).toBeOnTheScreen();
+    expect(await screen.findByRole('header', { name: 'This check-in is not finished, so there is no result yet.' })).toBeOnTheScreen();
     expect(screen.queryByRole('header', { name: 'Result for Papa' })).not.toBeOnTheScreen();
     expect(screen.queryByText('Practice result')).not.toBeOnTheScreen();
 
-    await fireEvent.press(screen.getByRole('button', { name: 'Continue the chat' }));
+    // It may have ended in a red that could not be saved.
+    expect(screen.getAllByRole('button')[0]).toHaveAccessibleName('Call 112');
+    expect(screen.getByTestId('red-call')).toHaveStyle({ backgroundColor: tokens.color.dark.danger });
+    expect(screen.getByRole('button', { name: 'Finish the chat' })).not.toHaveStyle({ backgroundColor: tokens.color.dark.primary });
+
+    await fireEvent.press(screen.getByRole('button', { name: 'Finish the chat' }));
 
     await waitFor(() => expect(screen).toHavePathname('/chat/papa'));
-    expect(await screen.findByText('Chat stand-in for papa')).toBeOnTheScreen();
+    expect(await screen.findByText(`Chat stand-in for papa, check-in ${id}`)).toBeOnTheScreen();
   });
 
   it('says a person who has gone is not found, rather than showing a result with no one on it', async () => {
@@ -196,7 +217,7 @@ describe('Result screen: when there is no result to show', () => {
     await db.run('DELETE FROM members WHERE id = ?', ['papa']);
     await openResult(id);
 
-    expect(await screen.findByRole('header', { name: "We couldn't find this check-in." })).toBeOnTheScreen();
+    expect(await screen.findByRole('header', { name: 'This check-in is no longer on this phone.' })).toBeOnTheScreen();
   });
 
   it('shows a plain message and Try again when the check-in cannot be read, never the raw error', async () => {
@@ -204,13 +225,13 @@ describe('Result screen: when there is no result to show', () => {
     jest.spyOn(db, 'first').mockRejectedValueOnce(new Error('SQLITE_IOERR: disk I/O error'));
     await openResult(id);
 
-    expect(await screen.findByRole('header', { name: 'Sorry, this result could not open.' })).toBeOnTheScreen();
+    expect(await screen.findByRole('header', { name: 'This result could not open.' })).toBeOnTheScreen();
     expect(screen.queryByText(/SQLITE/)).not.toBeOnTheScreen();
 
     await fireEvent.press(screen.getByRole('button', { name: 'Try again' }));
 
     expect(await screen.findByRole('header', { name: 'Result for Papa' })).toBeOnTheScreen();
-    expect(screen.queryByText('Sorry, this result could not open.')).not.toBeOnTheScreen();
+    expect(screen.queryByText('This result could not open.')).not.toBeOnTheScreen();
   });
 
   it('also offers Back when the result cannot be read', async () => {
@@ -235,6 +256,22 @@ describe('Result screen: what the doctor said', () => {
 
     expect(await screen.findByRole('button', { name: 'Doctor said: More serious than Sukoon said · Change' })).toBeOnTheScreen();
     expect((await getCheckin(db, id))?.doctorFeedback).toMatchObject({ verdict: 'more', note: 'Sent for an X-ray' });
+  });
+
+  it('does not show an old failure when it is opened again', async () => {
+    const id = await finished(suggestion('green'));
+    await openResult(id);
+    await fireEvent.press(await screen.findByRole('button', { name: 'What did the doctor say?' }));
+    await fireEvent.press(screen.getByRole('button', { name: 'Agreed with Sukoon' }));
+    jest.spyOn(db, 'run').mockRejectedValue(new Error('disk full'));
+    await fireEvent.press(screen.getByRole('button', { name: 'Save' }));
+    expect(await screen.findByText("Couldn't save that. Please try again.")).toBeOnTheScreen();
+
+    await fireEvent.press(screen.getByRole('button', { name: 'Cancel' }));
+    await fireEvent.press(screen.getByRole('button', { name: 'What did the doctor say?' }));
+
+    expect(screen.getByRole('button', { name: 'Save' })).toBeOnTheScreen();
+    expect(screen.queryByText("Couldn't save that. Please try again.")).not.toBeOnTheScreen();
   });
 
   it('saves nothing on Cancel', async () => {
@@ -266,9 +303,9 @@ describe('Result screen: in the language of the chat', () => {
     await openResult(id);
 
     expect(await screen.findByRole('header', { name: 'Papa ka nateeja' })).toBeOnTheScreen();
-    expect(screen.getByLabelText('Traffic light: red, abhi hospital jaayein')).toBeOnTheScreen();
+    expect(screen.getByLabelText('Abhi hospital jayein')).toBeOnTheScreen();
     expect(screen.getByRole('button', { name: '112 par call karein' })).toBeOnTheScreen();
-    expect(screen.getByRole('header', { name: 'Saath kya le jaayein' })).toBeOnTheScreen();
+    expect(screen.getByRole('header', { name: 'Saath kya le jayein' })).toBeOnTheScreen();
     expect(screen.queryByText('Call 112')).not.toBeOnTheScreen();
   });
 
@@ -278,8 +315,100 @@ describe('Result screen: in the language of the chat', () => {
     await openResult(id);
 
     expect(await screen.findByRole('header', { name: 'Papa का नतीजा' })).toBeOnTheScreen();
-    expect(screen.getByLabelText('Traffic light: green, जवाबों में ख़तरे का कोई संकेत नहीं। तबीयत देखते रहें।')).toBeOnTheScreen();
+    expect(screen.getByLabelText('जवाबों में ख़तरे का कोई संकेत नहीं। तबीयत देखते रहें।')).toBeOnTheScreen();
     expect(screen.getByRole('header', { name: 'घर पर क्या करें' })).toBeOnTheScreen();
     expect(screen.getByRole('button', { name: 'डॉक्टर ने क्या कहा?' })).toBeOnTheScreen();
+  });
+
+  it('says why there is no result in the language of the app, which has no chat to go by', async () => {
+    await setSetting(db, 'language', 'Hindi');
+    await renderScreens({ ...routes, _layout: layoutIn('Hindi') }, '/result/no-such-checkin');
+
+    expect(await screen.findByRole('header', { name: 'यह बातचीत अब इस फ़ोन पर नहीं है।' })).toBeOnTheScreen();
+    expect(screen.getByRole('button', { name: 'वापस' })).toBeOnTheScreen();
+    expect(screen.getByRole('button', { name: 'इमरजेंसी में 112 पर कॉल करें' })).toBeOnTheScreen();
+  });
+});
+
+describe('Result screen: sharing with the doctor', () => {
+  it("makes this person's PDF and opens the share sheet, and stays on the result", async () => {
+    const id = await finished(suggestion('green'));
+    await openResult(id);
+
+    await fireEvent.press(await screen.findByRole('button', { name: 'Share with your doctor' }));
+
+    await waitFor(() => expect(share).toHaveBeenCalledTimes(1));
+    expect((printToFile.mock.calls[0][0] as { html: string }).html).toContain('Papa');
+    expect(share).toHaveBeenCalledWith(expect.stringMatching(/\.pdf$/), { mimeType: 'application/pdf', dialogTitle: 'Share with your doctor' });
+    expect(screen).toHavePathname(`/result/${id}`);
+  });
+
+  it('says so when the PDF could not be made, and lets the person try again', async () => {
+    printToFile.mockRejectedValueOnce(new Error('no print service'));
+    const id = await finished(suggestion('green'));
+    await openResult(id);
+
+    await fireEvent.press(await screen.findByRole('button', { name: 'Share with your doctor' }));
+    expect(await screen.findByText("Couldn't make the PDF. Please try again.")).toBeOnTheScreen();
+
+    await fireEvent.press(screen.getByRole('button', { name: 'Share with your doctor' }));
+    await waitFor(() => expect(share).toHaveBeenCalledTimes(1));
+  });
+});
+
+describe('Result screen: deleting the check-in', () => {
+  it('asks for the word, deletes it with its conversation, and leaves', async () => {
+    const id = await finished(suggestion('green'));
+    await openResult(id);
+
+    await fireEvent.press(await screen.findByRole('button', { name: 'Delete this check-in' }));
+    expect(screen.getByRole('button', { name: 'Delete' })).toBeDisabled();
+    await fireEvent.changeText(screen.getByLabelText('Type DELETE to confirm'), 'delete');
+    await fireEvent.press(screen.getByRole('button', { name: 'Delete' }));
+
+    await waitFor(() => expect(screen).toHavePathname('/family'));
+    expect(await screen.findByText('Check-in deleted')).toBeOnTheScreen();
+    expect(await getCheckin(db, id)).toBeNull();
+  });
+
+  it('leaves the chat it came from too, which would still show the check-in that is gone', async () => {
+    const id = await finished(suggestion('green'));
+    await renderScreens({ ...routes, 'chat/[memberId]': CareChatRoute }, '/history');
+    await act(async () => router.push(`/chat/papa?checkin=${id}`));
+    await waitFor(() => expect(screen).toHavePathname('/chat/papa'));
+    await act(async () => router.push(`/result/${id}`));
+
+    await fireEvent.press(await screen.findByRole('button', { name: 'Delete this check-in' }));
+    await fireEvent.changeText(screen.getByLabelText('Type DELETE to confirm'), 'DELETE');
+    await fireEvent.press(screen.getByRole('button', { name: 'Delete' }));
+
+    await waitFor(() => expect(screen).toHavePathname('/history'));
+    expect(await screen.findByText('No check-ins yet.')).toBeOnTheScreen();
+  });
+
+  it('goes back to History when it was opened from there', async () => {
+    const id = await finished(suggestion('green'));
+    await renderScreens(routes, '/history');
+    await fireEvent.press((await screen.findAllByTestId('history-row'))[0]);
+    await waitFor(() => expect(screen).toHavePathname(`/result/${id}`));
+
+    await fireEvent.press(await screen.findByRole('button', { name: 'Delete this check-in' }));
+    await fireEvent.changeText(screen.getByLabelText('Type DELETE to confirm'), 'DELETE');
+    await fireEvent.press(screen.getByRole('button', { name: 'Delete' }));
+
+    await waitFor(() => expect(screen).toHavePathname('/history'));
+  });
+
+  it('stays, and says why, when it could not be deleted', async () => {
+    const id = await finished(suggestion('green'));
+    await openResult(id);
+    await fireEvent.press(await screen.findByRole('button', { name: 'Delete this check-in' }));
+    await fireEvent.changeText(screen.getByLabelText('Type DELETE to confirm'), 'DELETE');
+    jest.spyOn(db, 'tx').mockRejectedValue(new Error('disk full'));
+
+    await fireEvent.press(screen.getByRole('button', { name: 'Delete' }));
+
+    expect(await screen.findByText('Not deleted. Please try again.')).toBeOnTheScreen();
+    expect(await getCheckin(db, id)).not.toBeNull();
   });
 });

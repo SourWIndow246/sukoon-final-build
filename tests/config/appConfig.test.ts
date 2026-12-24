@@ -2,7 +2,7 @@
 // What app.json promises the Android build. Read as plain JSON, the way Expo's prebuild reads it.
 
 import { createHash } from 'node:crypto';
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { tokens } from '../../src/theme/tokens';
@@ -32,7 +32,7 @@ const ICONS = {
   splash: '86b92b2e46ae91c3ddbbedf423e6c6521eb5118cfc559a2feef88a51ae383235',
 };
 /** The icon background: the brand green, the light theme's primary. */
-const ICON_BACKGROUND = '#0B5D4B';
+const ICON_BACKGROUND = '#0F5C40';
 /** Expo's blue placeholder pictures, which must not ship. */
 const EXPO_PLACEHOLDERS = [
   '119462bb78eb240a65c869fc067ee599639b3cb5a41953f25c07b17d2a8c7e0f', // icon.png
@@ -66,6 +66,30 @@ describe('app.json', () => {
         'android.permission.WRITE_EXTERNAL_STORAGE',
       ]),
     );
+  });
+});
+
+// Touch feedback goes through Android's own View.performHapticFeedback, which needs no permission. The
+// other expo-haptics calls drive the vibrator, which would now fail, so nothing may use them.
+describe('vibration', () => {
+  it('is not asked for', () => {
+    expect(expo.android.blockedPermissions).toContain('android.permission.VIBRATE');
+  });
+
+  it('is not needed: only the call that works without it is used', () => {
+    const files = (folder: string): string[] =>
+      readdirSync(join(root, folder), { withFileTypes: true }).flatMap((entry) => {
+        const path = `${folder}/${entry.name}`;
+        if (entry.isDirectory()) return files(path);
+        return /\.tsx?$/.test(entry.name) ? [path] : [];
+      });
+    const using = [...files('src'), ...files('app')].filter((path) =>
+      /expo-haptics'|\bVibration\b/.test(readFileSync(join(root, path), 'utf8')),
+    );
+    expect(using).toEqual(['src/ui/haptics.ts']);
+    const haptics = readFileSync(join(root, 'src/ui/haptics.ts'), 'utf8');
+    expect(haptics).toContain('performAndroidHapticsAsync');
+    expect(haptics).not.toMatch(/\b(impactAsync|notificationAsync|selectionAsync)\b/);
   });
 });
 
