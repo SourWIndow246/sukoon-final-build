@@ -8,5 +8,7 @@ export const PDF_PRACTICE_TAG = 'Practice result';
 export const PDF_PRACTICE_NOTE = 'Practice conversation — not a medical assessment';
 export const PDF_AI_TAG = 'AI suggestion — not a medical assessment';
 export const PDF_DOCTOR_SAID = 'What the doctor said';
+/** In its place when the family said they have not seen one. */
+export const PDF_NO_DOCTOR = 'No doctor visit after this check-in';
 /** After the age of someone who has died. */
 export const PDF_AGE_LIVED_TO = 'when they passed away';

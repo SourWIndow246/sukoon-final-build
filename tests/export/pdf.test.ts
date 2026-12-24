@@ -3,7 +3,6 @@
 
 import { DISCLAIMER } from '../../src/auth/consent';
 import type { Prescription } from '../../src/db/prescriptions';
-import { weatherLine } from '../../src/domain/careCopy';
 import { memberReportHtml, type ReportCheckin } from '../../src/export/pdf';
 import { member, suggestion } from '../db/fixtures';
 
@@ -301,20 +300,31 @@ describe('gender in the profile', () => {
   });
 });
 
+describe('when no doctor was seen', () => {
+  it('says so by itself, never as something the doctor said', () => {
+    const feedback = { verdict: 'none' as const, note: 'Going on <Monday>', at: '2026-10-21T10:00:00.000Z' };
+    const html = memberReportHtml(mother, [checkin({ doctorFeedback: feedback })], generatedAt);
+
+    expect(html).toContain('<strong>No doctor visit after this check-in</strong> &mdash; Going on &lt;Monday&gt;');
+    expect(html).not.toContain('What the doctor said');
+  });
+});
+
 describe('weather in a check-in', () => {
   const weather = { tempC: 41, feelsLikeC: 44, humidity: 30, at: '2026-10-20T10:00:00.000Z' };
 
   it('shows the weather line for a check-in that had weather', () => {
     const html = memberReportHtml(mother, [checkin({ weather })], generatedAt);
 
-    expect(html).toContain(weatherLine(weather, 'English'));
-    expect(html).toContain('Weather near you now: 41°C, feels like 44°C.');
+    // Read weeks later by a doctor, so never "now" or "near you".
+    expect(html).toContain('Weather at the time: 41°C, felt like 44°C.');
+    expect(html).not.toContain('near you');
   });
 
   it('shows no weather line for a check-in without weather', () => {
     const html = memberReportHtml(mother, [checkin()], generatedAt);
 
-    expect(html).not.toContain('Weather near you');
+    expect(html).not.toContain('Weather');
   });
 
   it('escapes the weather line like every other line', () => {

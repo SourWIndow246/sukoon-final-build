@@ -8,13 +8,21 @@
 
 import type { CheckinMessage, DoctorFeedback } from '../db/checkins';
 import type { Prescription } from '../db/prescriptions';
-import { weatherLine } from '../domain/careCopy';
 import { ageText, formatDate, formatDateTime, formatDay } from '../domain/dateText';
 import { lightLabel } from '../domain/lightWords';
 import type { Light, Member, TriageSuggestion } from '../domain/types';
+import { weatherThen } from '../result/aboutCopy';
 import { verdictLabel } from '../result/doctorCopy';
 import type { Weather } from '../weather/weather';
-import { PDF_AGE_LIVED_TO, PDF_AI_TAG, PDF_DISCLAIMER, PDF_DOCTOR_SAID, PDF_PRACTICE_NOTE, PDF_PRACTICE_TAG } from './pdfCopy';
+import {
+  PDF_AGE_LIVED_TO,
+  PDF_AI_TAG,
+  PDF_DISCLAIMER,
+  PDF_DOCTOR_SAID,
+  PDF_NO_DOCTOR,
+  PDF_PRACTICE_NOTE,
+  PDF_PRACTICE_TAG,
+} from './pdfCopy';
 
 /** One check-in as the report needs it. `s` is the result, missing while a check-in is unfinished. */
 export type ReportCheckin = {
@@ -148,6 +156,16 @@ function result(s: TriageSuggestion | undefined): string {
   ].join('');
 }
 
+/** What the doctor made of it. When no doctor was seen, nobody said anything, so the line says just that. */
+function doctorLine(feedback: DoctorFeedback | undefined): string {
+  if (feedback === undefined) return '';
+  const said =
+    feedback.verdict === 'none'
+      ? `<strong>${PDF_NO_DOCTOR}</strong>`
+      : `<strong>${PDF_DOCTOR_SAID}:</strong> ${escapeHtml(verdictLabel(feedback.verdict, 'English'))}`;
+  return `<p>${said}${feedback.note === '' ? '' : ` &mdash; ${escapeHtml(feedback.note)}`}</p>`;
+}
+
 function checkinSection(checkin: ReportCheckin): string {
   const practice = checkin.practice === true || checkin.s?.practice === true;
   const ai = !practice && checkin.practice === false;
@@ -158,13 +176,9 @@ function checkinSection(checkin: ReportCheckin): string {
     '<section class="checkin">',
     `<h3>${escapeHtml(when)} &mdash; ${escapeHtml(word)}${practice ? `<span class="tag">${PDF_PRACTICE_TAG}</span>` : ''}${ai ? `<span class="tag">${PDF_AI_TAG}</span>` : ''}</h3>`,
     practice ? `<p class="quiet">${PDF_PRACTICE_NOTE}</p>` : '',
-    checkin.weather === undefined ? '' : `<p class="quiet">${escapeHtml(weatherLine(checkin.weather, 'English'))}</p>`,
+    checkin.weather === undefined ? '' : `<p class="quiet">${escapeHtml(weatherThen(checkin.weather, 'English'))}</p>`,
     result(checkin.s),
-    checkin.doctorFeedback === undefined
-      ? ''
-      : `<p><strong>${PDF_DOCTOR_SAID}:</strong> ${escapeHtml(verdictLabel(checkin.doctorFeedback.verdict, 'English'))}${
-          checkin.doctorFeedback.note === '' ? '' : ` &mdash; ${escapeHtml(checkin.doctorFeedback.note)}`
-        }</p>`,
+    doctorLine(checkin.doctorFeedback),
     conversation(checkin.messages),
     '</section>',
   ].join('');
