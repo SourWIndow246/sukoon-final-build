@@ -3,6 +3,6 @@
 export * from './types';
 export { banyanLayout, type TreeOptions } from './layout';
 export { describe, relativesOf, type Relations, type Relatives, type Sibling } from './relations';
-export { boxOf, curveD, limbD, pointsAlong, sapPath, trunkD } from './shapes';
+export { boxOf, curveD, limbD, pointsAlong, sapPath, trunkD, type Sap } from './shapes';
 export { trace, type Trace, type TraceStep } from './trace';
 export { levelOfDetail, limbsInView, visibleNodes, type Detail } from './view';

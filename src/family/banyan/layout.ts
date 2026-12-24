@@ -88,8 +88,7 @@ export function banyanLayout(people: readonly TreePerson[], size: TreeSize, opti
     const unions = family.unions.filter((u) => here.has(u.parents[0]));
     for (const union of unions) {
       const [a, b] = union.parents;
-      const aside = union.kind === 'step' ? cellWidth * STEP_ASIDE : 0;
-      const base = b === undefined ? { block: blockOf[a], offset: spotOf[a].offset + aside } : tieOf.get(pairKey(a, b))!.knot;
+      const base = b === undefined ? spotOf[a] : tieOf.get(pairKey(a, b))!.knot;
       baseOf.set(union, base);
       // A free way through every row that a long limb has to pass.
       const top = Math.max(...union.children.map((c) => generation[c]));
@@ -98,7 +97,7 @@ export function banyanLayout(people: readonly TreePerson[], size: TreeSize, opti
       for (let row = generation[a] + 1; row <= top; row++) {
         for (const child of union.children) {
           if (generation[child] !== row) continue;
-          connect(union, from, { block: blockOf[child], offset: spotOf[child].offset + aside });
+          connect(union, from, spotOf[child]);
           blockOf[child].bornTo.push(union);
         }
         if (row < top) {
@@ -125,15 +124,15 @@ export function banyanLayout(people: readonly TreePerson[], size: TreeSize, opti
     const gaps: Net[][] = rows.map(() => []);
     for (const union of unions) {
       const nets = new Map<number, Net>();
-      let from = baseOf.get(union) as Spot;
+      let from = baseX(union);
       const top = Math.max(...union.children.map((c) => generation[c]));
       for (let row = generation[union.parents[0]] + 1; row <= top; row++) {
         const way = channelOf.get(union)?.get(row);
         const high = union.children.filter((c) => generation[c] === row).map((c) => childX(union, c));
-        const net: Net = { low: [spotX(from)], high: way ? [...high, spotX(way)] : high, lane: 0 };
+        const net: Net = { low: [from], high: way ? [...high, spotX(way)] : high, lane: 0 };
         nets.set(row, net);
         gaps[row].push(net);
-        if (way) from = way;
+        if (way) from = spotX(way);
       }
       netOf.set(union, nets);
     }
@@ -183,8 +182,8 @@ export function banyanLayout(people: readonly TreePerson[], size: TreeSize, opti
   });
 
   const limbs: TreeLimb[] = [];
-  for (const [union, base] of baseOf) {
-    const start: Point = { x: spotX(base), y: rowTop[generation[union.parents[0]]] + faceY };
+  for (const union of baseOf.keys()) {
+    const start: Point = { x: baseX(union), y: rowTop[generation[union.parents[0]]] + faceY };
     for (const child of union.children) {
       const bends: Bend[] = [];
       for (let row = generation[union.parents[0]] + 1; row <= generation[child]; row++) {
@@ -193,7 +192,7 @@ export function banyanLayout(people: readonly TreePerson[], size: TreeSize, opti
         const toX = last ? childX(union, child) : spotX(channelOf.get(union)!.get(row) as Spot);
         bends.push({ fromY: bends.length === 0 ? start.y : rowTop[row - 1], lane, toX, toY: rowFoot(row) - (last ? tuck : 0) });
       }
-      const path = route(start, bends, radius);
+      const path = route(start, bends, radius, 3 * k);
       const thin = union.kind === 'step' ? 0.6 : 1;
       const endWidth = woodEnd(below[child]) * thin;
       const startWidth = endWidth + WOOD.taper * k * thin;
@@ -260,8 +259,19 @@ export function banyanLayout(people: readonly TreePerson[], size: TreeSize, opti
     to.block.below.push(edge);
   }
 
+  /** Where a family's limbs start. A step limb from one parent leaves on the side of the children. */
+  function baseX(union: Union): number {
+    const x = spotX(baseOf.get(union) as Spot);
+    if (union.kind === 'birth' || union.parents.length === 2) return x;
+    const middle = union.children.reduce((sum, c) => sum + spotX(spotOf[c]), 0) / union.children.length;
+    return x + (middle < x ? -1 : 1) * cellWidth * STEP_ASIDE;
+  }
+
+  /** Where a limb reaches the child: in the middle, or for a step limb on the side it comes from. */
   function childX(union: Union, child: number): number {
-    return spotX({ block: blockOf[child], offset: spotOf[child].offset + (union.kind === 'step' ? cellWidth * STEP_ASIDE : 0) });
+    const x = spotX(spotOf[child]);
+    if (union.kind === 'birth') return x;
+    return x + (spotX(baseOf.get(union) as Spot) < x ? -1 : 1) * cellWidth * STEP_ASIDE;
   }
 
   /** One block for a set of partners: the gaps between them, their knots, and the trunk under them. */
@@ -348,8 +358,8 @@ export function banyanLayout(people: readonly TreePerson[], size: TreeSize, opti
     const [a, b] = [down + side * r, knot.x - side * r];
     return [
       start,
-      { x: down, y: start.y + (foot - start.y) * 0.3 },
-      { x: down, y: start.y + (foot - start.y) * 0.7 },
+      { x: start.x, y: start.y + (foot - start.y) * 0.75 },
+      { x: down, y: start.y + (foot - start.y) * 0.55 },
       { x: down, y: foot },
       { x: down, y: foot + (lane - foot) * 0.6 },
       { x: down + side * r * 0.4, y: lane },

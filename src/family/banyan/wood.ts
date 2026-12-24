@@ -54,44 +54,45 @@ export function assignLanes(nets: Net[], margin: number): number {
 export type Bend = { fromY: number; lane: number; toX: number; toY: number };
 
 /** A limb from `start` through its bends. Between two bends it goes straight up. */
-export function route(start: Point, bends: Bend[], radius: number): CurvePath {
+export function route(start: Point, bends: Bend[], radius: number, sway: number): CurvePath {
   const path: CurvePath = [start];
   let at = start;
   const curve = (a: Point, b: Point, end: Point) => {
     path.push(a, b, end);
     at = end;
   };
-  const straight = (y: number) => {
-    if (Math.abs(y - at.y) < 0.01) return;
-    curve({ x: at.x, y: at.y + (y - at.y) / 3 }, { x: at.x, y: at.y + ((y - at.y) * 2) / 3 }, { x: at.x, y });
-  };
   for (const { fromY, lane, toX, toY } of bends) {
-    straight(fromY);
+    if (Math.abs(fromY - at.y) > 0.01) {
+      const rise = fromY - at.y;
+      curve({ x: at.x, y: at.y + rise / 3 }, { x: at.x, y: at.y + (rise * 2) / 3 }, { x: at.x, y: fromY });
+    }
     const dx = toX - at.x;
-    if (Math.abs(dx) < 1) {
-      const x = at.x;
-      curve({ x, y: at.y + (toY - at.y) / 3 }, { x: x + dx, y: at.y + ((toY - at.y) * 2) / 3 }, { x: toX, y: toY });
+    const x0 = at.x;
+    if (Math.abs(dx) < radius * 0.75) {
+      // A short reach: one soft S.
+      const rise = toY - at.y;
+      curve({ x: x0, y: at.y + rise * 0.6 }, { x: toX, y: at.y + rise * 0.5 }, { x: toX, y: toY });
       continue;
     }
     const side = Math.sign(dx);
     const r = Math.min(Math.abs(dx) / 2, radius);
-    // A short reach leans into the lane; a long one runs along it.
-    const lean = 0.8 * (1 - Math.abs(dx) / 2 / radius);
-    const slope = Math.max(0, lean);
-    const reach = r * 0.5;
-    const x0 = at.x;
+    // The less room there is to run along the lane, the more the limb leans through it.
+    const lean = Math.max(0, 0.8 * (1 - Math.abs(dx) / 2 / radius)) * r * 0.5;
+    const run = Math.abs(dx) - 2 * r;
+    // A long run climbs a little, so wood never looks ruled.
+    const climb = Math.min(sway, run * 0.05);
     const inX = x0 + side * r;
     const outX = toX - side * r;
     curve(
       { x: x0, y: lane + (at.y - lane) * 0.4 },
-      { x: inX - side * reach, y: Math.min(at.y, lane + slope * reach) },
-      { x: inX, y: lane },
+      { x: inX - side * r * 0.5, y: Math.min(at.y, lane + climb + lean) },
+      { x: inX, y: lane + climb },
     );
-    if (Math.abs(outX - inX) > 0.5) {
-      curve({ x: inX + (outX - inX) / 3, y: lane }, { x: inX + ((outX - inX) * 2) / 3, y: lane }, { x: outX, y: lane });
+    if (run > 0.5) {
+      curve({ x: inX + (side * run) / 3, y: lane + climb }, { x: outX - (side * run) / 3, y: lane - climb }, { x: outX, y: lane - climb });
     }
     curve(
-      { x: outX + side * reach, y: Math.max(toY, lane - slope * reach) },
+      { x: outX + side * r * 0.5, y: Math.max(toY, lane - climb - lean) },
       { x: toX, y: toY + (lane - toY) * 0.6 },
       { x: toX, y: toY },
     );

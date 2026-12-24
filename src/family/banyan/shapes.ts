@@ -91,14 +91,20 @@ export function trunkD(trunk: TreeTrunk): string {
   );
 }
 
-/** The line to light for one step of a trace: from each parent it comes through, over the knot, to the child. */
-export function sapPath(layout: TreeLayout, step: Pick<TraceStep, 'key' | 'parentIds'>): CurvePath[] {
+export type Sap = {
+  /** One unbroken line from each parent it comes through, over the knot, to the child. */
+  lines: CurvePath[];
+  /** The same in pieces: each parent's arm up to the knot (none for an only parent), then the limb. */
+  arms: { id: string; path: CurvePath }[];
+  limb: CurvePath;
+};
+
+/** The line to light for one step of a trace, or null when the limb is not in this layout. */
+export function sapPath(layout: TreeLayout, step: Pick<TraceStep, 'key' | 'parentIds'>): Sap | null {
   const limb = layout.limbs.find((l) => l.key === step.key);
-  if (!limb) return [];
-  if (limb.parentIds.length === 1) return [limb.path];
-  const couple = layout.couples.find((c) => limb.parentIds.every((id) => c.ids.includes(id)));
-  return step.parentIds.map((id) => {
-    const arm = couple?.arms.find((a) => a.id === id);
-    return arm ? [...arm.path, ...limb.path.slice(1)] : limb.path;
-  });
+  if (!limb) return null;
+  const couple = limb.parentIds.length === 2 ? layout.couples.find((c) => limb.parentIds.every((id) => c.ids.includes(id))) : undefined;
+  const arms = (couple?.arms ?? []).filter((a) => step.parentIds.includes(a.id)).map(({ id, path }) => ({ id, path }));
+  const lines = arms.length > 0 ? arms.map((a) => [...a.path, ...limb.path.slice(1)]) : [limb.path];
+  return { lines, arms, limb: limb.path };
 }

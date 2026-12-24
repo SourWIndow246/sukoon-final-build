@@ -50,7 +50,8 @@ describe('shapes', () => {
   test('the traced line runs from the parent who has it, through the knot, to the child', () => {
     const { steps } = trace(ELEVEN, (p) => (p.id === 'Savitri' ? ['x'] : []), 'x');
     const node = new Map(layout.nodes.map((n) => [n.id, n]));
-    const [line] = sapPath(layout, steps[0]);
+    const sap = sapPath(layout, steps[0])!;
+    const [line] = sap.lines;
     const savitri = node.get('Savitri')!;
     expect(line[0].x).toBeCloseTo(savitri.x + SIZE.cellWidth / 2);
     const knot = layout.couples.find((c) => c.ids.includes('Savitri'))!.knot;
@@ -58,10 +59,21 @@ describe('shapes', () => {
     const limb = layout.limbs.find((l) => l.key === steps[0].key)!;
     expect(line[line.length - 1]).toEqual(limb.path[limb.path.length - 1]);
     expect((line.length - 1) % 3).toBe(0);
+    // Apart, for a full line up to the knot and dots after it.
+    expect(sap.arms).toEqual([{ id: 'Savitri', path: line.slice(0, line.indexOf(knot) + 1) }]);
+    expect(sap.limb).toBe(limb.path);
+  });
+
+  test('an only parent has no arm, and an unknown key gives nothing', () => {
+    const meena = trace(ELEVEN, (p) => (p.id === 'Shanta' ? ['x'] : []), 'x').steps[0];
+    const sap = sapPath(layout, meena)!;
+    expect(sap.arms).toEqual([]);
+    expect(sap.lines).toEqual([sap.limb]);
+    expect(sapPath(layout, { key: 'nobody', parentIds: [] })).toBeNull();
   });
 
   test('both parents have it: one line from each, meeting at the knot', () => {
     const { steps } = trace(ELEVEN, (p) => (['Savitri', 'Raghu'].includes(p.id) ? ['x'] : []), 'x');
-    expect(sapPath(layout, steps[0])).toHaveLength(2);
+    expect(sapPath(layout, steps[0])!.lines).toHaveLength(2);
   });
 });

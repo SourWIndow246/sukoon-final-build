@@ -78,6 +78,20 @@ describe('banyanLayout', () => {
     expect(at(CASES.adopted).layout.limbs).toMatchObject([{ kind: 'step', childId: 'me' }]);
   });
 
+  test('a step limb leaves and arrives on the side it comes from', () => {
+    const { layout, node } = at(CASES.stepMother);
+    const limb = layout.limbs.find((l) => l.kind === 'step')!;
+    const centre = (id: string) => node.get(id)!.x + SIZE.cellWidth / 2;
+    const side = Math.sign(centre('me') - centre('step'));
+    expect(Math.sign(limb.path[0].x - centre('step'))).toBe(side);
+    expect(Math.sign(limb.path[limb.path.length - 1].x - centre('me'))).toBe(-side);
+  });
+
+  test('a short reach is one smooth curve, without a kink', () => {
+    const { layout } = at(ELEVEN);
+    expect(layout.limbs.find((l) => l.childId === 'Meena')!.path).toHaveLength(4);
+  });
+
   test('brothers and sisters stand eldest first', () => {
     const { node } = at([P('ma'), P('c', ['ma'], { bornOrder: 3 }), P('a', ['ma'], { bornOrder: 1 }), P('b', ['ma'], { bornOrder: 2 })]);
     const x = ['a', 'b', 'c'].map((id) => node.get(id)!.x);
