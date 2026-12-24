@@ -1,57 +1,44 @@
-import { StyleSheet, View } from 'react-native';
+import { useCallback } from 'react';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 
 import { useDb } from '../../src/db/DbProvider';
 import { listMembers } from '../../src/db/members';
 import { livingMembers } from '../../src/domain/family';
-import { NO_MEMBERS } from '../../src/prescriptions/prescriptionCopy';
+import { useLang } from '../../src/i18n';
+import { readDraft } from '../../src/prescriptions/draft';
+import { prescriptionCopy } from '../../src/prescriptions/prescriptionCopy';
 import { PrescriptionForm } from '../../src/prescriptions/PrescriptionForm';
-import { tokens } from '../../src/theme/tokens';
-import { Button } from '../../src/ui/Button';
-import { Screen } from '../../src/ui/Screen';
-import { Text } from '../../src/ui/Text';
+import { PrescriptionProblem } from '../../src/prescriptions/PrescriptionProblem';
+import { AddPersonIcon, RetryIcon } from '../../src/ui/icons';
 import { useFocusLoad } from '../../src/ui/useFocusLoad';
+import { useOpenOnce } from '../../src/ui/useOpenOnce';
 
-// Opens as a modal over the Care chat tab. A `memberId` in the link chooses who it is for.
+// Opens over whichever screen asked for it. A `memberId` in the link chooses who it is for; `draft`
+// means Android closed Sukoon behind the camera, and what was filled in is put back.
 export default function NewPrescription() {
   const db = useDb();
   const router = useRouter();
-  const params = useLocalSearchParams<{ memberId?: string | string[] }>();
-  const memberId = Array.isArray(params.memberId) ? params.memberId[0] : params.memberId;
-  const { data: members, error, reload } = useFocusLoad(async () => livingMembers(await listMembers(db)), [db]);
+  const once = useOpenOnce();
+  const words = prescriptionCopy(useLang());
+  const params = useLocalSearchParams<{ memberId?: string; draft?: string }>();
+  const { data, error, reload } = useFocusLoad(async () => {
+    const [members, draft] = await Promise.all([listMembers(db), params.draft === undefined ? null : readDraft(db)]);
+    return { members: livingMembers(members), draft };
+  }, [db, params.draft]);
 
   // Normally there is a screen underneath to return to; a link straight to the form has none.
-  const close = () => (router.canGoBack() ? router.back() : router.replace('/(tabs)/chat'));
+  const close = useCallback(() => once(() => (router.canGoBack() ? router.back() : router.replace('/(tabs)/chat'))), [once, router]);
 
-  // Nothing to show yet: not the form, and not a message that might turn out wrong.
-  if (members === null && !error) return null;
-
-  if (members === null) {
-    return (
-      <Screen>
-        <View style={styles.problem}>
-          <Text variant="title">We could not open this page.</Text>
-          <Button label="Try again" variant="secondary" onPress={reload} />
-          <Button label="Back" variant="ghost" onPress={close} />
-        </View>
-      </Screen>
+  if (data === null) {
+    return error ? (
+      <PrescriptionProblem onBack={close} message={words.failed} action={{ label: words.retry, icon: RetryIcon, press: reload }} />
+    ) : (
+      <PrescriptionProblem onBack={close} />
     );
   }
-
-  if (members.length === 0) {
-    return (
-      <Screen>
-        <View style={styles.problem}>
-          <Text variant="title">{NO_MEMBERS}</Text>
-          <Button label="Back" onPress={close} />
-        </View>
-      </Screen>
-    );
+  if (data.members.length === 0) {
+    const add = () => once(() => router.push('/member/edit'));
+    return <PrescriptionProblem onBack={close} message={words.noMembers} action={{ label: words.addMember, icon: AddPersonIcon, press: add }} />;
   }
-
-  return <PrescriptionForm initialMemberId={memberId} members={members} onClose={close} />;
+  return <PrescriptionForm initialMemberId={params.memberId} members={data.members} draft={data.draft} onClose={close} />;
 }
-
-const styles = StyleSheet.create({
-  problem: { gap: tokens.space[3] },
-});

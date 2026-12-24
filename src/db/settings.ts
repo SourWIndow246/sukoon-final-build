@@ -11,7 +11,7 @@ import type { Db } from './Db';
  * `selfId`: the id of the member who is the person using the app ("you" in the tree).
  * `treeSeen`: the shape of the family when the tree last grew in, so it grows again only after a change.
  */
-export type SettingKey = 'selfId' | 'treeSeen' | 'appearance' | 'language' | 'plus' | 'reportFiles' | 'easyReading' | 'weather' | 'aiChat' | 'aiRestDay' | 'readAloud' | 'rxReading' | 'voiceNoticeShown';
+export type SettingKey = 'selfId' | 'treeSeen' | 'appearance' | 'language' | 'plus' | 'reportFiles' | 'easyReading' | 'weather' | 'aiChat' | 'aiRestDay' | 'readAloud' | 'rxReading' | 'rxDraft' | 'voiceNoticeShown';
 
 export async function getSetting(db: Db, key: SettingKey): Promise<string | null> {
   const row = await db.first<{ value: string }>('SELECT value FROM settings WHERE key = ?', [key]);

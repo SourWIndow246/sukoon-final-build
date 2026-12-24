@@ -16,6 +16,21 @@ export function visitDateText(date: Date = new Date()): string {
   return `${two(date.getDate())}/${two(date.getMonth() + 1)}/${date.getFullYear()}`;
 }
 
+const DIGITS = '[\\d०-९]';
+const FULL_DAY = new RegExp(`^${DIGITS}{2}$`);
+const FULL_MONTH = new RegExp(`^${DIGITS}{1,2}/${DIGITS}{2}$`);
+const ONE_TOO_MANY = new RegExp(`^(${DIGITS}{2}|${DIGITS}{1,2}/${DIGITS}{2})(${DIGITS})$`);
+
+/**
+ * Puts in the slashes as a date is typed, since the phone's number keys have none. Only while digits are
+ * being added at the end: taking letters away or correcting the middle is never interfered with.
+ */
+export function withSlashes(before: string, after: string): string {
+  if (after.length <= before.length || !after.startsWith(before)) return after;
+  if (FULL_DAY.test(after) || FULL_MONTH.test(after)) return `${after}/`;
+  return after.replace(ONE_TOO_MANY, '$1/$2');
+}
+
 /**
  * "12/10/2026" (or "12-10-2026", "1/2/2026", or in Devanagari digits "१२/१०/२०२६") as "2026-10-12".
  * Null for text that is not a date, a day the calendar does not have (31/02/2026), a date before

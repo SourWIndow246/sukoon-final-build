@@ -7,16 +7,15 @@ import { router } from 'expo-router';
 
 import PrescriptionNew from '../../app/prescription/new';
 import { AiLimitError } from '../../src/ai/aiLimit';
-import { AI_RESTING } from '../../src/ai/aiCopy';
 import { getSupabase, readCachedUserId } from '../../src/auth/supabase';
 import { localDay } from '../../src/chat/engineChoice';
 import type { OpenDb } from '../../src/db/Db';
 import { saveMember } from '../../src/db/members';
 import { listPrescriptions } from '../../src/db/prescriptions';
 import { getSetting, setSetting } from '../../src/db/settings';
-import { DOCTOR, MEDICINES, TAKE_PHOTO, VISIT_DATE, WHO_FOR } from '../../src/prescriptions/prescriptionCopy';
+import { prescriptionCopy } from '../../src/prescriptions/prescriptionCopy';
 import { readPrescription } from '../../src/prescriptions/rxClient';
-import { RX_ALLOW, RX_CHECK, RX_CONSENT_TITLE, RX_DECLINE, RX_FAILED, RX_READ } from '../../src/prescriptions/rxCopy';
+import { rxCopy } from '../../src/prescriptions/rxCopy';
 import { member } from '../db/fixtures';
 import { files, resetFiles } from '../export/fakeFileSystem';
 import { closeDb, freshDb } from '../screens/currentDb';
@@ -37,6 +36,8 @@ jest.mock('../../src/prescriptions/rxClient', () => ({ readPrescription: jest.fn
 jest.mock('../../src/auth/supabase', () => ({ getSupabase: jest.fn(), readCachedUserId: jest.fn() }));
 
 const read = jest.mocked(readPrescription);
+const rx = rxCopy('English');
+const words = prescriptionCopy('English');
 let db: OpenDb;
 
 function Start() {
@@ -49,11 +50,11 @@ async function openFormWithPhoto() {
   await act(async () => {
     router.push('/prescription/new?memberId=papa');
   });
-  await screen.findByText(WHO_FOR);
-  await fireEvent.press(screen.getByRole('button', { name: TAKE_PHOTO }));
+  await screen.findByText(words.whoFor);
+  await fireEvent.press(screen.getByRole('button', { name: words.takePhoto }));
 }
 
-const readButton = () => screen.findByRole('button', { name: RX_READ });
+const readButton = () => screen.findByRole('button', { name: rx.read });
 const field = (label: string) => screen.getByLabelText(label);
 
 beforeEach(async () => {
@@ -77,43 +78,57 @@ describe('Read this prescription', () => {
     expect(await readButton()).toBeOnTheScreen();
   });
 
+  it('is not offered when it is turned off in Settings', async () => {
+    await setSetting(db, 'rxReading', 'off');
+    await openFormWithPhoto();
+    await screen.findByLabelText(words.photo);
+    expect(screen.queryByRole('button', { name: rx.read })).toBeNull();
+  });
+
   it('is not offered when the AI cannot be reached, or is resting for the day', async () => {
     jest.mocked(readCachedUserId).mockResolvedValue(null);
     await openFormWithPhoto();
-    await screen.findByLabelText(DOCTOR);
-    expect(screen.queryByRole('button', { name: RX_READ })).toBeNull();
+    await screen.findByLabelText(words.doctor);
+    expect(screen.queryByRole('button', { name: rx.read })).toBeNull();
   });
 
   it('is not offered on a resting day', async () => {
     await setSetting(db, 'aiRestDay', localDay(new Date()));
     await openFormWithPhoto();
-    await screen.findByLabelText(DOCTOR);
-    expect(screen.queryByRole('button', { name: RX_READ })).toBeNull();
+    await screen.findByLabelText(words.doctor);
+    expect(screen.queryByRole('button', { name: rx.read })).toBeNull();
   });
 
   it('asks first, and sends nothing when the person would rather type it', async () => {
     await openFormWithPhoto();
     await fireEvent.press(await readButton());
 
-    expect(await screen.findByText(RX_CONSENT_TITLE)).toBeOnTheScreen();
-    await fireEvent.press(screen.getByRole('button', { name: RX_DECLINE }));
+    expect(await screen.findByText(rx.consentTitle)).toBeOnTheScreen();
+    await fireEvent.press(screen.getByRole('button', { name: rx.notNow }));
 
-    await waitFor(async () => expect(await getSetting(db, 'rxReading')).toBe('off'));
+    await waitFor(() => expect(screen.queryByText(rx.consentTitle)).toBeNull());
     expect(read).not.toHaveBeenCalled();
-    expect(screen.queryByRole('button', { name: RX_READ })).toBeNull();
+    // "This time" means this time: it is still offered, and it asks again.
+    expect(await getSetting(db, 'rxReading')).toBeNull();
+    await fireEvent.press(await readButton());
+    expect(await screen.findByText(rx.consentTitle)).toBeOnTheScreen();
   });
 
   it('reads after Allow, filling only what is empty, and asks the person to check', async () => {
     await openFormWithPhoto();
-    await fireEvent.changeText(field(DOCTOR), 'Dr. Rao');
+    await fireEvent.changeText(field(words.doctor), 'Dr. Rao');
     await fireEvent.press(await readButton());
-    await fireEvent.press(await screen.findByRole('button', { name: RX_ALLOW }));
+    await fireEvent.press(await screen.findByRole('button', { name: rx.allow }));
 
-    expect(await screen.findByText(RX_CHECK)).toBeOnTheScreen();
+    expect(await screen.findByText(rx.check)).toBeOnTheScreen();
     expect(read).toHaveBeenCalledWith(expect.stringMatching(/\.jpg$/));
     expect(await getSetting(db, 'rxReading')).toBe('on');
-    expect(field(DOCTOR).props.value).toBe('Dr. Rao');
-    expect(field(VISIT_DATE).props.value).toBe('20/10/2026');
+    expect(field(words.doctor).props.value).toBe('Dr. Rao');
+    expect(field(words.date).props.value).toBe('20/10/2026');
+    // The date and the medicines say where they came from; the doctor's name was the person's own.
+    expect(screen.getAllByText(rx.fromPhoto)).toHaveLength(2);
+    await fireEvent.changeText(field(words.date), '19/10/2026');
+    expect(screen.getAllByText(rx.fromPhoto)).toHaveLength(1);
     expect(screen.getByText('Dolo')).toBeOnTheScreen();
     expect(screen.getByText('Pan-D')).toBeOnTheScreen();
   });
@@ -121,12 +136,12 @@ describe('Read this prescription', () => {
   it('does not change a date the person typed', async () => {
     await setSetting(db, 'rxReading', 'on');
     await openFormWithPhoto();
-    await fireEvent.changeText(field(VISIT_DATE), '01/10/2026');
+    await fireEvent.changeText(field(words.date), '01/10/2026');
     await fireEvent.press(await readButton());
 
-    await screen.findByText(RX_CHECK);
-    expect(field(VISIT_DATE).props.value).toBe('01/10/2026');
-    expect(field(DOCTOR).props.value).toBe('Dr. Mehta');
+    await screen.findByText(rx.check);
+    expect(field(words.date).props.value).toBe('01/10/2026');
+    expect(field(words.doctor).props.value).toBe('Dr. Mehta');
   });
 
   it('says so when it could not read it, and the person can still type', async () => {
@@ -135,8 +150,8 @@ describe('Read this prescription', () => {
     await openFormWithPhoto();
     await fireEvent.press(await readButton());
 
-    expect(await screen.findByText(RX_FAILED)).toBeOnTheScreen();
-    expect(screen.getByLabelText(MEDICINES)).toBeOnTheScreen();
+    expect(await screen.findByText(rx.failed)).toBeOnTheScreen();
+    expect(screen.getByLabelText(words.medicines)).toBeOnTheScreen();
   });
 
   it('at the daily limit, says the smart chat is resting and remembers it for today', async () => {
@@ -145,18 +160,18 @@ describe('Read this prescription', () => {
     await openFormWithPhoto();
     await fireEvent.press(await readButton());
 
-    expect(await screen.findByText(AI_RESTING)).toBeOnTheScreen();
+    expect(await screen.findByText(rx.resting)).toBeOnTheScreen();
     expect(await getSetting(db, 'aiRestDay')).toBe(localDay(new Date()));
   });
 
   it('fills a date the person cleared', async () => {
     await setSetting(db, 'rxReading', 'on');
     await openFormWithPhoto();
-    await fireEvent.changeText(field(VISIT_DATE), '');
+    await fireEvent.changeText(field(words.date), '');
     await fireEvent.press(await readButton());
 
-    await screen.findByText(RX_CHECK);
-    expect(field(VISIT_DATE).props.value).toBe('20/10/2026');
+    await screen.findByText(rx.check);
+    expect(field(words.date).props.value).toBe('20/10/2026');
   });
 
   it('drops a reading that comes back after the photo was taken again', async () => {
@@ -167,10 +182,10 @@ describe('Read this prescription', () => {
     await fireEvent.press(await readButton());
 
     files.add('file:///cache/ImagePicker/picked.jpg'); // the camera writes a new file each time
-    await fireEvent.press(screen.getByRole('button', { name: TAKE_PHOTO }));
+    await fireEvent.press(screen.getByRole('button', { name: words.takePhoto }));
     await act(async () => finish({ doctor: 'Dr. Old', visitDate: '', medicines: ['Old'] }));
 
-    expect(field(DOCTOR).props.value).toBe('');
+    expect(field(words.doctor).props.value).toBe('');
     expect(screen.queryByText('Old')).toBeNull();
   });
 
@@ -178,7 +193,7 @@ describe('Read this prescription', () => {
     await setSetting(db, 'rxReading', 'on');
     await openFormWithPhoto();
     await fireEvent.press(await readButton());
-    await screen.findByText(RX_CHECK);
+    await screen.findByText(rx.check);
 
     expect(await listPrescriptions(db, 'papa')).toEqual([]);
   });

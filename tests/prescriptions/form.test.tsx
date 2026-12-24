@@ -12,25 +12,7 @@ import type { OpenDb } from '../../src/db/Db';
 import { saveMember } from '../../src/db/members';
 import { listPrescriptions } from '../../src/db/prescriptions';
 import { sealedPhoto } from '../../src/prescriptions/photos';
-import {
-  BAD_DATE,
-  CAMERA_REFUSED,
-  CHOOSE_MEMBER,
-  CHOOSE_PHOTO,
-  DOCTOR,
-  MEDICINES,
-  NO_MEMBERS,
-  NOTES,
-  PHOTO,
-  PHOTO_FAILED,
-  REMOVE_PHOTO,
-  SAVE,
-  SAVED,
-  SAVE_FAILED,
-  TAKE_PHOTO,
-  VISIT_DATE,
-  WHO_FOR,
-} from '../../src/prescriptions/prescriptionCopy';
+import { prescriptionCopy } from '../../src/prescriptions/prescriptionCopy';
 import { visitDateText } from '../../src/prescriptions/visitDate';
 import { member } from '../db/fixtures';
 import { contents, copied, deleted, files, resetFiles, uncopyable } from '../export/fakeFileSystem';
@@ -55,6 +37,7 @@ jest.mock('expo-image-picker', () => ({
   launchImageLibraryAsync: (...args: unknown[]) => mockPicker.launchImageLibraryAsync(...args),
 }));
 
+const words = prescriptionCopy('English');
 let db: OpenDb;
 
 const PICKED = 'file:///cache/ImagePicker/picked.jpg';
@@ -80,7 +63,7 @@ async function openForm(query = '') {
   await act(async () => {
     router.push(`/prescription/new${query}`);
   });
-  await screen.findByText(WHO_FOR);
+  await screen.findByText(words.whoFor);
 }
 
 const type = (label: string, text: string) => fireEvent.changeText(screen.getByLabelText(label), text);
@@ -113,27 +96,27 @@ describe('Add a prescription: choosing who and checking the date', () => {
     await seedFamily();
     await openForm();
 
-    await press(SAVE);
-    expect(await screen.findByText(CHOOSE_MEMBER)).toBeOnTheScreen();
+    await press(words.save);
+    expect(await screen.findByText(words.chooseMember)).toBeOnTheScreen();
     expect(await listPrescriptions(db, 'papa')).toEqual([]);
 
     await fireEvent.press(chip('Papa'));
-    expect(screen.queryByText(CHOOSE_MEMBER)).not.toBeOnTheScreen();
+    expect(screen.queryByText(words.chooseMember)).not.toBeOnTheScreen();
 
-    await type(VISIT_DATE, '31/02/2026');
-    await press(SAVE);
-    expect(await screen.findByText(BAD_DATE)).toBeOnTheScreen();
-    expect(screen.getByText(WHO_FOR)).toBeOnTheScreen();
+    await type(words.date, '31/02/2026');
+    await press(words.save);
+    expect(await screen.findByText(words.badDate)).toBeOnTheScreen();
+    expect(screen.getByText(words.whoFor)).toBeOnTheScreen();
     expect(await listPrescriptions(db, 'papa')).toEqual([]);
 
-    await type(VISIT_DATE, '');
-    expect(screen.getByText(BAD_DATE)).toBeOnTheScreen();
+    await type(words.date, '');
+    expect(screen.getByText(words.badDate)).toBeOnTheScreen();
 
-    await type(VISIT_DATE, visitDateText(daysAgo(3)));
-    expect(screen.queryByText(BAD_DATE)).not.toBeOnTheScreen();
-    await press(SAVE);
+    await type(words.date, visitDateText(daysAgo(3)));
+    expect(screen.queryByText(words.badDate)).not.toBeOnTheScreen();
+    await press(words.save);
 
-    expect(await screen.findByText(SAVED)).toBeOnTheScreen();
+    expect(await screen.findByText(words.saved)).toBeOnTheScreen();
     expect(await listPrescriptions(db, 'papa')).toHaveLength(1);
   });
 
@@ -142,10 +125,10 @@ describe('Add a prescription: choosing who and checking the date', () => {
     await openForm();
     await fireEvent.press(chip('Papa'));
 
-    await type(VISIT_DATE, '01/01/2099');
-    await press(SAVE);
+    await type(words.date, '01/01/2099');
+    await press(words.save);
 
-    expect(await screen.findByText(BAD_DATE)).toBeOnTheScreen();
+    expect(await screen.findByText(words.badDate)).toBeOnTheScreen();
     expect(await listPrescriptions(db, 'papa')).toEqual([]);
   });
 
@@ -153,7 +136,7 @@ describe('Add a prescription: choosing who and checking the date', () => {
     await seedFamily();
     await openForm();
 
-    expect(screen.getByLabelText(VISIT_DATE).props.value).toBe(visitDateText(new Date()));
+    expect(screen.getByLabelText(words.date).props.value).toBe(visitDateText(new Date()));
   });
 
   it('preselects the member when there is only one', async () => {
@@ -161,9 +144,9 @@ describe('Add a prescription: choosing who and checking the date', () => {
     await openForm();
 
     expect(chip('Papa')).toBeSelected();
-    await press(SAVE);
+    await press(words.save);
 
-    expect(await screen.findByText(SAVED)).toBeOnTheScreen();
+    expect(await screen.findByText(words.saved)).toBeOnTheScreen();
     expect(await listPrescriptions(db, 'papa')).toHaveLength(1);
   });
 
@@ -198,8 +181,8 @@ describe('Add a prescription: choosing who and checking the date', () => {
       router.push('/prescription/new');
     });
 
-    expect(await screen.findByText(NO_MEMBERS)).toBeOnTheScreen();
-    expect(screen.queryByRole('button', { name: SAVE })).not.toBeOnTheScreen();
+    expect(await screen.findByText(words.noMembers)).toBeOnTheScreen();
+    expect(screen.queryByRole('button', { name: words.save })).not.toBeOnTheScreen();
   });
 });
 
@@ -210,16 +193,16 @@ describe('Add a prescription: saving', () => {
     const visit = daysAgo(10);
 
     await fireEvent.press(chip('Dadi'));
-    await type(DOCTOR, 'Dr Mehta');
-    await type(VISIT_DATE, visitDateText(visit));
-    await type(MEDICINES, 'Paracetamol');
+    await type(words.doctor, 'Dr Mehta');
+    await type(words.date, visitDateText(visit));
+    await type(words.medicines, 'Paracetamol');
     await press('Add');
-    await type(MEDICINES, 'Cetirizine');
+    await type(words.medicines, 'Cetirizine');
     await press('Add');
-    await type(NOTES, 'Come back in a week');
-    await press(SAVE);
+    await type(words.notes, 'Come back in a week');
+    await press(words.save);
 
-    expect(await screen.findByText(SAVED)).toBeOnTheScreen();
+    expect(await screen.findByText(words.saved)).toBeOnTheScreen();
     await waitFor(() => expect(screen).toHavePathname('/'));
     expect(screen.getByText('Start stand-in')).toBeOnTheScreen();
 
@@ -239,13 +222,13 @@ describe('Add a prescription: saving', () => {
     await seedFamily();
     await openForm();
     await fireEvent.press(chip('Papa'));
-    await type(MEDICINES, 'Paracetamol');
+    await type(words.medicines, 'Paracetamol');
     await press('Add');
-    await type(MEDICINES, '  Cetirizine ');
+    await type(words.medicines, '  Cetirizine ');
 
-    await press(SAVE);
+    await press(words.save);
 
-    expect(await screen.findByText(SAVED)).toBeOnTheScreen();
+    expect(await screen.findByText(words.saved)).toBeOnTheScreen();
     expect((await listPrescriptions(db, 'papa'))[0].medicines).toEqual(['Paracetamol', 'Cetirizine']);
   });
 
@@ -253,13 +236,13 @@ describe('Add a prescription: saving', () => {
     await seedFamily();
     await openForm();
     await fireEvent.press(chip('Papa'));
-    await type(MEDICINES, 'Paracetamol');
+    await type(words.medicines, 'Paracetamol');
     await press('Add');
-    await type(MEDICINES, 'paracetamol');
+    await type(words.medicines, 'paracetamol');
 
-    await press(SAVE);
+    await press(words.save);
 
-    expect(await screen.findByText(SAVED)).toBeOnTheScreen();
+    expect(await screen.findByText(words.saved)).toBeOnTheScreen();
     expect((await listPrescriptions(db, 'papa'))[0].medicines).toEqual(['Paracetamol']);
   });
 
@@ -267,13 +250,13 @@ describe('Add a prescription: saving', () => {
     await seedFamily();
     await openForm();
     await fireEvent.press(chip('Papa'));
-    await type(MEDICINES, 'Paracetamol');
+    await type(words.medicines, 'Paracetamol');
     await press('Add');
-    await type(MEDICINES, '   ');
+    await type(words.medicines, '   ');
 
-    await press(SAVE);
+    await press(words.save);
 
-    expect(await screen.findByText(SAVED)).toBeOnTheScreen();
+    expect(await screen.findByText(words.saved)).toBeOnTheScreen();
     expect((await listPrescriptions(db, 'papa'))[0].medicines).toEqual(['Paracetamol']);
   });
 
@@ -282,10 +265,10 @@ describe('Add a prescription: saving', () => {
     await openForm();
 
     await fireEvent.press(chip('Papa'));
-    await type(VISIT_DATE, '१२/०१/२०२६');
-    await press(SAVE);
+    await type(words.date, '१२/०१/२०२६');
+    await press(words.save);
 
-    expect(await screen.findByText(SAVED)).toBeOnTheScreen();
+    expect(await screen.findByText(words.saved)).toBeOnTheScreen();
     expect((await listPrescriptions(db, 'papa'))[0].visitDate).toBe('2026-01-12');
   });
 
@@ -294,9 +277,9 @@ describe('Add a prescription: saving', () => {
     await openForm();
 
     await fireEvent.press(chip('Papa'));
-    await press(SAVE);
+    await press(words.save);
 
-    expect(await screen.findByText(SAVED)).toBeOnTheScreen();
+    expect(await screen.findByText(words.saved)).toBeOnTheScreen();
     expect(await listPrescriptions(db, 'papa')).toMatchObject([{ doctor: '', medicines: [], notes: '', photoPath: null }]);
   });
 
@@ -304,37 +287,37 @@ describe('Add a prescription: saving', () => {
     await seedFamily();
     await openForm();
     await fireEvent.press(chip('Papa'));
-    await type(DOCTOR, 'Dr Rao');
-    await type(MEDICINES, 'Cetirizine');
+    await type(words.doctor, 'Dr Rao');
+    await type(words.medicines, 'Cetirizine');
     await press('Add');
-    await type(NOTES, 'After food');
+    await type(words.notes, 'After food');
     mockPicker.launchImageLibraryAsync.mockResolvedValue(picked(PICKED));
-    await press(CHOOSE_PHOTO);
-    await screen.findByLabelText(PHOTO);
+    await press(words.choosePhoto);
+    await screen.findByLabelText(words.photo);
     const photo = copied[0][1];
 
     const run = db.run.bind(db);
     jest.spyOn(db, 'run').mockImplementation((sql, args) =>
       /INSERT INTO prescriptions/.test(sql) ? Promise.reject(new Error('SQLITE_FULL')) : run(sql, args),
     );
-    await press(SAVE);
+    await press(words.save);
 
-    expect(await screen.findByText(SAVE_FAILED)).toBeOnTheScreen();
-    expect(screen.queryByText(SAVED)).not.toBeOnTheScreen();
+    expect(await screen.findByText(words.saveFailed)).toBeOnTheScreen();
+    expect(screen.queryByText(words.saved)).not.toBeOnTheScreen();
     expect(screen.queryByText(/SQLITE/)).not.toBeOnTheScreen();
     expect(chip('Papa')).toBeSelected();
-    expect(screen.getByLabelText(DOCTOR).props.value).toBe('Dr Rao');
-    expect(screen.getByLabelText(NOTES).props.value).toBe('After food');
+    expect(screen.getByLabelText(words.doctor).props.value).toBe('Dr Rao');
+    expect(screen.getByLabelText(words.notes).props.value).toBe('After food');
     expect(screen.getByRole('button', { name: 'Remove Cetirizine' })).toBeOnTheScreen();
-    expect(screen.getByLabelText(PHOTO)).toBeOnTheScreen();
+    expect(screen.getByLabelText(words.photo)).toBeOnTheScreen();
     expect(files.has(photo)).toBe(true); // the photo is still there to try again with
     expect(screen).toHavePathname('/prescription/new');
 
     // Trying again, once the problem has passed, saves it all.
     jest.restoreAllMocks();
-    await press(SAVE);
-    expect(await screen.findByText(SAVED)).toBeOnTheScreen();
-    expect(screen.queryByText(SAVE_FAILED)).not.toBeOnTheScreen();
+    await press(words.save);
+    expect(await screen.findByText(words.saved)).toBeOnTheScreen();
+    expect(screen.queryByText(words.saveFailed)).not.toBeOnTheScreen();
     const [saved] = await listPrescriptions(db, 'papa');
     expect(saved).toMatchObject({ doctor: 'Dr Rao', medicines: ['Cetirizine'], notes: 'After food', photoPath: photo });
     // Sealed in the database, and no plain file left.
@@ -349,9 +332,9 @@ describe('Add a prescription: the photo', () => {
     await openForm();
     mockPicker.launchImageLibraryAsync.mockResolvedValue(picked(PICKED));
 
-    await press(CHOOSE_PHOTO);
+    await press(words.choosePhoto);
 
-    const image = await screen.findByLabelText(PHOTO);
+    const image = await screen.findByLabelText(words.photo);
     expect(copied).toHaveLength(1);
     const [from, to] = copied[0];
     expect(from).toBe(PICKED);
@@ -362,12 +345,12 @@ describe('Add a prescription: the photo', () => {
       expect.objectContaining({ mediaTypes: ['images'], quality: 0.7 }),
     );
 
-    await press(REMOVE_PHOTO);
+    await press(words.removePhoto);
 
-    expect(screen.queryByLabelText(PHOTO)).not.toBeOnTheScreen();
-    expect(screen.queryByRole('button', { name: REMOVE_PHOTO })).not.toBeOnTheScreen();
+    expect(screen.queryByLabelText(words.photo)).not.toBeOnTheScreen();
+    expect(screen.queryByRole('button', { name: words.removePhoto })).not.toBeOnTheScreen();
     expect(deleted).toEqual([PICKED, to]); // neither the picker's copy nor the form's lingers
-    expect(screen.getByRole('button', { name: CHOOSE_PHOTO })).toBeOnTheScreen();
+    expect(screen.getByRole('button', { name: words.choosePhoto })).toBeOnTheScreen();
   });
 
   it('takes a photo with the camera, scaled by the picker', async () => {
@@ -375,9 +358,9 @@ describe('Add a prescription: the photo', () => {
     await openForm();
     mockPicker.launchCameraAsync.mockResolvedValue(picked(PICKED));
 
-    await press(TAKE_PHOTO);
+    await press(words.takePhoto);
 
-    expect(await screen.findByLabelText(PHOTO)).toBeOnTheScreen();
+    expect(await screen.findByLabelText(words.photo)).toBeOnTheScreen();
     expect(mockPicker.requestCameraPermissionsAsync).toHaveBeenCalledTimes(1);
     expect(mockPicker.launchCameraAsync).toHaveBeenCalledWith(
       expect.objectContaining({ mediaTypes: ['images'], quality: 0.7 }),
@@ -390,13 +373,13 @@ describe('Add a prescription: the photo', () => {
     await openForm();
     await fireEvent.press(chip('Papa'));
     mockPicker.launchImageLibraryAsync.mockResolvedValue(picked(PICKED));
-    await press(CHOOSE_PHOTO);
-    await screen.findByLabelText(PHOTO);
+    await press(words.choosePhoto);
+    await screen.findByLabelText(words.photo);
     const [, to] = copied[0];
 
-    await press(SAVE);
+    await press(words.save);
 
-    expect(await screen.findByText(SAVED)).toBeOnTheScreen();
+    expect(await screen.findByText(words.saved)).toBeOnTheScreen();
     expect((await listPrescriptions(db, 'papa'))[0].photoPath).toBe(to);
     expect(await sealedPhoto(db, to)).toBe('UEhPVE8=');
     expect(deleted).toEqual([PICKED, to]); // sealed in the database, so no plain file is left
@@ -406,33 +389,33 @@ describe('Add a prescription: the photo', () => {
     await seedFamily();
     await openForm();
     mockPicker.launchImageLibraryAsync.mockResolvedValueOnce(picked(PICKED));
-    await press(CHOOSE_PHOTO);
-    await screen.findByLabelText(PHOTO);
+    await press(words.choosePhoto);
+    await screen.findByLabelText(words.photo);
     mockPicker.launchImageLibraryAsync.mockResolvedValueOnce(picked(OTHER_PICKED));
 
-    await press(CHOOSE_PHOTO);
+    await press(words.choosePhoto);
 
     await waitFor(() => expect(copied).toHaveLength(2));
-    await waitFor(() => expect(screen.getByLabelText(PHOTO).props.source).toEqual({ uri: copied[1][1] }));
+    await waitFor(() => expect(screen.getByLabelText(words.photo).props.source).toEqual({ uri: copied[1][1] }));
     expect(deleted).toEqual([PICKED, OTHER_PICKED, copied[0][1]]);
   });
 
   it('cancelling the picker changes nothing', async () => {
     await seedFamily();
     await openForm();
-    await type(DOCTOR, 'Dr Rao');
+    await type(words.doctor, 'Dr Rao');
 
-    await press(CHOOSE_PHOTO);
-    await press(TAKE_PHOTO);
+    await press(words.choosePhoto);
+    await press(words.takePhoto);
 
     expect(mockPicker.launchImageLibraryAsync).toHaveBeenCalledTimes(1);
     expect(mockPicker.launchCameraAsync).toHaveBeenCalledTimes(1);
-    expect(screen.queryByLabelText(PHOTO)).not.toBeOnTheScreen();
-    expect(screen.queryByText(CAMERA_REFUSED)).not.toBeOnTheScreen();
-    expect(screen.queryByText(PHOTO_FAILED)).not.toBeOnTheScreen();
+    expect(screen.queryByLabelText(words.photo)).not.toBeOnTheScreen();
+    expect(screen.queryByText(words.cameraRefused)).not.toBeOnTheScreen();
+    expect(screen.queryByText(words.photoFailed)).not.toBeOnTheScreen();
     expect(copied).toEqual([]);
-    expect(screen.getByLabelText(DOCTOR).props.value).toBe('Dr Rao');
-    expect(screen.getByRole('button', { name: CHOOSE_PHOTO })).toBeOnTheScreen();
+    expect(screen.getByLabelText(words.doctor).props.value).toBe('Dr Rao');
+    expect(screen.getByRole('button', { name: words.choosePhoto })).toBeOnTheScreen();
   });
 
   it('a refused camera permission shows CAMERA_REFUSED and the form still saves without a photo', async () => {
@@ -441,22 +424,22 @@ describe('Add a prescription: the photo', () => {
     await fireEvent.press(chip('Papa'));
     mockPicker.requestCameraPermissionsAsync.mockResolvedValue({ granted: false });
 
-    await press(TAKE_PHOTO);
+    await press(words.takePhoto);
 
-    expect(await screen.findByText(CAMERA_REFUSED)).toBeOnTheScreen();
+    expect(await screen.findByText(words.cameraRefused)).toBeOnTheScreen();
     expect(mockPicker.launchCameraAsync).not.toHaveBeenCalled();
-    expect(screen.queryByLabelText(PHOTO)).not.toBeOnTheScreen();
+    expect(screen.queryByLabelText(words.photo)).not.toBeOnTheScreen();
 
     // The gallery still works after the camera said no.
     mockPicker.launchImageLibraryAsync.mockResolvedValue(picked(PICKED));
-    await press(CHOOSE_PHOTO);
-    expect(await screen.findByLabelText(PHOTO)).toBeOnTheScreen();
-    expect(screen.queryByText(CAMERA_REFUSED)).not.toBeOnTheScreen();
-    await press(REMOVE_PHOTO);
+    await press(words.choosePhoto);
+    expect(await screen.findByLabelText(words.photo)).toBeOnTheScreen();
+    expect(screen.queryByText(words.cameraRefused)).not.toBeOnTheScreen();
+    await press(words.removePhoto);
 
-    await press(SAVE);
+    await press(words.save);
 
-    expect(await screen.findByText(SAVED)).toBeOnTheScreen();
+    expect(await screen.findByText(words.saved)).toBeOnTheScreen();
     expect((await listPrescriptions(db, 'papa'))[0].photoPath).toBeNull();
   });
 
@@ -467,12 +450,12 @@ describe('Add a prescription: the photo', () => {
     uncopyable.add(PICKED);
     mockPicker.launchImageLibraryAsync.mockResolvedValue(picked(PICKED));
 
-    await press(CHOOSE_PHOTO);
+    await press(words.choosePhoto);
 
-    expect(await screen.findByText(PHOTO_FAILED)).toBeOnTheScreen();
-    expect(screen.queryByLabelText(PHOTO)).not.toBeOnTheScreen();
-    await press(SAVE);
-    expect(await screen.findByText(SAVED)).toBeOnTheScreen();
+    expect(await screen.findByText(words.photoFailed)).toBeOnTheScreen();
+    expect(screen.queryByLabelText(words.photo)).not.toBeOnTheScreen();
+    await press(words.save);
+    expect(await screen.findByText(words.saved)).toBeOnTheScreen();
   });
 
   it('says so, and stays usable, when the picker itself fails', async () => {
@@ -480,18 +463,18 @@ describe('Add a prescription: the photo', () => {
     await openForm();
     mockPicker.launchImageLibraryAsync.mockRejectedValue(new Error('no activity'));
 
-    await press(CHOOSE_PHOTO);
+    await press(words.choosePhoto);
 
-    expect(await screen.findByText(PHOTO_FAILED)).toBeOnTheScreen();
-    expect(screen.getByRole('button', { name: CHOOSE_PHOTO })).toBeOnTheScreen();
+    expect(await screen.findByText(words.photoFailed)).toBeOnTheScreen();
+    expect(screen.getByRole('button', { name: words.choosePhoto })).toBeOnTheScreen();
   });
 
   it('deletes the photo copy when the form is left without saving', async () => {
     await seedFamily();
     await openForm();
     mockPicker.launchImageLibraryAsync.mockResolvedValue(picked(PICKED));
-    await press(CHOOSE_PHOTO);
-    await screen.findByLabelText(PHOTO);
+    await press(words.choosePhoto);
+    await screen.findByLabelText(words.photo);
     const [, to] = copied[0];
 
     await act(async () => {

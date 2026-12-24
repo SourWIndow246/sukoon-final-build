@@ -1,5 +1,5 @@
 /** @jest-environment node */
-import { parseVisitDate, visitDateText } from '../../src/prescriptions/visitDate';
+import { withSlashes, parseVisitDate, visitDateText } from '../../src/prescriptions/visitDate';
 
 // A fixed "today" so the future-date rule is the same on every day the tests run.
 const TODAY = new Date(2026, 9, 31, 15, 30); // 31 Oct 2026, local time
@@ -54,5 +54,25 @@ describe('visitDateText', () => {
   it("writes today's date as DD/MM/YYYY", () => {
     expect(visitDateText(TODAY)).toBe('31/10/2026');
     expect(visitDateText(new Date(2026, 0, 5))).toBe('05/01/2026');
+  });
+});
+
+describe('withSlashes', () => {
+  const typed = (text: string) => [...text].reduce((now, letter) => withSlashes(now, now + letter), '');
+
+  it('puts the slashes in while only numbers are typed', () => {
+    expect(typed('12102026')).toBe('12/10/2026');
+    expect(typed('१२१०२०२६')).toBe('१२/१०/२०२६');
+  });
+
+  it('lets a slash be taken away, and puts it back when typing goes on', () => {
+    expect(withSlashes('12/', '12')).toBe('12');
+    expect(withSlashes('12', '121')).toBe('12/1');
+  });
+
+  it('leaves a correction in the middle, a pasted date and other marks alone', () => {
+    expect(withSlashes('1/10/2026', '11/10/2026')).toBe('11/10/2026');
+    expect(withSlashes('', '12-10-2026')).toBe('12-10-2026');
+    expect(withSlashes('1', '1/')).toBe('1/');
   });
 });
