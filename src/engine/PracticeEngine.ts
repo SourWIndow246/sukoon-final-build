@@ -16,7 +16,7 @@ import {
   pleaseTapLine,
   practiceResult,
 } from '../domain/careCopy';
-import { hasFeverWords, needsCaution } from '../domain/caution';
+import { hasColdBodyWords, hasFeverWords, needsCaution } from '../domain/caution';
 import { detectLanguage } from '../domain/language';
 import { QUESTION_COUNT, findOptionIndex, questionBanks } from '../domain/questions';
 import type { Lang, Light, Member } from '../domain/types';
@@ -322,18 +322,18 @@ export class PracticeEngine implements CareEngine {
       session.turn = this.takeInfantAge(session, infantAge, reply);
       return session.turn;
     }
-    if (needsCaution(reply) && !isTap(session, reply)) session.neverGreen = true;
+    if (needsCaution(reply, session.member) && !isTap(session, reply)) session.neverGreen = true;
     const turn = session.phase === 'complaint' ? this.takeComplaint(session, reply) : this.takeAnswer(session, reply);
     session.turn = this.askInfantAge(session, reply, turn);
     return session.turn;
   }
 
   /**
-   * A fever in a baby under one, the first time it is mentioned: ask whether the baby is under 3
+   * A fever, or a cold body, in a baby under one, the first time it is mentioned: ask whether the baby is under 3
    * months before anything else, holding back the turn that was due. A red result is never held.
    */
   private askInfantAge(session: Session, reply: string, due: EngineTurn): EngineTurn {
-    if (session.infantAge.state !== 'unasked' || due.result?.light === 'red' || !hasFeverWords(reply)) return due;
+    if (session.infantAge.state !== 'unasked' || due.result?.light === 'red' || !(hasFeverWords(reply) || hasColdBodyWords(reply))) return due;
     const { complaint, ...held } = due;
     session.infantAge = { state: 'asked', held, again: false };
     return {
@@ -346,7 +346,7 @@ export class PracticeEngine implements CareEngine {
 
   /** Under 3 months, or unclear twice, is red. Otherwise the turn held back comes now. */
   private takeInfantAge(session: Session, asked: { held: EngineTurn; again: boolean }, reply: string): EngineTurn {
-    if (hasUrgentWords(reply)) return this.finish(session, 'red', { selfHarm: hasSelfHarmWords(reply) });
+    if (hasUrgentWords(reply, session.member)) return this.finish(session, 'red', { selfHarm: hasSelfHarmWords(reply) });
     const reading = readInfantAge(reply);
     if (reading === 'unclear' && !asked.again) {
       session.infantAge = { state: 'asked', held: asked.held, again: true };
@@ -363,7 +363,7 @@ export class PracticeEngine implements CareEngine {
   }
 
   private takeComplaint(session: Session, complaint: string): EngineTurn {
-    if (hasUrgentWords(complaint)) {
+    if (hasUrgentWords(complaint, session.member)) {
       return this.finish(session, 'red', { complaint, selfHarm: hasSelfHarmWords(complaint) });
     }
     session.phase = 'questions';
@@ -372,7 +372,7 @@ export class PracticeEngine implements CareEngine {
 
   private takeAnswer(session: Session, reply: string): EngineTurn {
     // Urgent words anywhere end the check-in at once. The reply is not counted as an answer.
-    if (hasUrgentWords(reply)) return this.finish(session, 'red', { selfHarm: hasSelfHarmWords(reply) });
+    if (hasUrgentWords(reply, session.member)) return this.finish(session, 'red', { selfHarm: hasSelfHarmWords(reply) });
 
     // The description asked for after "I will describe them / it": it has passed the backstop. A
     // warning sign it names, and does not deny, keeps the result from being green (device check N3).

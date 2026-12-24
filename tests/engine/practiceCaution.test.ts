@@ -22,10 +22,15 @@ const elder = member({ id: 'e', age: 64, conditions: ['Diabetes'] });
 const baby = member({ id: 'b', age: 0, kind: 'Child' });
 
 describe('a worrying complaint with calm answers is never green', () => {
-  it.each(['chest pain', 'suddenly confused and not recognising family', 'pet mein dard aur ulti', 'सीने में दर्द है'])(
+  it.each(['chest pain', 'he is talking strangely', 'pet mein dard aur ulti', 'सीने में दर्द है'])(
     '%j: yellow',
     async (complaint) => expect(light(await run(adult, complaint))).toBe('yellow'),
   );
+
+  // Yellow until 24 Dec 2026. Sudden confusion is a danger sign in its own right (see signs/emergencies.ts).
+  it('sudden confusion is red at once', async () => {
+    expect(light(await run(adult, 'suddenly confused and not recognising family', []))).toBe('red');
+  });
 
   it('the same words typed at a later free question count too', async () => {
     const answers = CALM.map((a, q) => (q === 2 ? 'tightness in the chest' : a));
@@ -42,6 +47,18 @@ describe('an older person with a long-term condition', () => {
   it('can be green when under 60, or with no condition', async () => {
     expect(light(await run({ ...elder, age: 59 }, 'a mild cough'))).toBe('green');
     expect(light(await run({ ...elder, conditions: [] }, 'a mild cough'))).toBe('green');
+  });
+});
+
+describe('the age in the profile', () => {
+  it('makes a baby who will not feed red, and an adult with the same words not', async () => {
+    expect(light(await run(baby, 'not taking milk since morning', []))).toBe('red');
+    expect(light(await run(adult, 'not taking milk since morning', []))).toBeUndefined();
+  });
+
+  it('counts in a later typed answer too', async () => {
+    const answers = [CALM[0], 'today', 'loose motions and his eyes look sunken'];
+    expect(light(await run({ ...baby, age: 2 }, 'unwell', answers))).toBe('red');
   });
 });
 
@@ -90,6 +107,18 @@ describe('fever in a baby', () => {
     expect(light(await run(baby, 'fever', ['No', CALM[0], 'fever began today', ...CALM.slice(2)]))).toBe('yellow');
     const toddler = await run({ ...baby, age: 1 }, 'fever', []);
     expect(toddler.message).toBe(questionBanks.English[0].message);
+  });
+
+  it.each(['her body is cold to touch', 'badan thanda hai', 'शरीर ठंडा है'])('asks the same for a cold body: %j', async (complaint) => {
+    const asked = await run(baby, complaint, []);
+    expect(Object.values(infantAgeQuestion('English').options)).toHaveLength(asked.options.length);
+    expect(asked.answered).toBe(0);
+    expect(light(await run(baby, complaint, ['Yes']))).toBe('red');
+    expect(light(await run(baby, complaint, ['No', ...CALM]))).toBe('yellow');
+  });
+
+  it('does not ask when the words already say the baby is that young', async () => {
+    expect(light(await run(baby, 'my 10 day old baby has a fever', []))).toBe('red');
   });
 
   it('other urgent words in the answer are still red', async () => {
