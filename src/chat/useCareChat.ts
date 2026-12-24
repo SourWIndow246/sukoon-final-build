@@ -10,7 +10,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AccessibilityInfo } from 'react-native';
 
 import { useDb } from '../db/DbProvider';
-import { deleteCheckin, deleteIfNothingSaid, getCheckin, type MessageRole } from '../db/checkins';
+import { deleteCheckin, getCheckin, type MessageRole } from '../db/checkins';
 import { getMember } from '../db/members';
 import { conversationLanguage } from '../domain/language';
 import type { Lang, Member, TriageSuggestion } from '../domain/types';
@@ -44,7 +44,7 @@ export const ANSWER_GUARD_MS = 400;
 
 /**
  * How long a new chat waits for the weather before it opens. The lookup goes on after that, and what it
- * finds still counts, but the opening line does not mention it.
+ * finds still counts from the next answer on, but the opening line does not mention it.
  */
 export const WEATHER_OPEN_MS = 1500;
 
@@ -116,7 +116,10 @@ export type CareChat = {
   continueLast: () => Promise<void>;
   /** Leave the waiting check-in as it is and begin a new one. */
   startFresh: () => Promise<void>;
-  /** After a result: begin another check-in, with a fresh engine of the kind chosen now. */
+  /**
+   * After a result: begin another check-in, with a fresh engine of the kind chosen now. A red that is
+   * still `unsaved` is saved first; if it cannot be, it stays on the screen and nothing new begins.
+   */
   startNew: () => Promise<void>;
   /**
    * At the smart chat's daily limit, or when it could not reply: begin a practice check-in with what
@@ -316,9 +319,10 @@ export function useCareChat(
 
   /**
    * The weather for a check-in about to begin. The chat waits for it only a moment; a lookup that takes
-   * longer is kept, and the first answer brings its reading in (see `send`).
+   * longer is kept, and the next answer brings its reading in (see `send`).
    */
   const weatherSoon = useCallback(async (): Promise<Weather | null> => {
+    const mine = run.current;
     live.current.lateWeather = null;
     const lookup = currentWeather(db).catch(() => null);
     let timer: ReturnType<typeof setTimeout> | undefined;
@@ -328,7 +332,7 @@ export function useCareChat(
     const found = await Promise.race([lookup, late]);
     clearTimeout(timer);
     if (found !== 'late') return found;
-    live.current.lateWeather = lookup;
+    if (run.current === mine) live.current.lateWeather = lookup;
     return null;
   }, [db]);
 
@@ -369,16 +373,6 @@ export function useCareChat(
     },
     [checkinId, db, memberId, patch, setStatus, show, weatherSoon],
   );
-
-  useEffect(() => {
-    const mine = { id: run.current.id + 1, alive: true };
-    run.current = mine;
-    taskRef.current = null;
-    void open(mine.id);
-    return () => {
-      mine.alive = false;
-    };
-  }, [open]);
 
   /** Put a turn on the screen. */
   const showTurn = useCallback(
@@ -471,18 +465,54 @@ export function useCareChat(
   /** Save the red result that is on the screen, trying twice. What still fails waits for `retry`. */
   const keepEmergency = useCallback(
     async (runId: number, openId: string, step: Extract<Pending, { kind: 'emergency' }>) => {
+      const here = live.current;
       const save = () => saveEmergency(db, openId, step.text, step.turn);
       try {
         await save().catch(save);
-        live.current.pending = null;
+        here.pending = null;
         patch(runId, { unsaved: false });
       } catch {
-        live.current.pending = step;
+        here.pending = step;
         patch(runId, { unsaved: true });
       }
     },
     [db, patch],
   );
+
+  /** Save the red that is on the screen, if one still has to be. False when it could not be saved now either. */
+  const saveWaitingRed = useCallback(
+    async (runId: number): Promise<boolean> => {
+      const here = live.current;
+      const { pending, checkinId: openId } = here;
+      if (pending === null || openId === null) return true;
+      if (pending.kind === 'emergency') {
+        await keepEmergency(runId, openId, pending);
+      } else if (pending.kind === 'turn' && pending.turn.result?.light === 'red') {
+        try {
+          await persistReply(db, openId, pending.turn);
+          here.pending = null;
+          patch(runId, { unsaved: false });
+        } catch {
+          // still not saved: the screen goes on saying so
+        }
+      } else {
+        return true;
+      }
+      return here.pending === null;
+    },
+    [db, keepEmergency, patch],
+  );
+
+  useEffect(() => {
+    const mine = { id: run.current.id + 1, alive: true };
+    run.current = mine;
+    taskRef.current = null;
+    void open(mine.id);
+    return () => {
+      mine.alive = false;
+      void saveWaitingRed(mine.id); // the last chance for a red that is not in the database yet
+    };
+  }, [open, saveWaitingRed]);
 
   /**
    * Take the words of an emergency, whatever else is being done: a reply on its way is overtaken and
@@ -520,22 +550,21 @@ export function useCareChat(
     [bubble, keepEmergency, patch, showTurn],
   );
 
-  /** Bring in the weather that was found after the chat had opened, before the first answer goes to the engine. */
+  /**
+   * Bring in the weather that was found after the chat had opened, before the words just said go to the
+   * engine. Those are saved and shown by now, so an emergency can be typed while this waits.
+   */
   const takeLateWeather = useCallback(
     async (task: Task) => {
-      const { lateWeather, member, checkinId: openId, startLanguage, kind, said } = live.current;
-      if (lateWeather === null || member === null || openId === null || kind === null || said.length > 0) return;
+      const here = live.current;
+      const { lateWeather, member, checkinId: openId, startLanguage, kind } = here;
+      if (lateWeather === null || member === null || openId === null || kind === null) return;
       const weather = await lateWeather;
-      live.current.lateWeather = null;
+      here.lateWeather = null;
       if (weather === null || task.overtaken) return;
       const engine = makeEngineRef.current(kind);
-      const id = await addLateWeather(db, { member, checkinId: openId, startLanguage }, engine, weather).catch(() => null);
-      if (id === null) return;
-      // The emergency was saved in the old one, which then stays.
-      if (task.overtaken) return void (await deleteIfNothingSaid(db, id).catch(() => undefined));
-      engineRef.current = engine;
-      live.current.checkinId = id;
-      await deleteIfNothingSaid(db, openId).catch(() => undefined);
+      const added = await addLateWeather(db, { member, checkinId: openId, startLanguage }, engine, weather).catch(() => false);
+      if (added && !task.overtaken) engineRef.current = engine;
     },
     [db],
   );
@@ -555,10 +584,9 @@ export function useCareChat(
           if (text === '' || status !== 'chatting' || live.current.checkinId === null) return false;
           if (turn?.result !== undefined || pending !== null || resting) return false;
 
-          patch(runId, { error: null });
-          await takeLateWeather(task);
           const openId = live.current.checkinId;
-          if (task.overtaken) return false;
+          const shownSoFar = keyRef.current;
+          patch(runId, { error: null });
           let saved: boolean;
           try {
             saved = await saveAnswer(db, openId, text);
@@ -572,12 +600,14 @@ export function useCareChat(
             return false;
           }
           live.current.said = [...live.current.said, text];
-          patch(runId, (current) => ({
-            checkinId: openId,
-            messages: [...current.messages, bubble('user', text)],
+          // An emergency typed while this was being saved is on the screen already; this came before it.
+          const mine = bubble('user', text);
+          patch(runId, ({ messages }) => ({
+            messages: [...messages.filter(({ key }) => key <= shownSoFar), mine, ...messages.filter(({ key }) => key > shownSoFar)],
           }));
           resolve(true);
-          await advance(runId, { kind: 'reply', text }, task);
+          await takeLateWeather(task);
+          if (!task.overtaken) await advance(runId, { kind: 'reply', text }, task);
           return true;
         }, false).then(resolve, reject);
       });
@@ -591,22 +621,12 @@ export function useCareChat(
         const { status, pending, checkinId: openId } = live.current;
         if (status === 'failed') return open(runId);
         if (status !== 'chatting' || pending === null || openId === null) return;
-        if (pending.kind === 'emergency') return keepEmergency(runId, openId, pending);
-        if (pending.kind === 'turn' && pending.turn.result?.light === 'red') {
-          // It is on the screen already; only the saving is left.
-          try {
-            await persistReply(db, openId, pending.turn);
-            live.current.pending = null;
-            patch(runId, { unsaved: false });
-          } catch {
-            // still not saved: the screen goes on saying so
-          }
-          return;
-        }
+        // A red is on the screen already; only the saving is left.
+        if (live.current.red || pending.kind === 'emergency') return void (await saveWaitingRed(runId));
         patch(runId, { error: null });
         await advance(runId, pending, task);
       }, undefined),
-    [advance, db, exclusive, keepEmergency, open, patch],
+    [advance, exclusive, open, patch, saveWaitingRed],
   );
 
   const continueLast = useCallback(
@@ -671,7 +691,7 @@ export function useCareChat(
     () =>
       exclusive(async (runId, task) => {
         const { member } = live.current;
-        if (member === null) return;
+        if (member === null || !(await saveWaitingRed(runId))) return;
         await beginAndShow(runId, task, async () => {
           // The language and the engine choice may have changed since this chat opened.
           const startLanguage = await readStartLanguage(db);
@@ -679,26 +699,25 @@ export function useCareChat(
           return beginCheckin(db, member, makeEngineRef.current(kind), kind, startLanguage, await weatherSoon());
         });
       }, undefined),
-    [beginAndShow, db, exclusive, weatherSoon],
+    [beginAndShow, db, exclusive, saveWaitingRed, weatherSoon],
   );
 
   const carryOnPractice = useCallback(
     () =>
       exclusive(async (runId, task) => {
-        const { member, resting, kind, pending, checkinId: openId } = live.current;
+        const { member, resting, kind, pending, red, checkinId: openId } = live.current;
         // At the daily limit, or when a smart chat could not reply: never from a practice chat.
         const replyFailed = kind === 'ai' && pending?.kind === 'reply';
-        if (member === null || (!resting && !replyFailed)) return;
+        if (member === null || red || (!resting && !replyFailed)) return;
         await beginAndShow(runId, task, async () => {
           const startLanguage = await readStartLanguage(db);
-          // The weather this began in, or a full lookup: nothing can bring it in later, since the
-          // person's words are already in the new check-in. An emergency can be typed meanwhile.
+          // The weather this began in, or else a new lookup.
           const began = openId === null ? null : await getCheckin(db, openId);
-          const weather = began?.weather ?? (await currentWeather(db));
+          const weather = began?.weather ?? (await weatherSoon());
           return carryOnInPractice(db, member, openId, makeEngineRef.current('practice'), startLanguage, weather);
         });
       }, undefined),
-    [beginAndShow, db, exclusive],
+    [beginAndShow, db, exclusive, weatherSoon],
   );
 
   const undoLast = useCallback(

@@ -4,6 +4,7 @@
 
 import { AiEngine } from '../../src/ai/AiEngine';
 import {
+  addLateWeather,
   beginCheckin,
   carryOnInPractice,
   kindOf,
@@ -298,6 +299,60 @@ describe('carryOnInPractice', () => {
   });
 });
 
+describe('addLateWeather', () => {
+  it('counts the heat from then on and is stored, so a replay ends the same way', async () => {
+    const engine = new PracticeEngine();
+    const { checkinId } = await beginCheckin(db, papa, engine, 'practice', 'English');
+    for (const text of CALM.slice(0, 3)) await send(engine, checkinId, text);
+    await saveAnswer(db, checkinId, CALM[3]); // said, and not answered yet
+
+    const hot = new PracticeEngine();
+    expect(await addLateWeather(db, { member: papa, checkinId, startLanguage: 'English' }, hot, HOT)).toBe(true);
+    expect((await getCheckin(db, checkinId))?.weather).toEqual(HOT);
+    const turn = await hot.reply(CALM[3]);
+    expect(turn.options).toEqual(questionBanks.English[3].options);
+    await persistReply(db, checkinId, turn);
+    let end = turn;
+    for (const text of CALM.slice(4)) end = await send(hot, checkinId, text);
+    expect(JSON.stringify(end.result)).toContain(heatTip('English'));
+  });
+
+  it("keeps a smart chat's opening line as the person has read it", async () => {
+    const requests: ChatRequest[] = [];
+    const make = () =>
+      new AiEngine(async (req) => {
+        requests.push(req);
+        return { message: 'How long?', options: [], done: false };
+      });
+    const { checkinId, messages } = await beginCheckin(db, papa, make(), 'ai', 'English');
+    await saveAnswer(db, checkinId, 'cough');
+    const engine = make();
+
+    expect(await addLateWeather(db, { member: papa, checkinId, startLanguage: 'English' }, engine, HOT)).toBe(true);
+    expect(requests).toHaveLength(0); // bringing it in sends nothing
+    await engine.reply('cough');
+
+    expect(requests[0].weather).toMatchObject({ feelsLikeC: HOT.feelsLikeC });
+    expect(JSON.stringify(requests[0])).not.toContain(weatherLine(HOT, 'English'));
+    expect(messages).toHaveLength(1);
+  });
+
+  it('leaves alone a check-in that is over or has its weather already', async () => {
+    const engine = new PracticeEngine();
+    const begun = await beginCheckin(db, papa, engine, 'practice', 'English', HOT);
+    const other: Weather = { ...HOT, tempC: 20, feelsLikeC: 20 };
+    const late = (checkinId: string) =>
+      addLateWeather(db, { member: papa, checkinId, startLanguage: 'English' }, new PracticeEngine(), other);
+    expect(await late(begun.checkinId)).toBe(false);
+    expect((await getCheckin(db, begun.checkinId))?.weather).toEqual(HOT);
+
+    const red = await beginCheckin(db, papa, engine, 'practice', 'English');
+    await send(engine, red.checkinId, "he can't breathe");
+    expect(await late(red.checkinId)).toBe(false);
+    expect(await getCheckin(db, red.checkinId)).toMatchObject({ light: 'red', weather: null });
+  });
+});
+
 describe('takeBackAnswer', () => {
   it('scores what is left as if the answer had never been given, and keeps the dates and the weather', async () => {
     const engine = new PracticeEngine();
@@ -334,7 +389,8 @@ describe('the names that must stay on the phone', () => {
   it("are given to the engine: everyone in the family, and every doctor on this person's prescriptions", async () => {
     await saveMember(db, member({ id: 'sunita', name: 'Sunita', relation: 'Mother' }));
     const rx = (visitDate: string, doctor: string) => ({ memberId: 'papa', visitDate, doctor, medicines: [], notes: '', photoPath: null });
-    await addPrescription(db, rx('2026-08-01', 'Dr Rao'));
+    // An uncommon name on the older one, said without a title: only the list from the database can catch it.
+    await addPrescription(db, rx('2026-08-01', 'Zubeida Qureshi'));
     await addPrescription(db, rx('2026-10-12', 'Dr Sharma'));
     const requests: ChatRequest[] = [];
     const engine = new AiEngine(async (req) => {
@@ -343,9 +399,10 @@ describe('the names that must stay on the phone', () => {
     });
     const { checkinId } = await beginCheckin(db, papa, engine, 'ai', 'English');
 
-    await send(engine, checkinId, 'सुनीता says papa coughs, dr rao saw him');
+    await send(engine, checkinId, 'सुनीता says papa coughs, Zubeida ne dekha tha, dr sharma too');
 
-    expect(JSON.stringify(requests)).not.toMatch(/sunita|सुनीता|rao|sharma/i);
+    expect(requests).toHaveLength(1);
+    expect(JSON.stringify(requests)).not.toMatch(/sunita|सुनीता|zubeida|qureshi|sharma/i);
   });
 });
 

@@ -93,8 +93,8 @@ export function readOnlyNote(lang: Lang): string {
   return pick(
     lang,
     'You can read this smart chat, but it cannot go on while smart chat is off or resting.',
-    'यह स्मार्ट चैट पढ़ सकते हैं, पर स्मार्ट चैट बंद होने पर आगे नहीं बढ़ा सकते।',
-    'Yeh smart chat padh sakte hain, par smart chat band hone par aage nahi badha sakte.',
+    'स्मार्ट चैट बंद है या आज की पूरी हो गई है, इसलिए इसे अभी सिर्फ़ पढ़ सकते हैं, आगे नहीं बढ़ा सकते।',
+    'Smart chat band hai ya aaj ki poori ho gayi hai, isliye ise abhi sirf padh sakte hain, aage nahi badha sakte.',
   );
 }
 

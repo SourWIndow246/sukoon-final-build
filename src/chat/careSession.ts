@@ -377,20 +377,15 @@ export async function reopenCheckin(
 }
 
 /**
- * Write a check-in again under a new id with only these messages. Its dates, and the weather unless
- * another is given, stay. The old one is left for the caller to remove once the chat has moved to the
- * new one: an emergency saved in the old one meanwhile must not go with it.
+ * Write a check-in again under a new id with only these messages. Its dates and its weather stay. The
+ * old one is left for the caller to remove once the chat has moved to the new one: an emergency saved
+ * in the old one meanwhile must not go with it.
  */
-async function copyCheckin(
-  db: Db,
-  checkin: Checkin,
-  stored: CheckinMessage[],
-  weather: Weather | null = checkin.weather,
-): Promise<string> {
+async function copyCheckin(db: Db, checkin: Checkin, stored: CheckinMessage[]): Promise<string> {
   let id = '';
   await db.tx(async () => {
     const at = (time: string) => ({ newId: randomUUID, now: () => time });
-    id = await startCheckin(db, checkin.memberId, checkin.practice, at(checkin.startedAt), weather);
+    id = await startCheckin(db, checkin.memberId, checkin.practice, at(checkin.startedAt), checkin.weather);
     for (const { role, text, options, at: time } of stored) await addMessage(db, id, { role, text, options }, at(time));
     const first = stored.find((message) => message.role === 'user');
     if (first !== undefined) await setComplaint(db, id, checkin.complaint === '' ? first.text : checkin.complaint);
@@ -399,23 +394,42 @@ async function copyCheckin(
 }
 
 /**
- * Give a check-in the weather that was found only after it had opened. Its opening line stays as the
- * person has read it, but the engine knows the weather and it is stored, so a hot day still counts.
- * Only before anything is said; null otherwise. Returns the id of the copy that has the weather; the
- * caller removes the check-in it replaces.
+ * Give an open check-in the weather that was found only after it had opened. `engine`, a new one of the
+ * check-in's own kind, is brought to where the chat is with the weather known, and the weather is stored,
+ * so a hot day still counts and a replay says the same. What the person has read stays as it is. Their
+ * last words may still be waiting for a reply: those are for the caller to give to `engine` next.
+ *
+ * Returns false, with nothing changed, when the check-in is over, has its weather, has moved on
+ * meanwhile, or would have gone another way in this weather. `engine` is not to be used then.
  */
 export async function addLateWeather(
   db: Db,
   { member, checkinId, startLanguage }: Pick<OpenSession, 'member' | 'checkinId' | 'startLanguage'>,
   engine: CareEngine,
   weather: Weather,
-): Promise<string | null> {
+): Promise<boolean> {
   const checkin = await getCheckin(db, checkinId);
-  if (checkin === null || checkin.endedAt !== null) return null;
+  if (checkin === null || checkin.endedAt !== null || checkin.weather !== null) return false;
   const stored = await messagesFor(db, checkinId);
-  if (stored.some((message) => message.role === 'user')) return null;
-  await engine.start(await contextFor(db, member, startLanguage, weather));
-  return copyCheckin(db, checkin, stored, weather);
+  const ctx = await contextFor(db, member, startLanguage, weather);
+  if (engine.resume !== undefined) {
+    await engine.resume(ctx, stored);
+  } else {
+    const kept = stored.slice(0, stored.map((message) => message.role).lastIndexOf('assistant') + 1);
+    const answers = kept.filter((message) => message.role === 'user');
+    let turn = await engine.start(ctx);
+    for (const { text } of answers) turn = await engine.reply(text);
+    if (answers.length > 0 && (turn.result !== undefined || turn.message !== kept[kept.length - 1].text)) return false;
+  }
+
+  let added = false;
+  await db.tx(async () => {
+    const now = await getCheckin(db, checkinId);
+    if (now === null || now.endedAt !== null || (await messagesFor(db, checkinId)).length !== stored.length) return;
+    await db.run('UPDATE checkins SET weather = ? WHERE id = ?', [JSON.stringify(weather), checkinId]);
+    added = true;
+  });
+  return added;
 }
 
 /**

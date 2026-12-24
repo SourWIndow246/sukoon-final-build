@@ -2,14 +2,16 @@
 // it says and when it ends are set by the test, and a real in-memory database, so "saved" means
 // the rows are really there. The screen on top of it is tested in tests/screens/careChat.test.tsx.
 
+import { createElement } from 'react';
 import { AccessibilityInfo } from 'react-native';
-import { act, renderHook, waitFor } from '@testing-library/react-native';
+import { act, fireEvent, render, renderHook, screen, waitFor } from '@testing-library/react-native';
 
 import { AiEngine } from '../../src/ai/AiEngine';
 import { AiLimitError } from '../../src/ai/careChatClient';
 import { getSupabase, readCachedUserId } from '../../src/auth/supabase';
 import { localDay, type EngineKind } from '../../src/chat/engineChoice';
 import { persistReply, persistTurn } from '../../src/chat/careSession';
+import { Composer } from '../../src/chat/Composer';
 import { ANSWER_GUARD_MS, WEATHER_OPEN_MS, useCareChat } from '../../src/chat/useCareChat';
 import {
   addMessage,
@@ -27,6 +29,7 @@ import { questionBanks } from '../../src/domain/questions';
 import type { CareEngine, EngineTurn } from '../../src/engine/CareEngine';
 import type { ChatRequest, ModelTurn } from '../../supabase/functions/_shared/careChat';
 import { PracticeEngine } from '../../src/engine/PracticeEngine';
+import { ThemeProvider } from '../../src/theme/ThemeProvider';
 import { currentWeather, type Weather } from '../../src/weather/weather';
 import { member, suggestion } from '../db/fixtures';
 import { closeDb, freshDb } from '../screens/currentDb';
@@ -1491,6 +1494,19 @@ function held<T>() {
   return { promise, release: (value: T) => release(value), fail: (error: Error) => fail(error) };
 }
 
+/** Hold the next transaction just before it is kept: everything it does is done, and `release` lets it end. */
+function holdNextSave() {
+  const gate = held<void>();
+  const real = db.tx.bind(db);
+  jest.spyOn(db, 'tx').mockImplementationOnce((fn) =>
+    real(async () => {
+      await fn();
+      await gate.promise;
+    }),
+  );
+  return gate;
+}
+
 type Hook = Awaited<ReturnType<typeof openChat>>['result'];
 
 /** Send something and wait for everything it sets off. */
@@ -1638,6 +1654,104 @@ describe('an emergency is always taken', () => {
     expect(result.current.unsaved).toBe(false);
     expect((await getCheckin(db, result.current.checkinId as string))?.light).toBe('red');
     expect(result.current.messages).toHaveLength(3);
+  });
+
+  it('is saved without asking when only the first try fails', async () => {
+    const { result } = await smartChat(jest.fn());
+    jest.spyOn(db, 'tx').mockRejectedValueOnce(new Error('disk full'));
+
+    await say(result, EMERGENCY);
+
+    await expectRed(result);
+  });
+
+  it('comes after the answer that was still being saved, on the screen as in the database', async () => {
+    const { result } = await smartChat(jest.fn());
+    const saving = holdNextSave();
+    let sent: Promise<boolean[]> = Promise.resolve([]);
+    await act(async () => {
+      sent = Promise.all([result.current.send('feeling low'), result.current.send(EMERGENCY)]);
+    });
+    expect(result.current.result?.light).toBe('red'); // not held up by the saving
+    await act(async () => {
+      saving.release();
+      await sent;
+    });
+
+    await expectRed(result);
+    expect(result.current.messages.map((m) => m.text).slice(1, 3)).toEqual(['feeling low', EMERGENCY]);
+  });
+
+  describe('and a red that is not saved yet', () => {
+    const red: EngineTurn = { ...closing, result: suggestion('red') };
+
+    /** A chat that shows a red it could not save, and the way to let saving work again. */
+    async function unsavedRed(kind: 'typed' | 'reply') {
+      const opened = await openChat(fakeEngine(red));
+      let broken = true;
+      const real = db.tx.bind(db);
+      let count = 0;
+      jest.spyOn(db, 'tx').mockImplementation((fn) => {
+        count += 1;
+        const letThrough = kind === 'reply' && count === 1; // the person's own words
+        return broken && !letThrough ? Promise.reject(new Error('disk full')) : real(fn);
+      });
+      await say(opened.result, kind === 'typed' ? EMERGENCY : 'a strange heaviness');
+      expect(opened.result.current).toMatchObject({ unsaved: true, result: { light: 'red' } });
+      return { ...opened, redId: opened.result.current.checkinId as string, mend: () => (broken = false) };
+    }
+
+    it.each(['typed', 'reply'] as const)('is saved before a new check-in begins (%s)', async (kind) => {
+      const { result, redId, mend } = await unsavedRed(kind);
+      mend();
+
+      await act(async () => {
+        await result.current.startNew();
+      });
+
+      expect(result.current.checkinId).not.toBe(redId);
+      expect(result.current).toMatchObject({ unsaved: false, result: undefined });
+      expect((await getCheckin(db, redId))?.light).toBe('red');
+      expect((await savedTexts(redId)).filter(([role]) => role === 'user')).toHaveLength(1);
+    });
+
+    it.each(['typed', 'reply'] as const)('stays on the screen when it still cannot be saved (%s)', async (kind) => {
+      const { result, redId, mend } = await unsavedRed(kind);
+
+      await act(async () => {
+        await result.current.startNew();
+      });
+      expect(result.current).toMatchObject({ checkinId: redId, unsaved: true, busy: false, result: { light: 'red' } });
+
+      mend();
+      await act(async () => {
+        await result.current.retry();
+      });
+      expect(result.current.unsaved).toBe(false);
+      expect((await getCheckin(db, redId))?.light).toBe('red');
+    });
+
+    it.each(['typed', 'reply'] as const)('is tried once more when the person leaves the chat (%s)', async (kind) => {
+      const { redId, mend, unmount } = await unsavedRed(kind);
+      mend();
+      await unmount();
+      await waitFor(async () => expect((await getCheckin(db, redId))?.light).toBe('red'));
+    });
+  });
+
+  it('is not left behind for the practice chat after the daily limit', async () => {
+    const { result } = await smartChat(jest.fn().mockRejectedValue(new AiLimitError()));
+    await say(result, 'feeling low');
+    expect(result.current.error).toBe('limit');
+    await say(result, EMERGENCY);
+    const redId = result.current.checkinId;
+
+    await act(async () => {
+      await result.current.carryOnPractice();
+    });
+
+    expect(result.current.checkinId).toBe(redId);
+    await expectRed(result);
   });
 
   it('wins over a practice chat that was just being opened instead', async () => {
@@ -1837,6 +1951,27 @@ describe('taking back the last answer', () => {
     expect((await getCheckin(db, result.current.checkinId as string))?.complaint).toBe('cough');
   });
 
+  it('leaves the check-in as it was when an emergency is typed while it is being taken back', async () => {
+    const result = await practiceChat('headache', NONE);
+    const id = result.current.checkinId as string;
+    const copying = holdNextSave();
+    let undoing: Promise<void> = Promise.resolve();
+    let sent: Promise<boolean> = Promise.resolve(false);
+    await act(async () => {
+      undoing = result.current.undoLast();
+      await new Promise((resolve) => setImmediate(resolve));
+      sent = result.current.send("he can't breathe");
+    });
+    await act(async () => {
+      copying.release();
+      await Promise.all([undoing, sent]);
+    });
+
+    expect(result.current).toMatchObject({ checkinId: id, unsaved: false, result: { light: 'red' } });
+    expect((await getCheckin(db, id))?.light).toBe('red');
+    expect(await allCheckins()).toEqual([{ id }]);
+  });
+
   it('is not possible once there is a result', async () => {
     const result = await practiceChat('headache', YES);
     expect(result.current.result?.light).toBe('red');
@@ -1953,6 +2088,7 @@ describe('weather that is slow to come', () => {
       weather.release(HOT);
       await result.current.send('stomach ache');
     });
+    await waitFor(() => expect(result.current.busy).toBe(false));
 
     expect(await weatherOf(result.current.checkinId)).toEqual(HOT);
     expect((second.start.mock.calls[0] as unknown[])[0]).toMatchObject({ weather: HOT });
@@ -1960,6 +2096,124 @@ describe('weather that is slow to come', () => {
     expect(result.current.messages.map((m) => m.text)).toEqual([...shown, 'stomach ache', firstQuestion.message]);
     expect(await savedTexts(result.current.checkinId)).toEqual(result.current.messages.map((m) => [m.role, m.text]));
     expect(await allCheckins()).toHaveLength(1);
+  });
+
+  /** The chat open, with the lookup still going. */
+  async function openedWithout(engine: CareEngine, ...later: CareEngine[]) {
+    const opened = await openSlowly(engine, ...later);
+    await act(async () => {
+      await jest.advanceTimersByTimeAsync(WEATHER_OPEN_MS);
+    });
+    expect(opened.result.current.status).toBe('chatting');
+    return opened;
+  }
+
+  it('saves and shows the first answer at once, and only the reply to it waits', async () => {
+    const second = fakeEngine(firstQuestion);
+    const { result, weather } = await openedWithout(fakeEngine(), second);
+    const id = result.current.checkinId;
+
+    expect(await say(result, 'stomach ache')).toBe(true); // the lookup is still going
+    expect(result.current.messages.at(-1)).toMatchObject({ role: 'user', text: 'stomach ache' });
+    expect(result.current.busy).toBe(true);
+    expect((await savedTexts(id)).at(-1)).toEqual(['user', 'stomach ache']);
+
+    await act(async () => {
+      weather.release(HOT);
+    });
+    await waitFor(() => expect(result.current.busy).toBe(false));
+    expect(result.current.checkinId).toBe(id);
+    expect(await weatherOf(id)).toEqual(HOT);
+    expect(second.reply).toHaveBeenCalledWith('stomach ache');
+    expect(result.current.messages.at(-1)?.text).toBe(firstQuestion.message);
+  });
+
+  it('lets an emergency be typed and sent from the real text box after a first answer', async () => {
+    const weather = held<Weather | null>();
+    lookup.mockReturnValue(weather.promise);
+    await setSetting(db, 'language', 'English');
+    const makeEngine = () => new PracticeEngine();
+    let chat = null as ReturnType<typeof useCareChat> | null;
+    function Chat() {
+      chat = useCareChat('papa', makeEngine);
+      return chat.status === 'chatting' ? createElement(Composer, { lang: chat.lang, busy: false, onSend: chat.send }) : null;
+    }
+    await render(createElement(ThemeProvider, null, createElement(Chat)));
+    for (let i = 0; i < 20; i++) await act(async () => new Promise<void>((resolve) => setImmediate(resolve)));
+    await act(async () => {
+      await jest.advanceTimersByTimeAsync(WEATHER_OPEN_MS);
+    });
+
+    for (const words of ['he feels unwell', "he can't breathe"]) {
+      await fireEvent.changeText(screen.getByTestId('composer-input'), words);
+      await fireEvent.press(screen.getByRole('button', { name: 'Send' }));
+      await act(async () => {
+        for (let i = 0; i < 20; i++) await new Promise((resolve) => setImmediate(resolve));
+      });
+    }
+
+    expect(chat?.result?.light).toBe('red');
+    expect(screen.getByTestId('composer-input').props.value).toBe('');
+    await act(async () => {
+      weather.release(HOT);
+    });
+    expect((await getCheckin(db, chat?.checkinId as string))?.light).toBe('red');
+    expect(chat?.messages.map((m) => m.role)).toEqual(['assistant', 'user', 'user', 'assistant']);
+  });
+
+  it('never undoes an emergency that is typed while its reading is being saved', async () => {
+    const second = new PracticeEngine();
+    const { result, weather } = await openedWithout(new PracticeEngine(), second);
+    const id = result.current.checkinId as string;
+    await say(result, 'headache');
+    const saving = holdNextSave();
+    let sent: Promise<boolean> = Promise.resolve(false);
+    await act(async () => {
+      weather.release(HOT);
+      for (let i = 0; i < 10; i++) await new Promise((resolve) => setImmediate(resolve));
+      sent = result.current.send("he can't breathe");
+    });
+    expect(result.current.result?.light).toBe('red');
+    await act(async () => {
+      saving.release();
+      await sent;
+    });
+
+    expect(result.current).toMatchObject({ checkinId: id, unsaved: false, result: { light: 'red' } });
+    expect(await getCheckin(db, id)).toMatchObject({ light: 'red', weather: HOT });
+    expect(result.current.messages).toHaveLength(4);
+    expect(await allCheckins()).toHaveLength(1);
+  });
+
+  it('opens the practice chat that takes over after the same moment, and counts it from the next answer', async () => {
+    await allowAi();
+    await setSetting(db, 'language', 'English');
+    const smart = fakeEngine();
+    smart.reply.mockRejectedValue(new Error('offline'));
+    const { result, weather } = await openSlowly(smart, new PracticeEngine(), new PracticeEngine());
+    await act(async () => {
+      weather.release(null);
+    });
+    await say(result, 'feeling low');
+    const again = held<Weather | null>();
+    lookup.mockReturnValue(again.promise);
+
+    await act(async () => {
+      void result.current.carryOnPractice();
+      for (let i = 0; i < 10; i++) await new Promise((resolve) => setImmediate(resolve));
+      await jest.advanceTimersByTimeAsync(WEATHER_OPEN_MS);
+    });
+    expect(result.current).toMatchObject({ kind: 'practice', busy: false, error: null });
+    const id = result.current.checkinId;
+    expect(result.current.messages).toHaveLength(3);
+
+    await act(async () => {
+      again.release(HOT);
+      await result.current.send(questionBanks.English[0].options[0]);
+    });
+    await waitFor(() => expect(result.current.busy).toBe(false));
+    expect(result.current).toMatchObject({ checkinId: id, answered: 1 });
+    expect(await weatherOf(id)).toEqual(HOT);
   });
 
   it('never keeps an emergency waiting for it', async () => {
