@@ -5,6 +5,8 @@
 
 /** The oldest age Sukoon and its server take. */
 export const AGE_MAX = 120;
+/** Under this age a person is a child unless the family says otherwise. */
+export const ADULT_AGE = 18;
 /** Under this many months an age is given in months too: "8 months" says more than "0 years". */
 export const MONTHS_SHOWN_UNDER = 24;
 

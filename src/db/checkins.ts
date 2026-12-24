@@ -239,11 +239,15 @@ export async function deleteIfNothingSaid(db: Db, id: string): Promise<void> {
   });
 }
 
-/** The same for every check-in with nothing said, left behind when the app was closed. Not while a chat is open. */
-export async function deleteNothingSaid(db: Db): Promise<void> {
+/**
+ * The same for every check-in with nothing said that began before `openedAt`, when the app was opened:
+ * the ones left behind last time. A chat opened since is empty at first too, and is left alone.
+ */
+export async function deleteNothingSaid(db: Db, openedAt: Date): Promise<void> {
+  const before = openedAt.toISOString();
   await db.tx(async () => {
-    await db.run(`DELETE FROM messages WHERE checkin_id IN (SELECT id FROM checkins WHERE ${NOTHING_SAID})`);
-    await db.run(`DELETE FROM checkins WHERE ${NOTHING_SAID}`);
+    await db.run(`DELETE FROM messages WHERE checkin_id IN (SELECT id FROM checkins WHERE started_at < ? AND ${NOTHING_SAID})`, [before]);
+    await db.run(`DELETE FROM checkins WHERE started_at < ? AND ${NOTHING_SAID}`, [before]);
   });
 }
 

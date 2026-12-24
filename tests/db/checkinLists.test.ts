@@ -162,11 +162,23 @@ describe('clearing check-ins with nothing said', () => {
 
     await deleteIfNothingSaid(db, said);
     await deleteIfNothingSaid(db, done);
-    await deleteNothingSaid(db);
+    await deleteNothingSaid(db, new Date(2030, 0, 1));
 
     expect(await messagesFor(db, said)).toHaveLength(2);
     expect(await messagesFor(db, done)).toHaveLength(1);
     expect(await getCheckin(db, done)).not.toBeNull();
+  });
+
+  // It runs as the app opens. A chat the person has just opened is empty too, and must not lose its row.
+  it('leaves one that was opened since', async () => {
+    const old = await openedOnly('papa', 1);
+    const open = await openedOnly('dadi', 5);
+
+    await deleteNothingSaid(db, new Date(Date.UTC(2026, 11, 1, 10, 3)));
+
+    expect(await getCheckin(db, old)).toBeNull();
+    expect(await getCheckin(db, open)).not.toBeNull();
+    expect(await messagesFor(db, open)).toHaveLength(1);
   });
 
   it('clears all the empty ones at once', async () => {
@@ -174,7 +186,7 @@ describe('clearing check-ins with nothing said', () => {
     await openedOnly('dadi', 2);
     const kept = await finished('papa', 3);
 
-    await deleteNothingSaid(db);
+    await deleteNothingSaid(db, new Date(2030, 0, 1));
 
     expect(await db.all('SELECT id FROM checkins')).toEqual([{ id: kept }]);
     expect(await db.all('SELECT DISTINCT checkin_id FROM messages')).toEqual([{ checkin_id: kept }]);

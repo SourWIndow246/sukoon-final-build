@@ -3,7 +3,7 @@
 // worked out for today (`now`): what is stored is the age as typed and the day it was typed.
 
 import type { Db } from './Db';
-import { currentAge, dayOf } from '../domain/age';
+import { ADULT_AGE, currentAge, dayOf } from '../domain/age';
 import { createsCycle, PARENTS_MAX } from '../domain/family';
 import type { Gender, Member, MemberKind, ParentKind } from '../domain/types';
 
@@ -33,9 +33,6 @@ type MemberRow = {
 
 type ParentRow = { child_id: string; parent_id: string; kind: string };
 type PartnerRow = { a_id: string; b_id: string };
-
-/** Under this age a person is a child unless the family says otherwise. */
-const ADULT_AGE = 18;
 
 /** Read a JSON list of strings. Anything else (even damaged text) reads as an empty list. */
 export function toList(json: string): string[] {

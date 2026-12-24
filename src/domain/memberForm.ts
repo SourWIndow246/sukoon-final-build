@@ -4,7 +4,7 @@
 
 import { randomUUID } from 'expo-crypto';
 
-import { AGE_MAX, ageFromBirth, dayOf, isBornOn, MONTHS_SHOWN_UNDER } from './age';
+import { ADULT_AGE, AGE_MAX, ageFromBirth, dayOf, isBornOn, MONTHS_SHOWN_UNDER } from './age';
 import { birthParentIds, createsCycle, PARENTS_MAX } from './family';
 import { pick } from './language';
 import type { Gender, Lang, Member, MemberKind, ParentKind } from './types';
@@ -41,9 +41,6 @@ export const QUICK_RELATIONS = [
 const NAME_MAX = 40;
 /** Step and adoptive parents, besides the two by birth. */
 export const STEP_PARENTS_MAX = 2;
-
-/** Under this age a person is a child unless the user says otherwise. */
-const ADULT_AGE = 18;
 
 const nameRequired = (lang: Lang) => pick(lang, 'Please enter a name', 'कृपया नाम लिखें', 'Naam likhiye');
 const nameTooLong = (lang: Lang) =>
