@@ -3,7 +3,7 @@ import { Text as NativeText, type TextProps as NativeTextProps } from 'react-nat
 
 import { useTheme } from '../theme/ThemeProvider';
 
-export type TextVariant = 'display' | 'title' | 'body' | 'label' | 'caption';
+export type TextVariant = 'display' | 'title' | 'body' | 'label' | 'caption' | 'tab';
 
 type TextProps = NativeTextProps & {
   variant?: TextVariant;
@@ -43,6 +43,7 @@ export function Text({ variant = 'body', muted = false, style, children, ...rest
     body: t.body,
     label: t.bodyStrong,
     caption: t.caption,
+    tab: t.tab,
   }[variant];
 
   const hindi = DEVANAGARI.test(plainText(children));

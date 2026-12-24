@@ -1,11 +1,13 @@
-// The bottom tab bar: five labelled tabs and a pill that slides to the active one. It is drawn
+// The bottom tab bar: five labelled tabs on a branch, and a leaf that slides to the active one. It is drawn
 // from the props a tab navigator hands to a custom bar, so the tests give it those props.
 
-import { StyleSheet } from 'react-native';
+import { processColor, StyleSheet } from 'react-native';
 import { act, fireEvent, render, screen } from '@testing-library/react-native';
+import { performAndroidHapticsAsync } from 'expo-haptics';
 import { getAnimatedStyle } from 'react-native-reanimated';
 import type { BottomTabBarProps } from 'expo-router/js-tabs';
 
+import { LanguageProvider } from '../../src/i18n';
 import { ThemeProvider } from '../../src/theme/ThemeProvider';
 import { tokens } from '../../src/theme/tokens';
 import { TabBar } from '../../src/ui/TabBar';
@@ -132,8 +134,22 @@ describe('TabBar', () => {
   it('draws an icon with every label', async () => {
     await renderBar(0);
 
-    const drawings = JSON.stringify(screen.toJSON()).match(/RNSVGSvgView/g) ?? [];
-    expect(drawings).toHaveLength(NAMES.length);
+    for (const tab of screen.getAllByRole('tab')) {
+      expect(JSON.stringify(tab.children)).toContain('RNSVGSvgView');
+    }
+  });
+
+  it('speaks the language of the app, and takes other words for a tab', async () => {
+    const { props } = barProps(0);
+    await render(
+      <LanguageProvider initialLang="Hindi">
+        <ThemeProvider>
+          <TabBar {...props} labels={{ settings: 'और' }} />
+        </ThemeProvider>
+      </LanguageProvider>,
+    );
+    expect(screen.getByRole('tab', { name: 'परिवार' })).toBeOnTheScreen();
+    expect(screen.getByRole('tab', { name: 'और' })).toBeOnTheScreen();
   });
 
   describe('pressing a tab', () => {
@@ -172,41 +188,92 @@ describe('TabBar', () => {
     });
   });
 
-  describe('the active pill', () => {
+  describe('the leaf', () => {
     it('sits behind the tab in front from the first frame, without sliding in from the edge', async () => {
       await renderBar(3);
       await advance(frameMs);
 
-      expect(translateXOf(screen.getByTestId('tab-pill'))).toBe(3 * SLOT);
+      expect(translateXOf(screen.getByTestId('tab-leaf'))).toBe(3 * SLOT);
     });
 
-    it('slides to the new tab with a spring, passing through the places between', async () => {
+    it('slides to the new tab, passing through the places between and leaning into the move', async () => {
       const { view } = await renderBar(1);
       await advance(SETTLE_MS);
-      const pill = screen.getByTestId('tab-pill');
-      expect(translateXOf(pill)).toBeCloseTo(SLOT, 3);
+      const leaf = screen.getByTestId('tab-leaf');
+      expect(translateXOf(leaf)).toBeCloseTo(SLOT, 3);
 
       await moveTo(view, 3);
-      await advance(frameMs * 4);
-      const midway = translateXOf(pill);
+      await advance(tokens.motion.tab / 2);
+      const midway = translateXOf(leaf);
       expect(midway).toBeGreaterThan(SLOT);
       expect(midway).toBeLessThan(3 * SLOT);
+      const lean = (animatedStyleOf(screen.getByTestId('tab-leaf-lean')).transform as { rotate: string }[])[0].rotate;
+      expect(parseFloat(lean)).toBeGreaterThan(0);
 
       await advance(SETTLE_MS);
-      expect(translateXOf(pill)).toBeCloseTo(3 * SLOT, 3);
+      expect(translateXOf(leaf)).toBeCloseTo(3 * SLOT, 3);
+    });
+
+    it('sets off when a tab is touched, before the screen has changed', async () => {
+      const { navigateToTab } = await renderBar(0);
+      await fireEvent(screen.getByRole('tab', { name: 'History' }), 'pressIn');
+      await advance(tokens.motion.tab / 2);
+
+      expect(translateXOf(screen.getByTestId('tab-leaf'))).toBeGreaterThan(0);
+      expect(navigateToTab).not.toHaveBeenCalled();
+    });
+
+    it('goes back when the finger slips off without choosing', async () => {
+      await renderBar(0);
+      const tab = screen.getByRole('tab', { name: 'History' });
+      await fireEvent(tab, 'pressIn');
+      await advance(SETTLE_MS);
+      expect(translateXOf(screen.getByTestId('tab-leaf'))).toBeCloseTo(3 * SLOT, 3);
+
+      await fireEvent(tab, 'pressOut');
+      await advance(SETTLE_MS);
+      expect(translateXOf(screen.getByTestId('tab-leaf'))).toBeCloseTo(0, 3);
+    });
+
+    it('stays where it is going when the finger lifts and the tab is chosen', async () => {
+      await renderBar(0);
+      const tab = screen.getByRole('tab', { name: 'History' });
+      await fireEvent(tab, 'pressIn');
+      await fireEvent(tab, 'pressOut');
+      await fireEvent.press(tab);
+      await advance(SETTLE_MS);
+      expect(translateXOf(screen.getByTestId('tab-leaf'))).toBeCloseTo(3 * SLOT, 3);
+    });
+
+    it('goes back when a screen handles the press itself', async () => {
+      await renderBar(0, { prevented: true });
+      const tab = screen.getByRole('tab', { name: 'History' });
+      await fireEvent(tab, 'pressIn');
+      await fireEvent.press(tab);
+      await advance(SETTLE_MS);
+      expect(translateXOf(screen.getByTestId('tab-leaf'))).toBeCloseTo(0, 3);
+    });
+
+    it('does not start again when the screen arrives where it is already going', async () => {
+      const { view } = await renderBar(0);
+      await fireEvent.press(screen.getByRole('tab', { name: 'History' }));
+      await advance(tokens.motion.tab / 2);
+      await moveTo(view, 3);
+      await advance(tokens.motion.tab / 2 + frameMs * 2);
+      expect(translateXOf(screen.getByTestId('tab-leaf'))).toBeCloseTo(3 * SLOT, 3);
     });
 
     it('moves by transform alone: its size and place in the row never change', async () => {
       const { view } = await renderBar(0);
-      const before = StyleSheet.flatten(screen.getByTestId('tab-pill').props.style);
+      const before = StyleSheet.flatten(screen.getByTestId('tab-leaf').props.style);
 
       await moveTo(view, 4);
       await advance(SETTLE_MS);
-      const after = StyleSheet.flatten(screen.getByTestId('tab-pill').props.style);
+      const after = StyleSheet.flatten(screen.getByTestId('tab-leaf').props.style);
 
       expect(after.width).toBe(before.width);
       expect(after.left).toBe(before.left);
-      expect(after.width).toBeLessThan(SLOT);
+      expect(after.width).toBe(SLOT);
     });
 
     it('jumps straight to the new tab with reduce motion on', async () => {
@@ -217,21 +284,63 @@ describe('TabBar', () => {
       await moveTo(view, 4);
       await advance(frameMs);
 
-      expect(translateXOf(screen.getByTestId('tab-pill'))).toBe(4 * SLOT);
+      expect(translateXOf(screen.getByTestId('tab-leaf'))).toBe(4 * SLOT);
     });
   });
 
-  describe('colour', () => {
-    it('shows the tab in front in the colour made for hero panels, and the others quieter', async () => {
-      await renderBar(1);
+  describe('the icons and words', () => {
+    /**
+     * The quiet drawing of a tab and its lit one, as opacities. The icon and the word share both
+     * styles, and Reanimated's Jest helper follows a shared style only on the last view it is on,
+     * which is the word.
+     */
+    const drawnAt = (index: number) => {
+      const lit = screen.getByTestId(`tab-lit-${index}`, { includeHiddenElements: true });
+      const quiet = lit.parent!.children[0];
+      const opacityOf = (element: unknown) => animatedStyleOf(element).opacity as number;
+      return { lit: opacityOf(lit), quiet: opacityOf(quiet) };
+    };
 
-      const colourOf = (name: string) =>
-        StyleSheet.flatten(screen.getByText(name).props.style).color as string;
-      expect(colourOf('Family')).toBe(tokens.color.dark.onHero);
-      expect(colourOf('Home')).toBe(tokens.color.dark.textMuted);
-      expect(StyleSheet.flatten(screen.getByTestId('tab-pill').props.style).backgroundColor).toBe(
-        tokens.color.dark.hero,
-      );
+    it('lights only the tab in front, in the colour made for the leaf', async () => {
+      await renderBar(1);
+      await advance(frameMs);
+
+      expect(drawnAt(1)).toEqual({ lit: 1, quiet: 0 });
+      expect(drawnAt(0)).toEqual({ lit: 0, quiet: 1 });
+      const lit = JSON.stringify(screen.getByTestId('tab-icon-1').children);
+      expect(lit).toContain(String(processColor(tokens.color.dark.onPrimary)));
+    });
+
+    it('never lets an icon or a word fade out while the leaf is on its way', async () => {
+      const { view } = await renderBar(0);
+      await moveTo(view, 2);
+      for (let ms = 0; ms < tokens.motion.tab + frameMs * 2; ms += frameMs) {
+        for (const index of [0, 1, 2]) {
+          const { lit, quiet } = drawnAt(index);
+          expect(Math.max(lit, quiet)).toBe(1);
+        }
+        await advance(frameMs);
+      }
+      await advance(SETTLE_MS);
+      expect(drawnAt(2)).toEqual({ lit: 1, quiet: 0 });
+    });
+
+    it('gives a screen reader each word once', async () => {
+      await renderBar(0);
+      for (const label of ['Home', 'Family']) {
+        expect(screen.getAllByText(label)).toHaveLength(1);
+        expect(screen.getAllByText(label, { includeHiddenElements: true })).toHaveLength(2);
+      }
+    });
+
+    it('ticks once for a tab that was chosen, and not for the one already open', async () => {
+      const touch = jest.mocked(performAndroidHapticsAsync);
+      touch.mockClear();
+      await renderBar(1);
+      await fireEvent.press(screen.getByRole('tab', { name: 'Family' }));
+      expect(touch).not.toHaveBeenCalled();
+      await fireEvent.press(screen.getByRole('tab', { name: 'History' }));
+      expect(touch).toHaveBeenCalledTimes(1);
     });
   });
 });

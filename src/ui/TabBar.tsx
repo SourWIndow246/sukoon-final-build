@@ -1,131 +1,275 @@
-import { useEffect, useRef, useState } from 'react';
-import { Pressable, StyleSheet, View, type LayoutChangeEvent } from 'react-native';
-import Animated, { useAnimatedStyle, useSharedValue } from 'react-native-reanimated';
-import {
-  Circle,
-  History as HistoryIcon,
-  House,
-  MessageCircle,
-  Settings as SettingsIcon,
-  Users,
-  type LucideIcon,
-} from 'lucide-react-native';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { StyleSheet, View, useWindowDimensions, type LayoutChangeEvent } from 'react-native';
+import Animated, {
+  useAnimatedStyle,
+  useSharedValue,
+  withSequence,
+  withTiming,
+  type SharedValue,
+} from 'react-native-reanimated';
+import Svg, { Path } from 'react-native-svg';
 import type { BottomTabBarProps } from 'expo-router/js-tabs';
 
+import type { Lang } from '../domain/types';
+import { say, useLang } from '../i18n';
 import { useTheme } from '../theme/ThemeProvider';
 import { tokens } from '../theme/tokens';
-import { usePressScale, useSpringTo } from './motion';
+import { LEAF, leaf } from './art/shapes';
+import { tick } from './haptics';
+import {
+  ChatIcon,
+  FamilyIcon,
+  HistoryIcon,
+  HomeIcon,
+  InfoIcon,
+  SettingsIcon,
+  type SukoonIcon,
+} from './icons';
+import { DECIDED, EASE_IN_OUT, EASE_OUT } from './motion';
+import { PressableScale } from './PressableScale';
 import { Text } from './Text';
+import { useReduceMotion } from './useReduceMotion';
 
-const AnimatedPressable = Animated.createAnimatedComponent(Pressable);
-
-/** The tabs, by the name of their screen file: the words and the icon each one shows. */
-const TABS: Record<string, { label: string; icon: LucideIcon }> = {
-  home: { label: 'Home', icon: House },
-  family: { label: 'Family', icon: Users },
-  chat: { label: 'Care chat', icon: MessageCircle },
-  history: { label: 'History', icon: HistoryIcon },
-  settings: { label: 'Settings', icon: SettingsIcon },
+/** The tabs, by the name of their screen file. */
+const ICONS: Record<string, SukoonIcon> = {
+  home: HomeIcon,
+  family: FamilyIcon,
+  chat: ChatIcon,
+  history: HistoryIcon,
+  settings: SettingsIcon,
 };
 
-const ICON_SIZE = tokens.space[4];
+/** What each tab is called. */
+export const tabLabels = (lang: Lang): Record<string, string> => ({
+  home: say(lang, 'Home', 'होम', 'Home'),
+  family: say(lang, 'Family', 'परिवार', 'Parivaar'),
+  chat: say(lang, 'Care chat', 'केयर चैट', 'Care chat'),
+  history: say(lang, 'History', 'इतिहास', 'History'),
+  settings: say(lang, 'Settings', 'सेटिंग', 'Settings'),
+});
 
-// The pill is a little narrower than its tab, so neighbouring pills never touch mid-slide.
-const PILL_INSET = tokens.space[0];
+const EDGE = tokens.space[1];
+
+// The branch the tabs hang from, drawn 360 wide and stretched to the bar (docs/design/banyan). It
+// lies a little above the bar's own ground, over the foot of the screen.
+const BRANCH_TOP = 4;
+const BRANCH_HEIGHT = 24;
+const BRANCH_BOX = `0 ${-BRANCH_TOP} 360 ${BRANCH_HEIGHT + BRANCH_TOP}`;
+const BRANCH_LINE = 'M0 14C60 2 120 16 180 9S300 2 360 13';
+const GROUND = `${BRANCH_LINE}V${BRANCH_HEIGHT}H0Z`;
+const BRANCH_WIDTH = 3.5;
+const SPRIGS = leaf(24, 9, 11, 28) + leaf(150, 11, 10, -30) + leaf(262, 6, 11, 32) + leaf(338, 9, 10, -26);
+/** How far the bar reaches up over the screen, so the page runs on behind the branch. */
+const OVERLAP = tokens.space[3];
+
+// The leaf behind the open tab's icon, and how it leans into a move.
+const LEAF_BOX = '0 0 100 100';
+const LEAF_PER_ICON = 52 / 28;
+const LEAN = 14;
+const SQUASH = 0.1;
+const SLIDE = { duration: tokens.motion.tab, easing: EASE_IN_OUT, ...DECIDED };
+const HALF_SLIDE = { duration: tokens.motion.tab / 2, easing: EASE_OUT, ...DECIDED };
 
 type TabItemProps = {
   label: string;
-  icon: LucideIcon;
+  icon: SukoonIcon;
+  index: number;
+  /** Where the leaf is, counted in tabs. */
+  at: SharedValue<number>;
   focused: boolean;
   onPress: () => void;
   onLongPress: () => void;
+  onPressIn: () => void;
+  onPressOut: () => void;
 };
 
-/** One tab: a large icon with its label always beneath it. */
-function TabItem({ label, icon: Icon, focused, onPress, onLongPress }: TabItemProps) {
-  const { c, t } = useTheme();
-  const press = usePressScale(false);
-  // The pill behind the tab in front is `hero`, so the tab in front reads in the colour made for it.
-  const colour = focused ? c.onHero : c.textMuted;
+/**
+ * One tab: a large icon with its label always beneath it. Each is drawn twice, quiet and lit, and
+ * the leaf passing by brings the lit one up over the quiet one. One of the two is always fully
+ * there, so neither the icon nor the word ever fades out in between.
+ */
+function TabItem({ label, icon: Icon, index, at, focused, ...presses }: TabItemProps) {
+  const { c, icon } = useTheme();
+
+  const lit = useAnimatedStyle(() => ({
+    opacity: Math.min(1, 2 * Math.max(0, 1 - Math.abs(at.value - index))),
+  }));
+  const quiet = useAnimatedStyle(() => ({
+    opacity: Math.min(1, 2 * Math.min(1, Math.abs(at.value - index))),
+  }));
 
   return (
-    <AnimatedPressable
+    <PressableScale
       accessibilityRole="tab"
       accessibilityLabel={label}
       accessibilityState={{ selected: focused }}
-      onPress={onPress}
-      onLongPress={onLongPress}
-      onPressIn={press.onPressIn}
-      onPressOut={press.onPressOut}
-      style={[styles.item, press.style]}
+      {...presses}
+      style={styles.item}
     >
-      <Icon color={colour} size={ICON_SIZE} />
-      <Text
-        variant="caption"
-        numberOfLines={2}
-        // Easy reading already makes the captions bigger; the phone's own font size may add only a
-        // little more, or a label like "Settings" breaks in its slot.
-        maxFontSizeMultiplier={tokens.type.scale.large}
-        style={[styles.label, { color: colour, fontFamily: focused ? t.family.bold : t.family.regular }]}
-      >
-        {label}
-      </Text>
-    </AnimatedPressable>
+      <View style={[styles.picture, { height: icon.tab * LEAF_PER_ICON }]}>
+        <Animated.View style={quiet}>
+          <Icon color={c.textMuted} size={icon.tab} />
+        </Animated.View>
+        <Animated.View style={[styles.over, styles.overPicture, lit]} testID={`tab-icon-${index}`}>
+          <Icon color={c.onPrimary} filled size={icon.tab} />
+        </Animated.View>
+      </View>
+      <View style={styles.words}>
+        <Animated.View style={quiet}>
+          <TabWord color={c.textMuted}>{label}</TabWord>
+        </Animated.View>
+        {/* The same word again, so a screen reader is only given the first. */}
+        <Animated.View
+          accessibilityElementsHidden
+          importantForAccessibility="no-hide-descendants"
+          style={[styles.over, lit]}
+          testID={`tab-lit-${index}`}
+        >
+          <TabWord color={c.text} bold>
+            {label}
+          </TabWord>
+        </Animated.View>
+      </View>
+    </PressableScale>
   );
 }
 
-/** The bottom bar of the app: labelled tabs, with a pill that slides to the one in front. */
-export function TabBar({ state, emitter, navigateToTab, insets }: BottomTabBarProps) {
-  const { c } = useTheme();
-  const springTo = useSpringTo();
+function TabWord({ children, color, bold = false }: { children: string; color: string; bold?: boolean }) {
+  const { t } = useTheme();
+  return (
+    <Text
+      variant="tab"
+      numberOfLines={2}
+      // Easy reading already makes these bigger; the phone's own font size may add only a little
+      // more, or a label like "Settings" breaks in its slot.
+      maxFontSizeMultiplier={tokens.type.scale.large}
+      style={[styles.label, { color }, bold && { fontFamily: t.family.bold }]}
+    >
+      {children}
+    </Text>
+  );
+}
 
-  const [rowWidth, setRowWidth] = useState(0);
+type TabBarProps = BottomTabBarProps & {
+  /** Other words for the tabs, by the name of their screen file. */
+  labels?: Record<string, string>;
+};
+
+/**
+ * The bottom bar of the app: tabs hanging from a branch, with a leaf that slides along it to the one
+ * in front. The leaf sets off the moment a tab is touched, without waiting for the screen, and goes
+ * back if the finger slips away.
+ */
+export function TabBar({ state, emitter, navigateToTab, insets, labels }: TabBarProps) {
+  const { c, icon } = useTheme();
+  const reduced = useReduceMotion();
+  const words = { ...tabLabels(useLang()), ...labels };
+
+  // As wide as the window until it is measured, which is right on every phone held upright.
+  const window = useWindowDimensions();
+  const [rowWidth, setRowWidth] = useState(window.width - EDGE * 2);
   const slot = rowWidth / state.routes.length;
 
-  // Where the pill is, in dp from the start of the row. Only this moves; its size never changes.
-  const x = useSharedValue(0);
-  const placed = useRef(false);
-  useEffect(() => {
-    if (slot === 0) return;
-    const target = state.index * slot;
-    // The first time the width is known the pill appears behind the tab in front, rather than
-    // sliding in from the edge.
-    x.value = placed.current ? springTo(target) : target;
-    placed.current = true;
-  }, [slot, state.index, x, springTo]);
-  const pillStyle = useAnimatedStyle(() => ({ transform: [{ translateX: x.value }] }));
+  const at = useSharedValue(state.index);
+  const lean = useSharedValue(0);
 
-  const onRowLayout = (event: LayoutChangeEvent) => setRowWidth(event.nativeEvent.layout.width);
+  // Where the leaf is going, so that arriving at a tab already touched does not start it again.
+  const going = useRef(state.index);
+  const slideTo = useCallback(
+    (index: number) => {
+      if (going.current === index) return;
+      const direction = Math.sign(index - going.current);
+      going.current = index;
+      if (reduced) {
+        at.set(index);
+        return;
+      }
+      at.set(withTiming(index, SLIDE));
+      lean.set(withSequence(withTiming(direction, HALF_SLIDE), withTiming(0, HALF_SLIDE)));
+    },
+    [at, lean, reduced],
+  );
+
+  // The navigator has the last word: Back, a link or another screen can change the tab as well.
+  const front = useRef(state.index);
+  useEffect(() => {
+    front.current = state.index;
+    slideTo(state.index);
+  }, [state.index, slideTo]);
+
+  const chosen = useRef(false);
+  const letGo = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  useEffect(() => () => clearTimeout(letGo.current), []);
+
+  const slideStyle = useAnimatedStyle(() => ({ transform: [{ translateX: at.value * slot }] }));
+  const leanStyle = useAnimatedStyle(() => ({
+    transform: [
+      { rotate: `${lean.value * LEAN}deg` },
+      { scaleY: 1 - SQUASH * Math.abs(lean.value) },
+    ],
+  }));
+
+  const onRowLayout = (event: LayoutChangeEvent) => {
+    if (event.nativeEvent.layout.width > 0) setRowWidth(event.nativeEvent.layout.width);
+  };
+  const leafSize = icon.tab * LEAF_PER_ICON;
 
   return (
-    <View
-      style={[
-        styles.bar,
-        { backgroundColor: c.surface, borderTopColor: c.line, paddingBottom: insets.bottom + tokens.space[1] },
-      ]}
-    >
+    <View style={[styles.bar, { paddingBottom: insets.bottom + tokens.space[1] }]}>
+      <View
+        accessibilityElementsHidden
+        importantForAccessibility="no-hide-descendants"
+        pointerEvents="none"
+        style={StyleSheet.absoluteFill}
+      >
+        <View style={[styles.ground, { backgroundColor: c.surface }]} />
+        <Svg height={BRANCH_HEIGHT + BRANCH_TOP} preserveAspectRatio="none" style={styles.branch} viewBox={BRANCH_BOX} width="100%">
+          <Path d={GROUND} fill={c.surface} />
+          <Path d={BRANCH_LINE} fill="none" stroke={c.bark} strokeWidth={BRANCH_WIDTH} />
+          <Path d={SPRIGS} fill={c.foliage3} />
+        </Svg>
+      </View>
+
       <View accessibilityRole="tablist" onLayout={onRowLayout} style={styles.row} testID="tab-row">
-        <Animated.View
-          pointerEvents="none"
-          style={[
-            styles.pill,
-            { backgroundColor: c.hero, width: Math.max(0, slot - PILL_INSET * 2) },
-            pillStyle,
-          ]}
-          testID="tab-pill"
-        />
+        <Animated.View pointerEvents="none" style={[styles.slot, { width: slot }, slideStyle]} testID="tab-leaf">
+          <Animated.View style={[styles.leaf, leanStyle]} testID="tab-leaf-lean">
+            <Svg height={leafSize} viewBox={LEAF_BOX} width={leafSize}>
+              <Path d={LEAF} fill={c.primary} />
+            </Svg>
+          </Animated.View>
+        </Animated.View>
         {state.routes.map((route, index) => {
-          const tab = TABS[route.name] ?? { label: route.name, icon: Circle };
           const focused = index === state.index;
           return (
             <TabItem
               key={route.key}
-              label={tab.label}
-              icon={tab.icon}
+              label={words[route.name] ?? route.name}
+              icon={ICONS[route.name] ?? InfoIcon}
+              index={index}
+              at={at}
               focused={focused}
+              onPressIn={() => {
+                chosen.current = false;
+                clearTimeout(letGo.current);
+                slideTo(index);
+              }}
+              onPressOut={() => {
+                // This comes just before the press itself, or with none at all if the finger slipped.
+                letGo.current = setTimeout(() => {
+                  if (!chosen.current) slideTo(front.current);
+                }, 0);
+              }}
               onPress={() => {
                 const event = emitter.emit({ type: 'tabPress', target: route.key, canPreventDefault: true });
-                if (!focused && !event.defaultPrevented) navigateToTab(route.key);
+                if (event.defaultPrevented) {
+                  slideTo(front.current);
+                  return;
+                }
+                chosen.current = true;
+                if (focused) return;
+                tick();
+                slideTo(index);
+                navigateToTab(route.key);
               }}
               onLongPress={() => emitter.emit({ type: 'tabLongPress', target: route.key })}
             />
@@ -137,26 +281,17 @@ export function TabBar({ state, emitter, navigateToTab, insets }: BottomTabBarPr
 }
 
 const styles = StyleSheet.create({
-  bar: {
-    paddingTop: tokens.space[1],
-    paddingHorizontal: tokens.space[1],
-    borderTopWidth: tokens.border.hair,
-  },
+  bar: { marginTop: -OVERLAP, paddingHorizontal: EDGE },
+  ground: { position: 'absolute', top: BRANCH_HEIGHT - 1, bottom: 0, left: 0, right: 0 },
+  branch: { position: 'absolute', top: -BRANCH_TOP, left: 0 },
   row: { flexDirection: 'row' },
-  pill: {
-    position: 'absolute',
-    top: 0,
-    bottom: 0,
-    left: PILL_INSET,
-    borderRadius: tokens.radius.lg,
-  },
-  item: {
-    flex: 1,
-    minHeight: tokens.touch,
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: tokens.space[0],
-    paddingVertical: tokens.space[1],
-  },
+  slot: { position: 'absolute', top: 0, left: 0, alignItems: 'center' },
+  leaf: { transformOrigin: 'bottom' },
+  item: { flex: 1, minHeight: tokens.touch, alignItems: 'center' },
+  // The leaf is widest low down, so the icon sits a little below its middle.
+  picture: { alignItems: 'center', justifyContent: 'center', paddingTop: tokens.space[0] },
+  over: { position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, alignItems: 'center' },
+  overPicture: { top: tokens.space[0], justifyContent: 'center' },
+  words: { alignSelf: 'stretch' },
   label: { textAlign: 'center' },
 });
