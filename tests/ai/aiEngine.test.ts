@@ -393,6 +393,17 @@ describe('the urgent backstop', () => {
     expect((await plain.engine.reply('I cannot breathe')).result).toEqual({ ...emergencyResult('English', false), practice: false });
   });
 
+  it('uses the age: no milk since morning is an emergency for a baby, not for an adult', async () => {
+    const baby = setup([]);
+    await baby.engine.start(ctx({ member: { ...asha, age: 0 } }));
+    expect((await baby.engine.reply('not taking milk since morning')).result?.light).toBe('red');
+    expect(baby.send).not.toHaveBeenCalled();
+
+    const adult = setup([ask('Q1')]);
+    await adult.engine.start(ctx());
+    expect((await adult.engine.reply('not taking milk since morning')).result).toBeUndefined();
+  });
+
   it('answers in the language of the reply', async () => {
     const { engine } = setup([]);
     await engine.start(ctx());

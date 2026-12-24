@@ -2,13 +2,14 @@
 // look at, so the practice check-in never ends green on them, however calm the taps are. This is a
 // safety net, not a diagnosis: when in doubt it says yes, which costs a yellow instead of a green.
 
-import { normaliseForMatching } from './urgent';
+import { saysColdBody, saysFever, type Person } from './signs/emergencies';
+import { withoutNeverBefore } from './signs/history';
+import { normaliseForMatching } from './signs/normalise';
+import { worriesIn } from './signs/worries';
+import { hasUrgentWords } from './urgent';
 
 const NAHI = String.raw`n(?:a|aa)?h?(?:i+|ee)n?`;
 const NAHI_HI = 'नही[ँं]?';
-const KHOON = String.raw`\bkh?(?:oo|u)n\b(?! (?:ki |ka )?(?:jaa?nch|test|report))`;
-const KHOON_HI = '(?:ख़|ख)ून(?! (?:की |का )?(?:जा[ँं]च|टेस्ट|रिपोर्ट))';
-const SAANS_HI = 'सा[ँं]?स';
 const PAIN = '(?:pain|ache|aching|hurt|cramp)';
 
 /** One clause is read at a time. "but" and "lekin" start a new one. */
@@ -20,26 +21,11 @@ const SIGNS: RegExp[] = [
   new RegExp(`\\b(?:${PAIN}|tightness|pressure|heaviness)\\w* (?:in|on|across) (?:\\w+ )?chest\\b`),
   /\b(?:seen[ae]|chh?a+ti)\b.*\b(?:dard|bhari|jakdan|dabav|jalan)/,
   /(?:सीन[ेा]|छाती).*(?:दर्द|भारी|जकड़|दबाव|जलन)/,
-  // Breathing
-  /\bbreathless|\bshort(?:ness)? of breath|\b(?:trouble|difficulty|problem|hard)\w* (?:in |to |with )?breath/,
-  /\bsaa?ns\b.*\b(?:dikkat|takleef|taklif|pareshani|mushkil|phool|phul|chadh|tez)/,
-  new RegExp(`${SAANS_HI}.*(?:दिक्कत|तकलीफ|परेशानी|मुश्किल|फूल|चढ़|तेज)`),
-  // Confusion
-  /\bconfus|\bdisorient|\bdeliri|\bnot making sense|\btalking nonsense/,
-  /\b(?:not|can't|cant|cannot|can not|doesn't|doesnt|unable to|not able to) recogni[sz]/,
-  new RegExp(String.raw`\bpa?e?h?chaa?n ${NAHI}|\b${NAHI} pa?e?h?chaa?n|\bbehk[ie]\b`),
-  new RegExp(`पहचान ${NAHI_HI}|${NAHI_HI} पहचान|बहकी`),
   // Sight
   /\bloss of (?:vision|sight)|\blost (?:\w+ )?(?:vision|sight)|\b(?:can't|cant|cannot|can not) see\b/,
   new RegExp(String.raw`\bdikh(?:na|ai|ayi)? (?:band|${NAHI})`),
   new RegExp(`दिख(?:ना|ाई)? (?:बंद|बन्द|${NAHI_HI})`),
-  // Blood
-  /\bbleed|\bblood(?! (?:test|pressure|sugar|group|report|donat))/,
-  new RegExp(KHOON),
-  new RegExp(KHOON_HI),
-  // Head injury, stiff neck
-  /\b(?:hit|hurt|banged|injured) (?:his|her|my|their|the) head\b|\bhead injury\b/,
-  /\bsir\b.*\bchot\b|सिर.*चोट/,
+  // Stiff neck
   /\bstiff neck|\bneck (?:is |feels )?stiff|\bgardan\b.*\bak[ad]d?|गर्दन.*अकड़/,
   // Pregnancy
   /pregnan|\bgarbhvati|गर्भवती|प्रेग्न/,
@@ -74,13 +60,22 @@ function saysIt(sign: RegExp, clause: string): boolean {
 }
 
 /** True when the text names something a doctor should look at, and does not deny it. */
-export function needsCaution(text: string): boolean {
+export function needsCaution(text: string, person: Person = {}): boolean {
+  if (worriesIn(text, person)) return true;
+  // "Never had a fit before" may be how a first one is reported, so it is never green.
+  const firstTime = withoutNeverBefore(text, false);
+  if (firstTime !== undefined && (worriesIn(firstTime, person) || hasUrgentWords(firstTime, person))) return true;
   const clauses = clausesOf(text);
   if (clauses.some((clause) => SIGNS.some((sign) => saysIt(sign, clause)))) return true;
   return clauses.some((clause) => saysIt(BELLY, clause)) && clauses.some((clause) => saysIt(WITH_BELLY, clause));
 }
 
-/** True when the text says there is a fever, in any of the three languages, and does not deny it. */
+/** True when the text says there is a fever or a body hot to touch, in any of the three languages, and does not deny it. */
 export function hasFeverWords(text: string): boolean {
-  return clausesOf(text).some((clause) => saysIt(FEVER, clause));
+  return clausesOf(text).some((clause) => saysIt(FEVER, clause)) || saysFever(text);
+}
+
+/** True when the text says the body is cold to touch: in a young baby as worrying as a fever. */
+export function hasColdBodyWords(text: string): boolean {
+  return saysColdBody(text);
 }

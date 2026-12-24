@@ -11,31 +11,12 @@
 // Marks that change a word (nasal marks, nukta) are written as escapes, so no editor can swap one
 // spelling for another.
 
-/** Characters that take no space: zero-width space, non-joiner, joiner, and the byte-order mark. */
-const ZERO_WIDTH = /[\u200B-\u200D\uFEFF]/g;
-/** What phone keyboards type in place of a plain apostrophe: curly, reversed, modifier letter, fullwidth. */
-const APOSTROPHES = /[\u2018\u2019\u201B\u02BC\uFF07]/g;
+import { emergenciesIn, saysSelfHarm, type Person } from './signs/emergencies';
+import { pastSpans, withoutNeverBefore } from './signs/history';
+import { normaliseForMatching } from './signs/normalise';
 
-/** Unicode NFC, or the text as it is on a JavaScript engine that cannot normalise. */
-function composed(text: string): string {
-  try {
-    return text.normalize('NFC');
-  } catch {
-    return text;
-  }
-}
-
-/**
- * The text as the patterns below expect it: zero-width characters removed, Unicode composed (NFC),
- * curly apostrophes made plain, every run of white space one space, lower case.
- */
-export function normaliseForMatching(text: string): string {
-  return composed(text.replace(ZERO_WIDTH, ''))
-    .replace(APOSTROPHES, "'")
-    .replace(/\s+/g, ' ')
-    .trim()
-    .toLowerCase();
-}
+export { normaliseForMatching };
+export type { Person };
 
 // Building blocks for the patterns, as regular-expression source.
 /** "nahi" as people type it: nahi, nahin, nhi, nai, ni, nahee. */
@@ -90,13 +71,6 @@ const SELF_HARM_FRAGMENTS: RegExp[] = [
 // Building blocks for the dangers added after the 10 Nov 2026 test.
 /** "a lot": bahut, bohot, bahot, with an optional "zyada" / "saari". */
 const BAHUT = String.raw`\b(?:bahut|bohot|bahot)(?: (?:zyada|jyada|saar[ai]|sar[ai]))?`;
-/** "drank / ate / swallowed it" (Hinglish): pi liya, pee li, kha liya, nigal gaya. */
-const PI_LIYA = String.raw`\b(?:pi|pee|kha|nigal) (?:li|lia|liya|lee|ga)`;
-/** The same in Hindi: पी लिया, खा ली, निगल गया. */
-const PI_LIYA_HI = '(?:पी|खा|निगल) (?:ली|लिय|गय|गई)';
-/** Things in a home that poison when swallowed. */
-const HOUSE_POISON = String.raw`\b(?:phenyl|phenol|kerosene|mitti ka tel|acid|tezaab|tejab|harpic|bleach|pesticide|keetnashak|toilet cleaner|floor cleaner)\b`;
-const HOUSE_POISON_HI = '(?:फिनाइल|केरोसिन|मिट्टी का तेल|तेज़?ाब|एसिड|कीटनाशक|हार्पिक)';
 /** Chest (Hinglish): seene, seena, chhati, chaati. */
 const SEENA = String.raw`\b(?:seen[ae]|chh?a+ti)\b`;
 /** Sweat (Hinglish): paseena, pasina. */
@@ -166,14 +140,9 @@ const MORE_URGENT_FRAGMENTS: RegExp[] = [
   // Overdose: the word, or many tablets at once
   /\boverdos/,
   /ओवरडोज/,
-  /\b(?:took|taken|swallowed|ate|eaten|had)\s+(?:too many|a lot of|lots of|all (?:the|his|her|my))\s+(?:sleeping\s+)?(?:tablets|pills|medicines)\b/,
+  /\b(?:took|taken|swallowed|ate|eaten|had)\s+(?:too many|a lot of|lots of)\s+(?:sleeping\s+)?(?:tablets|pills|medicines)\b/,
   new RegExp(String.raw`${BAHUT}\b[^.!?]*\bgoli(?:yan|ya|yaan|yon)?\b[^.!?]*\bkha (?:li|lia|liya|lee|ga)`),
   /बहुत (?:सारी |ज़?्यादा )?गोलिया[ँं]?[^.!?।]*खा (?:ली|लिय|गय|गई)/,
-
-  // Household poisons swallowed
-  new RegExp(String.raw`\b(?:drank|drunk|swallowed)\b[^.!?]*${HOUSE_POISON}`),
-  new RegExp(String.raw`${HOUSE_POISON}[^.!?]*${PI_LIYA}`),
-  new RegExp(`${HOUSE_POISON_HI}[^.!?।]*${PI_LIYA_HI}`),
 
   // Electric shock
   /\belectric (?:shock|current)\b/,
@@ -294,7 +263,12 @@ const URGENT_FRAGMENTS: RegExp[] = [
   ...MORE_URGENT_FRAGMENTS,
 ];
 
-const join = (fragments: RegExp[]) => new RegExp(fragments.map((fragment) => fragment.source).join('|'), 'i');
+/**
+ * One pattern from many. "Within one sentence" (`[^.!?]*`) reaches 200 characters at most, so a long
+ * message without a full stop is still read quickly.
+ */
+const join = (fragments: RegExp[]) =>
+  new RegExp(fragments.map((fragment) => fragment.source.replace(/(\[\^\.!\?[^\]]*\])\*/g, '$1{0,200}')).join('|'), 'i');
 const URGENT = join(URGENT_FRAGMENTS);
 const SELF_HARM = join(SELF_HARM_FRAGMENTS);
 
@@ -322,12 +296,19 @@ export function positiveSymptomText(text: string): string {
 }
 
 // More denials, applied to normalised text.
-/** "not unconscious", "never having a seizure", "not struggling to breathe", "not bleeding" */
-const NOT_SYMPTOM = /\b(?:not|never)\s+(?:unconscious|having a seizure|struggling to breathe|bleeding)\b/g;
+/** "not unconscious", "never had a seizure", "did not faint", "no fits", "not struggling to breathe", "not bleeding" */
+const NOT_SYMPTOM =
+  /\b(?:not|never|no|(?:did|was|is|has|had)n'?t)\s+(?:(?:had|having|been|become|any|an?|get|got)\s+){0,2}(?:unconscious(?:ness)?|faint(?:ed|ing)?|passed out|collapsed|(?:seizure|convulsion|fit)s?|struggling to breathe|chok(?:ed|ing)|bleeding)\b/g;
+/** "na behoshi na ulti", "न बेहोशी है न उल्टी": neither unconscious nor vomiting */
+const NEITHER = new RegExp(`(?:\\b(?:na|bina)|${HINDI_START}(?:न|ना|बिना)) (?:behoshi?|ulti|vomit(?:ing)?|बेहोशी?|उल्टी)`, 'g');
 /** "behosh nahi hai" (Hinglish): not unconscious */
 const NOT_BEHOSH = new RegExp(String.raw`\bbehosh ${NAHI}(?: (?:hai|hoon|hain))?\b`, 'g');
 /** "बेहोश नही\u0902" (Hindi): not unconscious */
 const NOT_BEHOSH_HI = new RegExp(`बेहोश ${NAHIN_HI}`, 'g');
+/** "bleeding nahi hai", "ब्लीडिंग नहीं है": no bleeding. Not "bleeding nahi ruk rahi". */
+const NOT_BLEEDING = new RegExp(String.raw`(?:\bbleeding|ब्लीडिंग) (?:${NAHI}\b|${NAHIN_HI}(?![ँं]))(?! (?:ruk|band|रुक|${BAND_HI}))`, 'g');
+/** "saanp ne nahi kaata", "साँप ने नहीं काटा": it was not a snake */
+const NOT_SNAKE = new RegExp(String.raw`(?:\bsa+n?p|सा[ँं]?प) (?:(?:ne|ने) )?(?:${NAHI}|${NAHIN_HI}) (?:kaa?t|काट)`, 'g');
 /** "khoon nahi aa raha" (Hinglish): no blood. Not "khoon nahi ruk raha", blood that will not stop. */
 const NOT_KHOON = new RegExp(String.raw`${KHOON} ${NAHI}\b(?! (?:ruk|band))`, 'g');
 /** "ख़ून नहीं आ रहा" (Hindi): no blood. Not "ख़ून नहीं रुक रहा". */
@@ -343,30 +324,48 @@ const NOT_NAMED = /\b(?:no|not|never had)\s+(?:an?\s+)?(?:heart ?attack|stroke|o
 const NAMED_NAHI = new RegExp(String.raw`(?:${HEART_ATTACK}|\blakwa\b|\bstroke\b|\boverdose\b) ${NAHI}\b`, 'g');
 /** "हार्ट अटैक नहीं है", "लकवा नहीं" (Hindi) */
 const NAMED_NAHI_HI = new RegExp(`(?:हार्ट अटैक|दिल का दौरा|लकवा) ${NAHIN_HI}`, 'g');
-/** Words that put a heart attack in the past: "2 years ago", "2 saal pehle", "last year", "history of". */
-const LONG_AGO = /\b(?:saal|sal|mahine|mahina|hafte|hafta|years?|months?|weeks?) (?:pehle|pahle|ago|back)\b|\blast (?:year|month|week)\b|\bpichh?le (?:saal|sal|mahine|hafte)\b|\bhistory\b/;
-const HEART_ATTACK_ALL = new RegExp(HEART_ATTACK, 'g');
+const OLD_EVENTS = new RegExp(String.raw`${HEART_ATTACK}|\bsnake ?bite\b|\bsa+n?p ne ka+t|सा[ँं]?प ने काट|\b(?:seizure|convulsion|fit)s?\b`, 'g');
 
 /**
- * Takes a heart attack out of any clause that dates it in the past ("he had a heart attack 2 years
- * ago"), so an old one is history and not today's emergency. Only the two words go: any other danger
- * in the same clause is still read.
+ * Takes a heart attack, a snake bite or a fit out of a statement that dates it in the past ("he had a
+ * heart attack 2 years ago"), so an old one is history and not today's emergency. Only those words
+ * go: any other danger beside them is still read.
  */
-function withoutOldHeartAttack(text: string): string {
-  return text.replace(/[^.!?,;।]+/g, (clause) => (LONG_AGO.test(clause) ? clause.replace(HEART_ATTACK_ALL, ' ') : clause));
+function withoutOldEvents(text: string): string {
+  let read = 0;
+  let kept = '';
+  for (const { from, to } of pastSpans(text, true)) {
+    kept += text.slice(read, from) + text.slice(from, to).replace(OLD_EVENTS, ' ');
+    read = to;
+  }
+  return kept + text.slice(read);
 }
 
 /**
  * True when the text describes a clear emergency, such as "I cannot breathe" or
  * "saans nahi aa rahi". Denials ("no chest pain", "behosh nahi hai", "saans nahi phool rahi")
  * do not count, but a denial next to a real danger does ("no fever but I cannot breathe").
+ *
+ * `person` says how old they are, when that is known: a baby who will not feed is an emergency.
  */
-export function hasUrgentWords(text: string): boolean {
-  const symptoms = withoutOldHeartAttack(positiveSymptomText(normaliseForMatching(text)))
+export function hasUrgentWords(text: string, person: Person = {}): boolean {
+  if (hasSelfHarmWords(text)) return true;
+  // "Never had a fit before, had one now" is also read without its "never".
+  const firstTime = withoutNeverBefore(text, true);
+  return [text, ...(firstTime === undefined ? [] : [firstTime])].some(
+    (said) => matchesUrgentPattern(said) || emergenciesIn(said, person).length > 0,
+  );
+}
+
+function matchesUrgentPattern(text: string): boolean {
+  const symptoms = withoutOldEvents(positiveSymptomText(normaliseForMatching(text)))
     .replace(NOT_NAMED, ' ')
     .replace(NAMED_NAHI, ' ')
     .replace(NAMED_NAHI_HI, ' ')
     .replace(NOT_SYMPTOM, ' ')
+    .replace(NEITHER, ' ')
+    .replace(NOT_BLEEDING, ' ')
+    .replace(NOT_SNAKE, ' ')
     .replace(NOT_BEHOSH, ' ')
     .replace(NOT_BEHOSH_HI, ' ')
     .replace(NOT_BREATHLESS, ' ')
@@ -381,5 +380,5 @@ export function hasUrgentWords(text: string): boolean {
  * a red result it triggers adds the Tele-MANAS helpline first.
  */
 export function hasSelfHarmWords(text: string): boolean {
-  return SELF_HARM.test(normaliseForMatching(text));
+  return SELF_HARM.test(normaliseForMatching(text)) || saysSelfHarm(text);
 }

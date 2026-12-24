@@ -339,11 +339,12 @@ export function useCareChat(memberId: string, makeEngine: (kind: EngineKind) => 
     (raw: string) =>
       exclusive(async (runId) => {
         const text = raw.trim();
-        const { status, checkinId, finished, pending, resting } = live.current;
+        const { member, status, checkinId, finished, pending, resting } = live.current;
         // After the limit only an emergency is taken here: the engine turns it red on the phone,
         // without sending it anywhere. Anything else waits for the practice chat.
         if (text === '' || status !== 'chatting' || checkinId === null || finished || pending !== null) return false;
-        if (resting && !hasUrgentWords(text)) return false;
+        // The age matters: a baby who takes no milk is an emergency.
+        if (resting && !hasUrgentWords(text, member ?? {})) return false;
 
         patch(runId, { error: null });
         try {

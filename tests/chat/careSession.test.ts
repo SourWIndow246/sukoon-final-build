@@ -245,6 +245,44 @@ describe('resumeCheckin', () => {
     expect(end.result?.doNow[0]).toBe(heatTip('English'));
   });
 
+  // The rules or the person's details can change while a check-in is left open (an app update, an
+  // edited age). The replay then ends somewhere else than the last thing on the screen.
+  it('saves and shows a red the replay now reaches, instead of leaving the check-in open', async () => {
+    const id = await startCheckin(db, papa.id, true);
+    await addMessage(db, id, { role: 'assistant', text: 'What is troubling Papa today?' });
+    // Stored by an older version that did not see the danger in it, and asked its next question.
+    await addMessage(db, id, { role: 'user', text: "he can't breathe" });
+    await addMessage(db, id, { role: 'assistant', text: questionBanks.English[0].message });
+    await addMessage(db, id, { role: 'user', text: option(0, 0) });
+    await addMessage(db, id, { role: 'assistant', text: questionBanks.English[1].message });
+
+    const resumed = await resumeCheckin(db, await offerFor(papa), new PracticeEngine());
+
+    expect(resumed.turn.result?.light).toBe('red');
+    expect(resumed.messages.at(-1)).toEqual({ role: 'assistant', text: resumed.turn.message });
+    const saved = await getCheckin(db, id);
+    expect(saved?.light).toBe('red');
+    expect(saved?.endedAt).not.toBeNull();
+    expect((await messagesFor(db, id)).at(-1)?.text).toBe(resumed.turn.message);
+  });
+
+  it('shows and saves the question the engine is really on when the age was edited in between', async () => {
+    const baby = member({ id: 'baby', name: 'Chhotu', age: 0 });
+    await saveMember(db, baby);
+    const first = new PracticeEngine();
+    const { checkinId } = await beginCheckin(db, baby, first, 'practice', 'English');
+    await send(first, checkinId, 'fever');
+    const before = await send(first, checkinId, 'No');
+    const older = { ...baby, age: 2 };
+    await saveMember(db, older);
+
+    const resumed = await resumeCheckin(db, await offerFor(older), new PracticeEngine());
+
+    expect(resumed.turn.message).not.toBe(before.message);
+    expect(resumed.messages.at(-1)?.text).toBe(resumed.turn.message);
+    expect((await messagesFor(db, checkinId)).at(-1)?.text).toBe(resumed.turn.message);
+  });
+
   it('a check-in with no stored weather replays with none', async () => {
     const first = new PracticeEngine();
     const { checkinId } = await beginCheckin(db, papa, first, 'practice', 'English');
