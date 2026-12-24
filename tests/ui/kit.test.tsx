@@ -1554,7 +1554,7 @@ describe('design-system rules', () => {
         'src/chat/ChatThread.tsx',
         'src/chat/Composer.tsx',
         'src/chat/FinishedCard.tsx',
-        'src/chat/PracticeBanner.tsx',
+        'src/chat/KindNotice.tsx',
         'src/chat/ResumePrompt.tsx',
         'src/chat/careSession.ts',
         'src/chat/chatCopy.ts',
