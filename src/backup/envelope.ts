@@ -38,29 +38,58 @@ type Envelope = {
   data: string;
 };
 
+// A backup carries every prescription photo, so its text runs to tens of megabytes. Everything below
+// works out the size first and writes straight into bytes of that size, or builds text a piece at a
+// time: a list of numbers, or adding one letter at a time, would take many times the memory.
+
 const B64 = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
+const B64_CODES = Uint8Array.from(B64, (char) => char.charCodeAt(0));
+const PAD = '='.charCodeAt(0);
+const NOT_B64 = 255;
+const B64_VALUES = new Uint8Array(128).fill(NOT_B64);
+B64_CODES.forEach((code, value) => {
+  B64_VALUES[code] = value;
+});
+
+/** How many characters are turned into text at once: more would be too many arguments for one call. */
+const PIECE = 4096;
+
+const textOf = (codes: Uint8Array | Uint16Array, length: number) =>
+  String.fromCharCode.apply(null, codes.subarray(0, length) as unknown as number[]);
 
 /** Standard base64, written out here so it does not depend on what the JavaScript engine offers. */
 export function toBase64(bytes: Uint8Array): string {
-  let out = '';
+  const parts: string[] = [];
+  const codes = new Uint8Array(PIECE);
+  let filled = 0;
   for (let i = 0; i < bytes.length; i += 3) {
     const n = (bytes[i] << 16) | ((bytes[i + 1] ?? 0) << 8) | (bytes[i + 2] ?? 0);
-    out += B64[(n >> 18) & 63] + B64[(n >> 12) & 63];
-    out += i + 1 < bytes.length ? B64[(n >> 6) & 63] : '=';
-    out += i + 2 < bytes.length ? B64[n & 63] : '=';
+    codes[filled++] = B64_CODES[(n >> 18) & 63];
+    codes[filled++] = B64_CODES[(n >> 12) & 63];
+    codes[filled++] = i + 1 < bytes.length ? B64_CODES[(n >> 6) & 63] : PAD;
+    codes[filled++] = i + 2 < bytes.length ? B64_CODES[n & 63] : PAD;
+    if (filled === PIECE) {
+      parts.push(textOf(codes, filled));
+      filled = 0;
+    }
   }
-  return out;
+  parts.push(textOf(codes, filled));
+  return parts.join('');
 }
 
 export function fromBase64(text: string): Uint8Array {
-  if (!/^[A-Za-z0-9+/]*={0,2}$/.test(text) || text.length % 4 !== 0) throw new BackupError('damaged');
-  const clean = text.replace(/=+$/, '');
-  const out = new Uint8Array(Math.floor((clean.length * 3) / 4));
+  if (text.length % 4 !== 0) throw new BackupError('damaged');
+  let length = text.length;
+  for (let pad = 0; pad < 2 && text.charCodeAt(length - 1) === PAD; pad++) length--;
+  const out = new Uint8Array(Math.floor((length * 3) / 4));
   let bits = 0;
   let value = 0;
   let index = 0;
-  for (const char of clean) {
-    value = (value << 6) | B64.indexOf(char);
+  for (let i = 0; i < length; i++) {
+    const code = text.charCodeAt(i);
+    const six = code < 128 ? B64_VALUES[code] : NOT_B64;
+    if (six === NOT_B64) throw new BackupError('damaged');
+    value = ((value << 6) | six) & 0xffff;
     bits += 6;
     if (bits >= 8) {
       bits -= 8;
@@ -70,45 +99,72 @@ export function fromBase64(text: string): Uint8Array {
   return out;
 }
 
+/** How many UTF-8 bytes a character takes. */
+const sizeOf = (code: number) => (code < 0x80 ? 1 : code < 0x800 ? 2 : code < 0x10000 ? 3 : 4);
+
 /**
  * UTF-8 by hand, as base64 is: the phone's JavaScript engine is not certain to have TextEncoder and
  * TextDecoder, and a backup that would not open on the phone would be worse than none.
  */
 export function utf8Bytes(text: string): Uint8Array {
-  const out: number[] = [];
-  for (const char of text) {
-    const code = char.codePointAt(0) as number;
-    if (code < 0x80) out.push(code);
-    else if (code < 0x800) out.push(0xc0 | (code >> 6), 0x80 | (code & 63));
-    else if (code < 0x10000) out.push(0xe0 | (code >> 12), 0x80 | ((code >> 6) & 63), 0x80 | (code & 63));
-    else out.push(0xf0 | (code >> 18), 0x80 | ((code >> 12) & 63), 0x80 | ((code >> 6) & 63), 0x80 | (code & 63));
+  let length = 0;
+  for (let i = 0; i < text.length; i++) {
+    const code = text.codePointAt(i) as number;
+    if (code > 0xffff) i++; // it took two places in the text
+    length += sizeOf(code);
   }
-  return Uint8Array.from(out);
+  const out = new Uint8Array(length);
+  let at = 0;
+  for (let i = 0; i < text.length; i++) {
+    const code = text.codePointAt(i) as number;
+    if (code > 0xffff) i++;
+    const size = sizeOf(code);
+    if (size === 1) {
+      out[at++] = code;
+      continue;
+    }
+    // The first byte says how many follow; each of those holds six bits, the highest first.
+    out[at++] = (size === 2 ? 0xc0 : size === 3 ? 0xe0 : 0xf0) | (code >> (6 * (size - 1)));
+    for (let left = size - 2; left >= 0; left--) out[at++] = 0x80 | ((code >> (6 * left)) & 63);
+  }
+  return out;
 }
 
 export function utf8Text(bytes: Uint8Array): string {
   const parts: string[] = [];
-  let chunk: number[] = [];
+  const units = new Uint16Array(PIECE);
+  let filled = 0;
   for (let i = 0; i < bytes.length; ) {
     const b = bytes[i];
     let code: number;
     let size: number;
-    if (b < 0x80) [code, size] = [b, 1];
-    else if (b >> 5 === 6) [code, size] = [((b & 31) << 6) | (bytes[i + 1] & 63), 2];
-    else if (b >> 4 === 14) [code, size] = [((b & 15) << 12) | ((bytes[i + 1] & 63) << 6) | (bytes[i + 2] & 63), 3];
-    else if (b >> 3 === 30) {
-      [code, size] = [((b & 7) << 18) | ((bytes[i + 1] & 63) << 12) | ((bytes[i + 2] & 63) << 6) | (bytes[i + 3] & 63), 4];
+    if (b < 0x80) {
+      code = b;
+      size = 1;
+    } else if (b >> 5 === 6) {
+      code = ((b & 31) << 6) | (bytes[i + 1] & 63);
+      size = 2;
+    } else if (b >> 4 === 14) {
+      code = ((b & 15) << 12) | ((bytes[i + 1] & 63) << 6) | (bytes[i + 2] & 63);
+      size = 3;
+    } else if (b >> 3 === 30) {
+      code = ((b & 7) << 18) | ((bytes[i + 1] & 63) << 12) | ((bytes[i + 2] & 63) << 6) | (bytes[i + 3] & 63);
+      size = 4;
     } else throw new BackupError('damaged');
-    if (i + size > bytes.length) throw new BackupError('damaged');
-    chunk.push(code);
-    // A few thousand at a time: String.fromCodePoint cannot take millions of arguments at once.
-    if (chunk.length === 4096) {
-      parts.push(String.fromCodePoint(...chunk));
-      chunk = [];
+    if (i + size > bytes.length || code > 0x10ffff) throw new BackupError('damaged');
+    if (code < 0x10000) units[filled++] = code;
+    else {
+      units[filled++] = 0xd800 + ((code - 0x10000) >> 10);
+      units[filled++] = 0xdc00 + ((code - 0x10000) & 0x3ff);
+    }
+    // One place is kept free, for a character that takes two.
+    if (filled >= PIECE - 1) {
+      parts.push(textOf(units, filled));
+      filled = 0;
     }
     i += size;
   }
-  parts.push(String.fromCodePoint(...chunk));
+  parts.push(textOf(units, filled));
   return parts.join('');
 }
 
