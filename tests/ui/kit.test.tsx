@@ -5,8 +5,9 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { useState, type ReactElement } from 'react';
-import { Dimensions, Pressable, StyleSheet, Text as RNText } from 'react-native';
+import { AccessibilityInfo, Dimensions, Pressable, StyleSheet, Text as RNText } from 'react-native';
 import { act, fireEvent, render, screen, userEvent } from '@testing-library/react-native';
+import { createGestureController } from 'react-native-gesture-handler/jest-utils';
 import { getAnimatedStyle } from 'react-native-reanimated';
 
 import { contrastRatio } from '../../src/domain/contrast';
@@ -574,18 +575,47 @@ describe('Sheet', () => {
     expect(screen.getByText('Inside the sheet')).toBeOnTheScreen();
   });
 
-  it('closes when the backdrop is tapped', async () => {
+  it('closes with its own button, which a screen reader finds after the heading', async () => {
     const onClose = jest.fn();
     const user = userEvent.setup();
+    await renderUi(
+      <Sheet visible title="Remove Papa?" onClose={onClose}>
+        <Content />
+      </Sheet>,
+    );
+    const order = JSON.stringify(screen.toJSON());
+    expect(screen.getByRole('header', { name: 'Remove Papa?' })).toBeOnTheScreen();
+    expect(order.indexOf('Remove Papa?')).toBeLessThan(order.indexOf('"Close"'));
+    // The dimmed page behind is for a finger only, so there is one Close and not two.
+    expect(screen.getAllByRole('button')).toHaveLength(1);
+
+    await user.press(screen.getByRole('button', { name: 'Close' }));
+
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it('closes when the dimmed page behind it is tapped', async () => {
+    const onClose = jest.fn();
     await renderUi(
       <Sheet visible onClose={onClose}>
         <Content />
       </Sheet>,
     );
-
-    await user.press(screen.getByRole('button', { name: 'Close' }));
-
+    await fireEvent.press(screen.getByTestId('sheet-backdrop'));
     expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it('cannot be closed any way at all while it is busy', async () => {
+    const onClose = jest.fn();
+    await renderUi(
+      <Sheet visible dismissable={false} onClose={onClose}>
+        <Content />
+      </Sheet>,
+    );
+    expect(screen.getByRole('button', { name: 'Close' })).toBeDisabled();
+    await fireEvent.press(screen.getByTestId('sheet-backdrop'));
+    await act(async () => screen.root!.props.onRequestClose());
+    expect(onClose).not.toHaveBeenCalled();
   });
 
   it('closes on the Android back button', async () => {
@@ -633,6 +663,143 @@ describe('Sheet', () => {
       await nextFrame();
       expect(translateYOf(screen.getByTestId('sheet-panel'))).toBe(0);
       expect(opacityOf(screen.getByTestId('sheet-backdrop'))).toBe(tokens.opacity.scrim);
+    });
+
+    // 220 ms and it is gone: an unseen sheet used to swallow taps for about 600.
+    it('stops taking touches as soon as it is out of sight', async () => {
+      const { rerender } = await renderUi(
+        <Sheet visible onClose={jest.fn()}>
+          <Content />
+        </Sheet>,
+      );
+      await settle();
+      await rerender(
+        <ThemeProvider initialMode="dark">
+          <Sheet visible={false} onClose={jest.fn()}>
+            <Content />
+          </Sheet>
+        </ThemeProvider>,
+      );
+      await act(async () => {
+        jest.advanceTimersByTime(tokens.motion.base + frameMs * 3);
+      });
+      expect(screen.queryByText('Inside the sheet')).toBeNull();
+    });
+
+    it('travels only its own height once it is measured, so it is in sight at once', async () => {
+      await renderUi(
+        <Sheet visible onClose={jest.fn()}>
+          <Content />
+        </Sheet>,
+      );
+      const panel = screen.getByTestId('sheet-panel');
+      await fireEvent(panel, 'layout', { nativeEvent: { layout: { x: 0, y: 0, width: 360, height: 300 } } });
+      await nextFrame();
+      expect(translateYOf(panel)).toBeGreaterThan(0);
+      expect(translateYOf(panel)).toBeLessThan(300);
+    });
+
+    it('moves a screen reader on to the heading once it is open', async () => {
+      const move = jest.mocked(AccessibilityInfo.sendAccessibilityEvent);
+      move.mockClear();
+      await renderUi(
+        <Sheet visible title="Remove Papa?" onClose={jest.fn()}>
+          <Content />
+        </Sheet>,
+      );
+      await settle();
+      expect(move).toHaveBeenCalledWith(expect.anything(), 'focus');
+    });
+
+    describe('pulled by a finger', () => {
+      const HEIGHT = 400;
+
+      /** A sheet as a screen holds one: closing it is the screen's own decision. */
+      function Held({ keep = false, busy = false }: { keep?: boolean; busy?: boolean }) {
+        const [visible, setVisible] = useState(true);
+        return (
+          <Sheet visible={visible} dismissable={!busy} onClose={() => !keep && setVisible(false)}>
+            <Content />
+          </Sheet>
+        );
+      }
+
+      async function openSheet(props: { keep?: boolean; busy?: boolean } = {}) {
+        await renderUi(<Held {...props} />);
+        const panel = screen.getByTestId('sheet-panel');
+        await fireEvent(panel, 'layout', { nativeEvent: { layout: { x: 0, y: 0, width: 360, height: HEIGHT } } });
+        await settle();
+        return panel;
+      }
+
+      async function pull(by: number, velocityY: number, { release = true } = {}) {
+        const finger = createGestureController<{ translationY: number; velocityY: number }>('sheet-pull');
+        await act(async () => {
+          finger.begin();
+          finger.activate({ translationY: 0, velocityY: 0 });
+          finger.update({ translationY: by, velocityY });
+        });
+        await nextFrame();
+        if (release) await act(async () => finger.end({ translationY: by, velocityY }));
+      }
+
+      it('follows the finger one to one, and the dimming follows the sheet', async () => {
+        const panel = await openSheet();
+        await pull(100, 0, { release: false });
+        expect(translateYOf(panel)).toBeCloseTo(100, 3);
+        expect(opacityOf(screen.getByTestId('sheet-backdrop'))).toBeCloseTo(tokens.opacity.scrim * 0.75, 3);
+      });
+
+      it('gives less and less when it is pulled up past its place', async () => {
+        const panel = await openSheet();
+        await pull(-200, 0, { release: false });
+        expect(translateYOf(panel)).toBeLessThan(0);
+        expect(translateYOf(panel)).toBeGreaterThan(-tokens.touch * 2);
+      });
+
+      it('goes back when it is let go of near its place', async () => {
+        const panel = await openSheet();
+        await pull(60, 0);
+        await settle();
+        expect(translateYOf(panel)).toBeCloseTo(0, 1);
+        expect(screen.getByText('Inside the sheet')).toBeOnTheScreen();
+      });
+
+      it('closes on a short quick flick, and on a long slow pull', async () => {
+        await openSheet();
+        await pull(40, 1500);
+        await settle();
+        expect(screen.queryByText('Inside the sheet')).toBeNull();
+        await screen.unmount();
+
+        await openSheet();
+        await pull(300, 0);
+        await settle();
+        expect(screen.queryByText('Inside the sheet')).toBeNull();
+      });
+
+      it('comes back when the screen keeps it open', async () => {
+        const panel = await openSheet({ keep: true });
+        await pull(300, 1500);
+        await settle();
+        await settle();
+        expect(translateYOf(panel)).toBeCloseTo(0, 1);
+      });
+
+      it('cannot be pulled while it is busy', async () => {
+        const panel = await openSheet({ busy: true });
+        await pull(300, 1500);
+        await settle();
+        expect(translateYOf(panel)).toBeCloseTo(0, 1);
+      });
+
+      it('is gone at once with reduce motion when it is let go of', async () => {
+        mockReducedMotion = true;
+        await openSheet();
+        await pull(300, 0);
+        await nextFrame();
+        expect(screen.queryByText('Inside the sheet')).toBeNull();
+      });
     });
 
     it('slides away before it is removed', async () => {

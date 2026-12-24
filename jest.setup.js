@@ -7,6 +7,13 @@ require('@testing-library/react-native').configure({ asyncUtilTimeout: 5_000 });
 // Gestures: stand-ins for the native half, so tests can drive them with gesture-handler's own
 // jest-utils (createGestureController with the gesture's testID).
 require('react-native-gesture-handler/jestSetup');
+// That setup leaves out one step of the native half, which cannot run under Jest and throws.
+jest.mock('./node_modules/react-native-gesture-handler/src/handlers/gestures/installUIRuntimeBindings', () => ({
+  installUIRuntimeBindings: () => undefined,
+}));
+jest.mock('./node_modules/react-native-gesture-handler/lib/module/handlers/gestures/installUIRuntimeBindings', () => ({
+  installUIRuntimeBindings: () => undefined,
+}));
 
 // React Native's test preset says the phone's font size is 2 (200%), which would put every screen in
 // its large-text layout. Tests start from an untouched phone; one about big text sets it itself.
