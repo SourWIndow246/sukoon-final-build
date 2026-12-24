@@ -22,10 +22,10 @@ const f = (n: number) => String(Math.round(n * 10) / 10);
 const g = (n: number) => String(Math.round(n * 100) / 100);
 
 /** A small leaf: its stem at (x, y), `length` long, pointing `angle` degrees clockwise from up. */
-export function leaf(x: number, y: number, length: number, angle = 0, width = 0.36): string {
+export function leaf(x: number, y: number, length: number, angle = 0, width = 0.36, round = g): string {
   const r = (angle * Math.PI) / 180;
   const p = (u: number, v: number) =>
-    `${g(x + u * Math.cos(r) + v * Math.sin(r))} ${g(y + u * Math.sin(r) - v * Math.cos(r))}`;
+    `${round(x + u * Math.cos(r) + v * Math.sin(r))} ${round(y + u * Math.sin(r) - v * Math.cos(r))}`;
   const k = length * width;
   return (
     `M${p(0, 0)}C${p(-k * 1.25, length * 0.18)} ${p(-k, length * 0.72)} ${p(0, length)}` +
@@ -61,6 +61,7 @@ export function foliageMass(clumps: readonly (readonly [number, number, number])
         size * (0.75 + random() * 1.05),
         angle + (random() - 0.5) * 95,
         0.38 + random() * 0.1,
+        f,
       );
     }
   }
@@ -87,6 +88,7 @@ export function dapple(
         size * (0.8 + random() * 0.7),
         random() * 300 - 150,
         0.42,
+        f,
       );
     }
   }

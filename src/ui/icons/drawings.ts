@@ -230,8 +230,8 @@ export const DRAWINGS = {
     solid: disc(16, 16, 3.4),
   },
   fit: {
-    line: 'M4.5 11.5v-7h7M20.5 4.5h7v7M27.5 20.5v7h-7M11.5 27.5h-7v-7M16 23v-6',
-    solid: disc(16, 13.5, 4.6),
+    line: 'M4.5 11.5v-7h7M20.5 4.5h7v7M27.5 20.5v7h-7M11.5 27.5h-7v-7M16 23v-6M13 23h6',
+    solid: disc(16, 13, 4.8),
   },
   search: { line: 'M22 13.5a8.5 8.5 0 1 1-17 0 8.5 8.5 0 0 1 17 0ZM20 20l7.5 7.5' },
   zoomIn: {
