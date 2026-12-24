@@ -5,7 +5,7 @@
 import { randomUUID } from 'expo-crypto';
 
 import { ADULT_AGE, AGE_MAX, ageFromBirth, dayOf, isBornOn, MONTHS_SHOWN_UNDER } from './age';
-import { birthParentIds, createsCycle, PARENTS_MAX } from './family';
+import { birthParentIds, createsCycle, PARENTS_MAX, STEP_PARENTS_MAX } from './family';
 import { pick } from './language';
 import type { Gender, Lang, Member, MemberKind, ParentKind } from './types';
 
@@ -15,7 +15,7 @@ export const ALLERGY_SUGGESTIONS = ['Penicillin', 'Sulfa', 'Peanuts', 'Dust', 'L
 
 /** Conditions that can run in a family. Stored as written here; the screen capitalises them. */
 // The list lives with the bloodline rules, which read conditions against it.
-export { FAMILY_FLAGS, PARENTS_MAX } from './family';
+export { FAMILY_FLAGS, PARENTS_MAX, STEP_PARENTS_MAX } from './family';
 
 export const BLOOD_GROUPS = ['A+', 'A−', 'B+', 'B−', 'AB+', 'AB−', 'O+', 'O−'];
 
@@ -39,8 +39,6 @@ export const QUICK_RELATIONS = [
 ];
 
 const NAME_MAX = 40;
-/** Step and adoptive parents, besides the two by birth. */
-export const STEP_PARENTS_MAX = 2;
 
 const nameRequired = (lang: Lang) => pick(lang, 'Please enter a name', 'कृपया नाम लिखें', 'Naam likhiye');
 const nameTooLong = (lang: Lang) =>
@@ -59,12 +57,33 @@ export function defaultKind(age: number | undefined): MemberKind {
 }
 
 /**
- * Adult or child while a form is open. A tapped chip always wins. Until one is tapped, an age that
- * crosses 18 (12 corrected to 45, or a child who has grown up) takes the kind with it; otherwise what
- * was saved stays.
+ * How old the form says they are on `today`, and the birth date that goes with it. The form may be
+ * half filled, so there may be no age yet. Saving and the Adult / Child chip both go by this.
  */
-export function kindFor(form: Partial<Member>, existing: Member | undefined, touched: boolean): MemberKind {
-  const age = form.age ?? (form.ageMonths === undefined ? undefined : Math.floor(form.ageMonths / 12));
+function ageGiven(f: Partial<Member>, existing: Member | undefined, today: string): Partial<Pick<Member, 'age' | 'ageMonths'>> & Pick<Member, 'bornOn'> {
+  const passedAway = f.passedAway ?? existing?.passedAway ?? false;
+  let bornOn = f.bornOn === undefined ? (existing?.bornOn ?? null) : f.bornOn;
+  let ageMonths = f.ageMonths;
+  // An age or months typed over the ones shown are what the person means now: a birth date or months
+  // left from before would only undo it.
+  if (existing !== undefined && !passedAway) {
+    const ageTyped = f.age !== undefined && f.age !== existing.age;
+    const monthsTyped = ageMonths !== undefined && ageMonths !== existing.ageMonths;
+    if ((ageTyped || monthsTyped) && bornOn === existing.bornOn) bornOn = null;
+    if (ageTyped && !monthsTyped) ageMonths = undefined;
+  }
+  if (bornOn !== null && !passedAway && isBornOn(bornOn, today)) return { ...ageFromBirth(bornOn, today), bornOn };
+  if (ageMonths !== undefined) return { age: Math.floor(ageMonths / 12), ageMonths, bornOn };
+  return { ...(f.age !== undefined && { age: f.age }), bornOn };
+}
+
+/**
+ * Adult or child while a form is open. A tapped chip always wins. Until one is tapped, an age, months
+ * or birth date that crosses 18 (12 corrected to 45, or a child who has grown up) takes the kind with
+ * it; otherwise what was saved stays.
+ */
+export function kindFor(form: Partial<Member>, existing: Member | undefined, touched: boolean, now: Date = new Date()): MemberKind {
+  const { age } = ageGiven(form, existing, dayOf(now));
   if (touched && form.kind !== undefined) return form.kind;
   if (existing === undefined || (age !== undefined && defaultKind(age) !== defaultKind(existing.age))) return defaultKind(age);
   return form.kind ?? existing.kind;
@@ -158,20 +177,10 @@ const measure = (value: number | undefined): number | undefined =>
 /** How old the form says they are, and what that is known from. */
 function ageFrom(f: Partial<Member>, existing: Member | undefined, today: string): Pick<Member, 'age' | 'ageMonths' | 'bornOn' | 'ageNotedOn'> {
   const passedAway = f.passedAway ?? existing?.passedAway ?? false;
-  let bornOn = f.bornOn === undefined ? (existing?.bornOn ?? null) : f.bornOn;
-  let ageMonths = f.ageMonths;
-  // An age typed over the one shown is what the person means now: a birth date or months left from
-  // before would only undo it.
-  if (existing !== undefined && f.age !== undefined && f.age !== existing.age && !passedAway) {
-    if (bornOn === existing.bornOn) bornOn = null;
-    if (ageMonths === existing.ageMonths) ageMonths = undefined;
-  }
-  let given: Pick<Member, 'age' | 'ageMonths'>;
-  if (bornOn !== null && !passedAway) given = ageFromBirth(bornOn, today);
-  else if (ageMonths !== undefined) given = { age: Math.floor(ageMonths / 12), ageMonths };
-  else given = { age: f.age as number }; // validateBasics has made sure it is a whole number
-  const same = existing !== undefined && given.age === existing.age && given.ageMonths === existing.ageMonths && passedAway === existing.passedAway;
-  return { ...given, bornOn, ageNotedOn: same ? existing.ageNotedOn : today };
+  const given = ageGiven(f, existing, today);
+  const age = given.age as number; // validateBasics has made sure there is one
+  const same = existing !== undefined && age === existing.age && given.ageMonths === existing.ageMonths && passedAway === existing.passedAway;
+  return { ...given, age, ageNotedOn: same ? existing.ageNotedOn : today };
 }
 
 /** The parents to save, each once and in order: two by birth and two step parents at most, with their kinds. */
@@ -235,12 +244,19 @@ export function toMember(
 
 /**
  * Who can be picked as a parent of the member being edited (`undefined` for someone new): everyone
- * except the member themself and anyone whose link would make a loop, such as their own child.
+ * except the member themself, their husband or wife (`partnerIds`: pass the ones picked in the form,
+ * or the saved ones are used) and anyone whose link would make a loop, such as their own child.
  */
-export function parentChoices(memberId: string | undefined, members: Member[]): Member[] {
+export function parentChoices(
+  memberId: string | undefined,
+  members: Member[],
+  partnerIds: string[] = members.find((m) => m.id === memberId)?.partnerIds ?? [],
+): Member[] {
   return members.filter(
     (candidate) =>
-      candidate.id !== memberId && (memberId === undefined || !createsCycle(memberId, candidate.id, members)),
+      candidate.id !== memberId &&
+      !partnerIds.includes(candidate.id) &&
+      (memberId === undefined || !createsCycle(memberId, candidate.id, members)),
   );
 }
 
@@ -262,14 +278,15 @@ function linesUp(id: string, members: Member[], up: (m: Member) => string[]): Ma
 /**
  * Who can be picked as a partner of the member being edited (`undefined` for someone new): everyone
  * except themself, anyone above or below them (step parents too), brothers and sisters, and aunts,
- * uncles, nephews and nieces by birth. It catches a wrong tap; cousins are offered.
+ * uncles, nephews and nieces by birth. It catches a wrong tap; cousins are offered. Pass the parents
+ * picked in the form as `parentIds` and they are left out too.
  */
-export function partnerChoices(memberId: string | undefined, members: Member[]): Member[] {
-  if (memberId === undefined) return members;
+export function partnerChoices(memberId: string | undefined, members: Member[], parentIds: string[] = []): Member[] {
+  if (memberId === undefined) return members.filter((candidate) => !parentIds.includes(candidate.id));
   const mine = linesUp(memberId, members, birthParentIds);
   const above = linesUp(memberId, members, (m) => m.parentIds);
   return members.filter((candidate) => {
-    if (above.has(candidate.id) || linesUp(candidate.id, members, (m) => m.parentIds).has(memberId)) return false;
+    if (parentIds.includes(candidate.id) || above.has(candidate.id) || linesUp(candidate.id, members, (m) => m.parentIds).has(memberId)) return false;
     const theirs = linesUp(candidate.id, members, birthParentIds);
     return ![...theirs].some(([id, depth]) => mine.has(id) && Math.min(depth, mine.get(id) as number) <= 1);
   });

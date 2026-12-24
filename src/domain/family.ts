@@ -6,6 +6,8 @@ import type { Member } from './types';
 
 /** A person has at most two parents by birth. */
 export const PARENTS_MAX = 2;
+/** Step and adoptive parents, besides the two by birth. */
+export const STEP_PARENTS_MAX = 2;
 
 /** The conditions asked about as running in the family. */
 export const FAMILY_FLAGS = ['diabetes', 'hypertension', 'heart disease', 'thyroid', 'cancer', 'mental health'];

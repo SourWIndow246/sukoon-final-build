@@ -345,6 +345,13 @@ describe('parentChoices', () => {
   it('still offers a grandparent and an unrelated adult to a child', () => {
     expect(idsOf(parentChoices('aarav', family))).toEqual(['grandma', 'papa', 'mummy']);
   });
+
+  it('leaves out a husband or wife, saved or just picked in the form', () => {
+    const couple = [grandma, { ...papa, partnerIds: ['mummy'] }, aarav, { ...mummy, partnerIds: ['papa'] }];
+    expect(idsOf(parentChoices('papa', couple))).toEqual(['grandma']);
+    expect(idsOf(parentChoices('papa', couple, []))).toEqual(['grandma', 'mummy']);
+    expect(idsOf(parentChoices(undefined, family, ['mummy']))).toEqual(['grandma', 'papa', 'aarav']);
+  });
 });
 
 // Final review M3: with no chip tapped the gender used to become "Other", which the doctor's PDF then
@@ -400,6 +407,14 @@ describe('birth dates and months', () => {
     expect(saved).not.toHaveProperty('ageMonths');
   });
 
+  it('goes by months typed by hand over the birth date from before', () => {
+    const baby = member({ id: 't', age: 0, ageMonths: 6, bornOn: '2026-04', kind: 'Child' });
+    expect(toMember({ ...baby, ageMonths: 5 }, baby, deps)).toMatchObject({ age: 0, ageMonths: 5, bornOn: null, ageNotedOn: '2026-10-29' });
+    // Nothing typed, or a birth date corrected: the birth date is what counts.
+    expect(toMember({ ...baby, name: 'Tara' }, baby, deps)).toMatchObject({ ageMonths: 5, bornOn: '2026-04' });
+    expect(toMember({ ...baby, bornOn: '2026-07-01' }, baby, deps)).toMatchObject({ ageMonths: 3, bornOn: '2026-07-01' });
+  });
+
   it('notes a new day only when the age was changed', () => {
     const papa = member({ id: 'papa', age: 62, ageNotedOn: '2026-01-01' });
     expect(toMember({ ...papa, name: 'Papaji' }, papa, deps).ageNotedOn).toBe('2026-01-01');
@@ -442,6 +457,35 @@ describe('kindFor', () => {
     expect(kindFor({ ageMonths: 5 }, undefined, false)).toBe('Child');
     expect(kindFor({ age: 7, kind: 'Adult' }, undefined, true)).toBe('Adult');
   });
+
+  const now = new Date(2026, 9, 29);
+
+  it('goes by the birth date of someone new', () => {
+    expect(kindFor({ name: 'Aarav', bornOn: '2020-05' }, undefined, false, now)).toBe('Child');
+    expect(kindFor({ name: 'Isha', bornOn: '2005-03-10' }, undefined, false, now)).toBe('Adult');
+    // The day they turn 18, and the day before.
+    expect(kindFor({ bornOn: '2008-10-29' }, undefined, false, now)).toBe('Adult');
+    expect(kindFor({ bornOn: '2008-10-30' }, undefined, false, now)).toBe('Child');
+  });
+
+  it('follows a birth date corrected across 18, whether the age field is blank or still shows the old age', () => {
+    const adult = member({ id: 'a', age: 45, kind: 'Adult' });
+    expect(kindFor({ ...adult, bornOn: '2020-05' }, adult, false, now)).toBe('Child');
+    expect(kindFor({ ...adult, age: undefined, bornOn: '2020-05' }, adult, false, now)).toBe('Child');
+    expect(kindFor({ ...adult, bornOn: '2020-05' }, adult, true, now)).toBe('Adult');
+    expect(kindFor({ ...boy, bornOn: '1981' }, boy, false, now)).toBe('Adult');
+  });
+
+  it('goes by an age typed over a saved birth date, as saving does', () => {
+    const born = member({ id: 'b', age: 45, bornOn: '1981-01-01', kind: 'Adult' });
+    expect(kindFor({ ...born, age: 7 }, born, false, now)).toBe('Child');
+  });
+
+  it('is not put off by a birth date that is half typed, or by one of someone who has died', () => {
+    expect(kindFor({ bornOn: '20' }, undefined, false, now)).toBe('Adult');
+    expect(kindFor({ age: 7, bornOn: '2020-' }, undefined, false, now)).toBe('Child');
+    expect(kindFor({ age: 9, bornOn: '1930', passedAway: true }, undefined, false, now)).toBe('Child');
+  });
 });
 
 describe('partnerChoices', () => {
@@ -469,5 +513,10 @@ describe('partnerChoices', () => {
 
   it('offers everyone to a new member', () => {
     expect(partnerChoices(undefined, family)).toHaveLength(6);
+  });
+
+  it('leaves out a parent just picked in the form', () => {
+    expect(idsOf(partnerChoices(undefined, family, ['dada']))).not.toContain('dada');
+    expect(idsOf(partnerChoices('mummy', family, ['ravi']))).toEqual(['dada', 'papa', 'bua']);
   });
 });

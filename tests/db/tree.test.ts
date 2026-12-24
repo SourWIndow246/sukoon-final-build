@@ -6,8 +6,12 @@ import type { OpenDb } from '../../src/db/Db';
 import { getMember, linkParent, linkPartners, listMembers, removeMember, saveMember, removeParentLink, unlinkPartners } from '../../src/db/members';
 import { migrate } from '../../src/db/migrations';
 import { getSetting, setSetting } from '../../src/db/settings';
+import { toMember } from '../../src/domain/memberForm';
 import { member } from './fixtures';
 import { createTestDb } from './testDb';
+
+// The native module behind randomUUID does not exist under Jest.
+jest.mock('expo-crypto', () => ({ randomUUID: () => 'from-expo-crypto' }));
 
 let db: OpenDb;
 
@@ -72,6 +76,18 @@ describe('linkPartners / unlinkPartners', () => {
 
     await expect(linkPartners(db, 'papa', 'papa')).rejects.toThrow();
     await expect(linkPartners(db, 'papa', 'nobody')).rejects.toThrow();
+    expect(await couples()).toEqual([]);
+  });
+
+  it('refuses a parent or grandparent as a partner, from either side', async () => {
+    await save('dadi');
+    await saveMember(db, member({ id: 'papa', parentIds: ['dadi'], parentKinds: { dadi: 'step' } }));
+    await saveMember(db, member({ id: 'kid', parentIds: ['papa'] }));
+
+    await expect(linkPartners(db, 'kid', 'papa')).rejects.toThrow();
+    await expect(linkPartners(db, 'papa', 'kid')).rejects.toThrow();
+    await expect(linkPartners(db, 'papa', 'dadi')).rejects.toThrow();
+    await expect(linkPartners(db, 'dadi', 'kid')).rejects.toThrow();
     expect(await couples()).toEqual([]);
   });
 });
@@ -149,6 +165,29 @@ describe('parents by birth and step parents', () => {
 
     await linkParent(db, 'kid', 'other', 'step');
     expect((await getMember(db, 'kid'))?.parentIds).toEqual(['mummy', 'papa', 'other']);
+  });
+
+  it('refuses a husband or wife as a parent', async () => {
+    await save('papa', 'mummy');
+    await linkPartners(db, 'papa', 'mummy');
+
+    await expect(linkParent(db, 'papa', 'mummy')).rejects.toThrow();
+    await expect(linkParent(db, 'mummy', 'papa', 'step')).rejects.toThrow();
+    expect((await listMembers(db)).map((m) => m.parentIds)).toEqual([[], []]);
+  });
+
+  // The form keeps two step parents at most, so a third linked here would be lost at the next edit.
+  it('refuses a third step parent, so an edit of something else never drops one', async () => {
+    await save('kid', 'one', 'two', 'three');
+    await linkParent(db, 'kid', 'one', 'step');
+    await linkParent(db, 'kid', 'two', 'step');
+    await expect(linkParent(db, 'kid', 'three', 'step')).rejects.toThrow();
+    await linkParent(db, 'kid', 'two', 'step'); // again: still one of the two
+
+    const kid = await getMember(db, 'kid');
+    await saveMember(db, toMember({ ...kid!, weightKg: 20 }, kid!));
+
+    expect(await getMember(db, 'kid')).toMatchObject({ weightKg: 20, parentIds: ['one', 'two'], parentKinds: { one: 'step', two: 'step' } });
   });
 });
 
@@ -253,5 +292,19 @@ describe('ages that move on', () => {
     const people = await listMembers(db, day(2028, 1, 1));
 
     expect(people.map((m) => m.kind)).toEqual(['Adult', 'Child']);
+  });
+
+  it('keeps someone who has turned 18 a child when the family marks them so', async () => {
+    await saveMember(db, member({ id: 'kabir', age: 17, kind: 'Child', ageNotedOn: '2024-12-24' }));
+    const kabir = await getMember(db, 'kabir', day(2026, 12, 24));
+    expect(kabir).toMatchObject({ age: 19, kind: 'Adult' });
+
+    await saveMember(db, { ...kabir!, kind: 'Child' }, day(2026, 12, 24));
+
+    expect(await getMember(db, 'kabir', day(2026, 12, 24))).toMatchObject({ age: 19, kind: 'Child', ageNotedOn: '2026-12-24' });
+    // Another edit later does not start the count again.
+    const later = await getMember(db, 'kabir', day(2027, 6, 1));
+    await saveMember(db, { ...later!, name: 'Kabir' }, day(2027, 6, 1));
+    expect(await getMember(db, 'kabir', day(2027, 12, 24))).toMatchObject({ name: 'Kabir', age: 20, kind: 'Child' });
   });
 });

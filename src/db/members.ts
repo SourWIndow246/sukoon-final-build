@@ -4,7 +4,7 @@
 
 import type { Db } from './Db';
 import { ADULT_AGE, currentAge, dayOf } from '../domain/age';
-import { createsCycle, PARENTS_MAX } from '../domain/family';
+import { createsCycle, PARENTS_MAX, STEP_PARENTS_MAX } from '../domain/family';
 import type { Gender, Member, MemberKind, ParentKind } from '../domain/types';
 
 type MemberRow = {
@@ -125,11 +125,13 @@ export async function getMember(db: Db, id: string, now: Date = new Date()): Pro
 /**
  * The age to store, with the day it counts from. A member in hand carries the age they are today, so
  * storing that beside the old day would count the years since twice: while the age has not been
- * changed, what was stored stays as it is.
+ * changed, what was stored stays as it is. One exception: someone who has turned 18 since and is
+ * marked as a child after all is stored at the age they are now, or they would be read as grown up again.
  */
 function agePair(m: Member, saved: MemberRow | null, today: string): { age: number; ageMonths: number | null; notedOn: string } {
   const given = { age: m.age, ageMonths: m.ageMonths ?? null };
   if (saved === null || saved.age_noted_on !== m.ageNotedOn) return { ...given, notedOn: m.ageNotedOn ?? today };
+  if (m.kind === 'Child' && saved.age < ADULT_AGE && m.age >= ADULT_AGE) return { ...given, notedOn: today };
   const shown = ageOf(saved, today);
   const same =
     saved.age_noted_on !== null &&
@@ -208,11 +210,16 @@ async function mustExist(db: Db, ids: string[]): Promise<void> {
   }
 }
 
-/** Link two people as husband and wife, or partners. It shows on both; linking them again changes nothing. */
+/**
+ * Link two people as husband and wife, or partners. It shows on both; linking them again changes
+ * nothing. Throws for someone and their own parent or anyone further up, step parents too.
+ */
 export async function linkPartners(db: Db, a: string, b: string): Promise<void> {
   if (a === b) throw new Error('A person cannot be their own partner.');
   await db.tx(async () => {
     await mustExist(db, [a, b]);
+    const members = await listMembers(db);
+    if (createsCycle(a, b, members) || createsCycle(b, a, members)) throw new Error('A parent and their child cannot be partners.');
     await db.run('INSERT OR IGNORE INTO member_partners (a_id, b_id) VALUES (?, ?)', coupleKey(a, b));
   });
 }
@@ -224,8 +231,8 @@ export async function unlinkPartners(db: Db, a: string, b: string): Promise<void
 
 /**
  * Link one parent to a child, or change what kind of parent they are, leaving the child's other
- * parents as they are. Throws, and changes nothing, for a loop (someone their own ancestor), a third
- * parent by birth, or a person who is not in the family.
+ * parents as they are. Throws, and changes nothing, for a loop (someone their own ancestor), their
+ * husband or wife, a third parent by birth, a third step parent, or a person who is not in the family.
  */
 export async function linkParent(db: Db, childId: string, parentId: string, kind: ParentKind = 'birth'): Promise<void> {
   await db.tx(async () => {
@@ -233,8 +240,11 @@ export async function linkParent(db: Db, childId: string, parentId: string, kind
     const members = await listMembers(db);
     if (createsCycle(childId, parentId, members)) throw new Error('Someone cannot be their own ancestor.');
     const child = members.find((m) => m.id === childId) as Member;
-    const byBirth = child.parentIds.filter((id) => id !== parentId && child.parentKinds[id] === 'birth');
-    if (kind === 'birth' && byBirth.length >= PARENTS_MAX) throw new Error('This person already has two parents by birth.');
+    if (child.partnerIds.includes(parentId)) throw new Error('A partner cannot also be a parent.');
+    const sameKind = child.parentIds.filter((id) => id !== parentId && child.parentKinds[id] === kind);
+    if (sameKind.length >= (kind === 'birth' ? PARENTS_MAX : STEP_PARENTS_MAX)) {
+      throw new Error(kind === 'birth' ? 'This person already has two parents by birth.' : 'This person already has two step parents.');
+    }
     await db.run(
       `INSERT INTO member_parents (child_id, parent_id, kind) VALUES (?, ?, ?)
        ON CONFLICT(child_id, parent_id) DO UPDATE SET kind = excluded.kind`,
