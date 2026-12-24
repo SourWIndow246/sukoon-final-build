@@ -26,6 +26,7 @@ import {
   changeLastAnswer,
   chooseAboveFirst,
   listeningSub,
+  readOnlyInMemory,
   readOnlyNote,
   startNewCheckin,
   stillReplying,
@@ -127,6 +128,8 @@ export function ChatThread({ chat, onOpenResult, onStartNew, onReport, onVoiceSt
   const { status, lang, error, busy, answered, expected, checkinId, kind } = chat;
   const red = chat.result?.light === 'red';
   const readonly = status === 'readonly';
+  // Someone who has died: nothing new begins about them.
+  const remembered = chat.member?.passedAway === true ? chat.member : null;
 
   // The answer that was tapped. The chat takes the options away as soon as it has one, so they are kept
   // here for a moment: the chosen one lit, the others faded. What comes after it is drawn once that has
@@ -347,7 +350,7 @@ export function ChatThread({ chat, onOpenResult, onStartNew, onReport, onVoiceSt
               busy={busy}
               unsaved={chat.unsaved}
               onOpenResult={() => onOpenResult(checkinId)}
-              onStartNew={onStartNew}
+              onStartNew={remembered === null ? onStartNew : undefined}
               onSaveAgain={() => void chat.retry()}
             />
           </View>
@@ -355,8 +358,10 @@ export function ChatThread({ chat, onOpenResult, onStartNew, onReport, onVoiceSt
         {voiceNote === null ? null : <VoiceNoteCard note={voiceNote} lang={lang} />}
         {readonly ? (
           <View style={styles.readonly} testID="read-only">
-            <Text>{readOnlyNote(lang)}</Text>
-            <Button label={startNewCheckin(lang)} icon={PlusIcon} loading={busy} onPress={onStartNew} />
+            <Text>{remembered === null ? readOnlyNote(lang) : readOnlyInMemory(lang, remembered.name)}</Text>
+            {remembered === null ? (
+              <Button label={startNewCheckin(lang)} icon={PlusIcon} loading={busy} onPress={onStartNew} />
+            ) : null}
           </View>
         ) : null}
         {kind === 'ai' && onReport !== undefined && lastKey !== -1 && !waiting ? (

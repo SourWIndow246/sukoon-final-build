@@ -2069,6 +2069,21 @@ describe('opening one check-in from History', () => {
     expect(result.current).toMatchObject({ status: 'chatting', kind: 'practice' });
   });
 
+  it('about someone who has died can be read, and nothing more is said or begun', async () => {
+    await leaveOpen('older', [['back pain', firstQuestion.message]]);
+    await saveMember(db, member({ id: 'papa', name: 'Papa', passedAway: true }));
+
+    const result = await openOne('older', fakeEngine(firstQuestion));
+    expect(result.current).toMatchObject({ status: 'readonly', checkinId: 'older', options: [], canUndo: false });
+    expect(await say(result, 'more')).toBe(false);
+    await act(async () => {
+      await result.current.startNew();
+    });
+
+    expect(result.current).toMatchObject({ status: 'readonly', checkinId: 'older' });
+    expect(await db.all('SELECT id FROM checkins', [])).toHaveLength(1);
+  });
+
   it("ignores an id that is someone else's", async () => {
     await saveMember(db, member({ id: 'mummy', name: 'Mummy' }));
     await startCheckin(db, 'mummy', true, { newId: () => 'hers', now: () => new Date().toISOString() });

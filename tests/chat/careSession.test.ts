@@ -595,6 +595,42 @@ describe('openCheckin', () => {
   });
 });
 
+describe('openCheckin about someone who has died', () => {
+  const open = (checkinId?: string) => {
+    const makeEngine = jest.fn((): CareEngine => new PracticeEngine());
+    return openCheckin(db, 'papa', makeEngine, 'practice', async () => HOT, checkinId);
+  };
+  const leave = async (id: string, startedAt: string, text: string) => {
+    await startCheckin(db, 'papa', true, { newId: () => id, now: () => startedAt });
+    await addMessage(db, id, { role: 'assistant', text: 'What is wrong?' });
+    await addMessage(db, id, { role: 'user', text });
+  };
+  const count = async () => (await db.all('SELECT id FROM checkins', [])).length;
+
+  beforeEach(async () => {
+    await leave('older', '2026-10-01T10:00:00.000Z', 'back pain');
+    await leave('newer', '2026-10-20T10:00:00.000Z', 'a cough');
+    await saveMember(db, { ...papa, passedAway: true });
+  });
+
+  it('gives the one asked for, or else the one last left open, to be read only', async () => {
+    expect(await open('older')).toMatchObject({ kind: 'read', session: { checkinId: 'older' } });
+    expect(await open()).toMatchObject({ kind: 'read', session: { checkinId: 'newer' } });
+    expect(await count()).toBe(2);
+  });
+
+  it('shows a finished one with its result', async () => {
+    await finishCheckin(db, 'older', suggestion('green'));
+    expect(await open('older')).toMatchObject({ kind: 'read', session: { turn: { result: { light: 'green' } } } });
+  });
+
+  it('begins nothing when there is nothing to read', async () => {
+    await db.run('DELETE FROM checkins', []);
+    expect(await open()).toEqual({ kind: 'missing' });
+    expect(await count()).toBe(0);
+  });
+});
+
 describe('smart (AI) check-ins', () => {
   const ask = (message: string, options: string[] = []): ModelTurn => ({ message, options, done: false });
 

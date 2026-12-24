@@ -78,7 +78,10 @@ export type Opening =
   | { kind: 'missing' }
   | { kind: 'ask'; offer: ResumeOffer }
   | { kind: 'ready'; session: OpenSession }
-  /** A smart check-in that was asked for by id but may not be carried on now: it can only be read. */
+  /**
+   * It can only be read: a smart check-in that was asked for by id but may not be carried on now, or one
+   * about somebody who has died.
+   */
   | { kind: 'read'; session: OpenSession };
 
 /**
@@ -544,6 +547,9 @@ export async function carryOnInPractice(
  * `checkinId` asks for one check-in in particular (a row in History). It is offered if it is this
  * member's and still open; a smart one that may not be carried on comes back to be read only, and one
  * that has meanwhile ended comes back with its result. Otherwise it is as if none was asked for.
+ *
+ * Nothing is begun or carried on about someone who has died: what was said can be read, the one asked for
+ * or else the one last left open, and with neither there is no chat to open ('missing').
  * `appLanguage` is what the app is speaking, for an account with no language saved.
  */
 export async function openCheckin(
@@ -562,10 +568,14 @@ export async function openCheckin(
   const begin = async () =>
     beginCheckin(db, member, makeEngine(newKind), newKind, startLanguage, await weatherNow());
 
-  const wanted = checkinId === undefined ? null : await getCheckin(db, checkinId);
-  if (wanted !== null && wanted.memberId === memberId) {
+  const asked = checkinId === undefined ? null : await getCheckin(db, checkinId);
+  const theirs = asked !== null && asked.memberId === memberId ? asked : null;
+  const wanted = theirs ?? (member.passedAway ? await unfinishedFor(db, memberId) : null);
+  if (wanted === null && member.passedAway) return { kind: 'missing' };
+  if (wanted !== null) {
     const stored = await messagesFor(db, wanted.id);
     const read = () => storedSession(member, wanted, stored, startLanguage, makeEngine('practice'));
+    if (member.passedAway) return { kind: 'read', session: read() };
     if (wanted.endedAt !== null) return { kind: 'ready', session: read() };
     if (stored.some((message) => message.role === 'user')) {
       if (kindOf(wanted) === 'ai' && newKind !== 'ai') return { kind: 'read', session: read() };

@@ -4,8 +4,8 @@ import { useRouter } from 'expo-router';
 import type { Checkin } from '../../db/checkins';
 import { lightLabel } from '../../domain/lightWords';
 import { timeAgo } from '../../domain/timeAgo';
-import type { Lang } from '../../domain/types';
-import { kindSpoken, kindTag, noneYet, opensChat, opensResult } from '../../history/historyCopy';
+import type { Lang, Member } from '../../domain/types';
+import { kindSpoken, kindTag, noneYet, opensChat, opensResult, opensToRead } from '../../history/historyCopy';
 import { Vine, VINE_COLUMN } from '../../history/Vine';
 import { useTheme } from '../../theme/ThemeProvider';
 import { tokens } from '../../theme/tokens';
@@ -22,10 +22,10 @@ const BADGE = tokens.space[5] + tokens.space[1];
 /** What the person said was wrong: the first line only, as the row has room for little more. */
 const firstLine = (complaint: string) => complaint.split('\n')[0].trim();
 
-type CheckinRowProps = { checkin: Checkin; lang: Lang; bend: boolean; last: boolean };
+type CheckinRowProps = { checkin: Checkin; passedAway: boolean; lang: Lang; bend: boolean; last: boolean };
 
 /** One check-in: its lamp on the vine, the word for it first, then what was wrong and when. */
-function CheckinRow({ checkin, lang, bend, last }: CheckinRowProps) {
+function CheckinRow({ checkin, passedAway, lang, bend, last }: CheckinRowProps) {
   const { c, icon, largeText } = useTheme();
   const router = useRouter();
   const once = useOpenOnce();
@@ -48,7 +48,7 @@ function CheckinRow({ checkin, lang, bend, last }: CheckinRowProps) {
       <PressableScale
         accessibilityRole="button"
         accessibilityLabel={[word, complaint, when, kindSpoken(practice, lang)].filter((part) => part !== '').join(', ')}
-        accessibilityHint={light === null ? opensChat(lang) : opensResult(lang)}
+        accessibilityHint={light !== null ? opensResult(lang) : passedAway ? opensToRead(lang) : opensChat(lang)}
         onPress={open}
         style={largeText ? styles.stacked : styles.row}
         testID="checkin-row"
@@ -75,14 +75,14 @@ function CheckinRow({ checkin, lang, bend, last }: CheckinRowProps) {
 
 type CheckinListProps = {
   checkins: Checkin[];
-  memberId: string;
+  member: Pick<Member, 'id' | 'passedAway'>;
   /** There are more than these. */
   more: boolean;
   lang: Lang;
 };
 
 /** The person's latest check-ins on the same vine as History, newest first, and the way to the rest. */
-export function CheckinList({ checkins, memberId, more, lang }: CheckinListProps) {
+export function CheckinList({ checkins, member, more, lang }: CheckinListProps) {
   const router = useRouter();
   const once = useOpenOnce();
   const words = personCopy(lang);
@@ -97,7 +97,14 @@ export function CheckinList({ checkins, memberId, more, lang }: CheckinListProps
       ) : (
         <View>
           {checkins.map((checkin, index) => (
-            <CheckinRow key={checkin.id} checkin={checkin} lang={lang} bend={index % 2 === 1} last={index === checkins.length - 1} />
+            <CheckinRow
+              key={checkin.id}
+              checkin={checkin}
+              passedAway={member.passedAway}
+              lang={lang}
+              bend={index % 2 === 1}
+              last={index === checkins.length - 1}
+            />
           ))}
         </View>
       )}
@@ -107,7 +114,7 @@ export function CheckinList({ checkins, memberId, more, lang }: CheckinListProps
           icon={HistoryIcon}
           variant="secondary"
           // Its own `at` each time, so History moves to this person even if it was left on another.
-          onPress={() => once(() => router.push({ pathname: '/(tabs)/history', params: { memberId, at: String(Date.now()) } }))}
+          onPress={() => once(() => router.push({ pathname: '/(tabs)/history', params: { memberId: member.id, at: String(Date.now()) } }))}
         />
       ) : null}
     </View>

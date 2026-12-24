@@ -18,7 +18,7 @@ import { doctorSaved } from './doctorCopy';
 import { firstLook } from './firstLook';
 import { screensAbout } from './leaveDeleted';
 import { loadResult } from './loadResult';
-import { finishChat, missingResult, resultLoadFailed, tryAgain, unfinishedResult } from './resultCopy';
+import { finishChat, missingResult, readChat, resultLoadFailed, tryAgain, unfinishedResult } from './resultCopy';
 
 type ResultScreenProps = {
   checkinId: string;
@@ -79,13 +79,14 @@ export function ResultScreen({ checkinId, fromHistory = false }: ResultScreenPro
   if (result.status === 'missing') return <ResultProblem title={missingResult(appLang)} lang={appLang} onBack={close} />;
 
   if (result.status === 'unfinished') {
-    const chat = `/chat/${encodeURIComponent(result.memberId)}?checkin=${encodeURIComponent(checkinId)}` as const;
+    const { id, passedAway } = result.member;
+    const chat = `/chat/${encodeURIComponent(id)}?checkin=${encodeURIComponent(checkinId)}` as const;
     return (
       <ResultProblem
         title={unfinishedResult(appLang)}
         lang={appLang}
-        maybeRed
-        action={{ label: finishChat(appLang), onPress: () => once(() => router.push(chat)), icon: ChatIcon }}
+        maybeRed={!passedAway}
+        action={{ label: passedAway ? readChat(appLang) : finishChat(appLang), onPress: () => once(() => router.push(chat)), icon: ChatIcon }}
         onBack={close}
       />
     );

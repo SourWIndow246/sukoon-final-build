@@ -112,6 +112,11 @@ export function finishChat(lang: Lang): string {
   return pick(lang, 'Finish the chat', 'बातचीत पूरी करें', 'Baatcheet poori karein');
 }
 
+/** In its place when the person has died: the chat opens to be read. */
+export function readChat(lang: Lang): string {
+  return pick(lang, 'Read the chat', 'बातचीत पढ़ें', 'Baatcheet padhein');
+}
+
 export function resultLoadFailed(lang: Lang): string {
   return pick(lang, 'This result could not open.', 'नतीजा नहीं खुल पाया।', 'Nateeja nahi khul paya.');
 }

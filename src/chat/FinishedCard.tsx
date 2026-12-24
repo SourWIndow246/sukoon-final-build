@@ -22,7 +22,8 @@ type FinishedCardProps = {
   /** A red that is on the screen and not on the phone yet. */
   unsaved: boolean;
   onOpenResult: () => void;
-  onStartNew: () => void;
+  /** Left out when nothing new can begin. */
+  onStartNew?: () => void;
   onSaveAgain: () => void;
 };
 
@@ -79,7 +80,9 @@ export function FinishedCard({ result, lang, busy, unsaved, onOpenResult, onStar
           </View>
         ) : null}
       </Card>
-      <Button label={startNewCheckin(lang)} icon={PlusIcon} variant="ghost" disabled={busy} onPress={onStartNew} />
+      {onStartNew === undefined ? null : (
+        <Button label={startNewCheckin(lang)} icon={PlusIcon} variant="ghost" disabled={busy} onPress={onStartNew} />
+      )}
     </Arrive>
   );
 }

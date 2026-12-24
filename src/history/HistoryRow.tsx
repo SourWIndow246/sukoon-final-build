@@ -12,7 +12,7 @@ import { LeafAvatar, LightBadge } from '../ui/art';
 import { PressableScale } from '../ui/PressableScale';
 import { Text } from '../ui/Text';
 import { Vine, VINE_COLUMN } from './Vine';
-import { deleteAction, kindSpoken, kindTag, opensChat, opensResult } from './historyCopy';
+import { deleteAction, kindSpoken, kindTag, opensChat, opensResult, opensToRead } from './historyCopy';
 import type { HistoryItem } from './loadHistory';
 
 const BADGE = tokens.space[5];
@@ -35,7 +35,8 @@ type HistoryRowProps = {
 
 /**
  * One check-in on the vine: who it was for, what was wrong and how it went. The word says how it went and
- * the lamp is only a second cue. A finished one opens its result; one never finished opens its own chat.
+ * the lamp is only a second cue. A finished one opens its result; one never finished opens its own chat, to
+ * go on with, or only to read when the person has died.
  */
 export const HistoryRow = memo(function HistoryRow({ item, now, lang, bend, last, onOpen, onDelete }: HistoryRowProps) {
   const { largeText } = useTheme();
@@ -76,7 +77,7 @@ export const HistoryRow = memo(function HistoryRow({ item, now, lang, bend, last
       <PressableScale
         accessibilityRole="button"
         accessibilityLabel={spoken}
-        accessibilityHint={checkin.light === null ? opensChat(lang) : opensResult(lang)}
+        accessibilityHint={checkin.light !== null ? opensResult(lang) : member.passedAway ? opensToRead(lang) : opensChat(lang)}
         accessibilityActions={[{ name: 'delete', label: deleteAction(lang) }]}
         onAccessibilityAction={(event) => {
           if (event.nativeEvent.actionName === 'delete') onDelete(checkin.id);

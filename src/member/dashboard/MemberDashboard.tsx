@@ -119,7 +119,7 @@ export function MemberDashboard({ data, refreshFailed, refreshing, onRetry, onBa
         {hasFamilyHistory(history) ? <FamilyHistoryBanner member={member} history={history} lang={lang} /> : null}
 
         {member.passedAway && checkins.length === 0 ? null : (
-          <CheckinList checkins={checkins} memberId={member.id} more={moreCheckins} lang={lang} />
+          <CheckinList checkins={checkins} member={member} more={moreCheckins} lang={lang} />
         )}
         <PrescriptionList prescriptions={prescriptions} member={member} lang={lang} />
         <OtherDetails member={member} lang={lang} />

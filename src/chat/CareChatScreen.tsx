@@ -217,9 +217,9 @@ export function CareChatScreen({ memberId, checkinId }: CareChatScreenProps) {
     };
     (async () => {
       if (!(await needsAiConsent(db))) return settle('open');
-      // A missing person needs no question: the chat says so.
+      // A missing person needs no question: the chat says so. Nor does one who has died: nothing is sent.
       const member = await getMember(db, memberId);
-      settle(member === null ? 'open' : 'asking');
+      settle(member === null || member.passedAway ? 'open' : 'asking');
     })().catch(() => settle('open')); // unreadable: the chat decides, and without the answer it is the practice chat
     return () => {
       alive = false;

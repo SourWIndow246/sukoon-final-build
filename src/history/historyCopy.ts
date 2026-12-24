@@ -66,6 +66,9 @@ export const kindSpoken = (practice: boolean, lang: Lang) =>
 export const opensResult = (lang: Lang) => say(lang, 'Opens the result', 'नतीजा खोलता है', 'Nateeja kholta hai');
 export const opensChat = (lang: Lang) =>
   say(lang, 'Opens the chat to finish it', 'बातचीत पूरी करने के लिए खोलता है', 'Baatcheet poori karne ke liye kholta hai');
+/** The same for an unfinished one about someone who has died, which nobody is asked to finish. */
+export const opensToRead = (lang: Lang) =>
+  say(lang, 'Opens the chat to read it', 'बातचीत पढ़ने के लिए खोलता है', 'Baatcheet padhne ke liye kholta hai');
 
 /** Under the list: holding a row is the only way to delete one that was never finished. */
 export const holdHint = (lang: Lang) =>

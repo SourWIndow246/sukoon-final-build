@@ -61,9 +61,9 @@ export type ChatMessage = {
 /**
  * `loading`: opening; `member` is there as soon as it is read, so the header can be drawn. `missing`:
  * no such family member. `failed`: could not open. `resume`: an unfinished check-in is waiting for
- * "Continue" or "Start fresh". `chatting`: a check-in is open. `readonly`: a smart check-in asked for
- * from History while the smart chat is off or resting: its messages can be read, and `startNew` is the
- * way on. It only happens when a check-in id is given to the hook.
+ * "Continue" or "Start fresh". `chatting`: a check-in is open. `readonly`: its messages can be read and
+ * nothing more. Either a smart check-in asked for from History while the smart chat is off or resting, and
+ * `startNew` is the way on; or one about someone who has died, and then there is none.
  */
 export type ChatStatus = 'loading' | 'missing' | 'failed' | 'resume' | 'chatting' | 'readonly';
 
@@ -716,7 +716,7 @@ export function useCareChat(
     () =>
       exclusive(async (runId, task) => {
         const { member } = live.current;
-        if (member === null || !(await saveWaitingRed(runId))) return;
+        if (member === null || member.passedAway || !(await saveWaitingRed(runId))) return;
         await beginAndShow(runId, task, async () => {
           // The language and the engine choice may have changed since this chat opened.
           const startLanguage = await readStartLanguage(db, appLanguageRef.current);

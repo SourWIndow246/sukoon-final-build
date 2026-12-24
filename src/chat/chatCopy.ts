@@ -104,6 +104,16 @@ export function readOnlyNote(lang: Lang): string {
   );
 }
 
+/** Under a check-in about someone who has died. */
+export function readOnlyInMemory(lang: Lang, name: string): string {
+  return pick(
+    lang,
+    `You can read this check-in here. ${name} is in our memory, so it does not go on.`,
+    `यह बातचीत यहाँ पढ़ सकते हैं। ${name} हमारी यादों में हैं, इसलिए यह आगे नहीं बढ़ेगी।`,
+    `Yeh baatcheet yahan padh sakte hain. ${name} hamari yaadon mein hain, isliye yeh aage nahi badhegi.`,
+  );
+}
+
 export function couldNotSave(lang: Lang): string {
   return pick(
     lang,
