@@ -114,8 +114,6 @@ const MIGRATIONS: string[][] = [
   ],
 ];
 
-/** The schema version this app writes. */
-export const SCHEMA_VERSION = MIGRATIONS.length;
 
 /**
  * Bring the database up to the latest schema. Safe to run on every launch: it does only
