@@ -1,13 +1,32 @@
+import * as copy from '../../src/ai/aiCopy';
 import { aiConsentBody } from '../../src/ai/aiCopy';
+import { LANGS } from '../../src/i18n/say';
 
 describe('aiConsentBody', () => {
-  it('says the conversation and the family member\'s health details go to Groq, that the name is taken out, and that it covers the whole family', () => {
-    expect(aiConsentBody()).toBe(
-      "To understand free replies, Sukoon sends the conversation and your family member's health details (age, conditions, medicines, allergies) to an AI service called Groq. We take their name out of what we send. This applies to everyone in your family; you can change it in Settings.",
-    );
+  it('says everything that is sent, to whom, that the names in the family list are taken out, and that it covers everyone', () => {
+    const body = aiConsentBody();
+    for (const sent of ['conversation', 'relation', 'age', 'gender', 'conditions', 'medicines', 'allergies', 'family history', 'last check-in', 'weather']) {
+      expect(body).toContain(sent);
+    }
+    expect(body).toContain('Names of people in your family list are taken out first');
+    expect(body).toContain("please don't type other names");
+    expect(body).toContain('everyone in your family');
   });
 
-  it('names no one: it is the same for every member, so no relation can be misread', () => {
-    expect(aiConsentBody()).not.toMatch(/Mother|Father|Self/);
+  it.each(LANGS)('names the service, and no one in the family, in %s', (lang) => {
+    expect(aiConsentBody(lang)).toContain('Groq');
+    expect(aiConsentBody(lang)).not.toMatch(/Mother|Father|Self/);
   });
+});
+
+it('every line has its own words in Hindi script', () => {
+  const lines = [
+    copy.aiResting, copy.aiCarryOn, copy.aiReport, copy.aiConsentTitle, copy.aiConsentBody,
+    copy.aiConsentAllow, copy.aiConsentDecline, copy.aiConsentDeclineNote,
+  ];
+  for (const line of lines) {
+    expect(line('Hindi')).toMatch(/[\u0900-\u097F]/);
+    expect(line('Hinglish')).not.toMatch(/[\u0900-\u097F]/);
+    expect(line('Hinglish')).not.toBe(line('English'));
+  }
 });

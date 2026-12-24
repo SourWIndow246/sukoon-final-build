@@ -2,7 +2,7 @@
 // light box before a result, the composer. The ones that follow the language of the conversation
 // are functions of it; the rest are fixed English that the product requires word for word.
 
-import { pick } from '../domain/language';
+import { pick } from '../i18n/say';
 import type { Lang } from '../domain/types';
 
 /** Shown on every practice chat, exactly as written. */
@@ -29,7 +29,7 @@ export function practiceNote(lang: Lang): string | null {
 }
 
 export function composerPlaceholder(lang: Lang): string {
-  return pick(lang, 'Tell us in your own words…', 'Apne shabdon mein batayein…', 'Apne shabdon mein batayein…');
+  return pick(lang, 'Tell us in your own words…', 'अपने शब्दों में बताएँ…', 'Apne shabdon mein batayein…');
 }
 
 /** Read out for the typing dots while Sukoon's reply is on its way. */
@@ -70,5 +70,94 @@ export function seeFullResult(lang: Lang): string {
 
 /** The finished card's fresh start. */
 export function startNewCheckin(lang: Lang): string {
-  return pick(lang, 'Start a new check-in', 'नई जाँच शुरू करें', 'Nayi jaanch shuru karein');
+  return pick(lang, 'Start a new check-in', 'नई बातचीत शुरू करें', 'Nayi baatcheet shuru karein');
+}
+
+/** Beside a question in the practice chat: take back the answer before it. */
+export function changeLastAnswer(lang: Lang): string {
+  return pick(lang, 'Change my last answer', 'पिछला जवाब बदलें', 'Pichhla jawab badlein');
+}
+
+/** Under a red result that could not be saved, with a "Try again" button. */
+export function notSavedYet(lang: Lang): string {
+  return pick(
+    lang,
+    'This result is not saved on the phone yet.',
+    'यह नतीजा अभी फ़ोन में सेव नहीं हुआ है।',
+    'Yeh nateeja abhi phone mein save nahi hua hai.',
+  );
+}
+
+/** Over a smart check-in that can only be read, because the smart chat is off or resting. */
+export function readOnlyNote(lang: Lang): string {
+  return pick(
+    lang,
+    'You can read this smart chat, but it cannot go on while smart chat is off or resting.',
+    'यह स्मार्ट चैट पढ़ सकते हैं, पर स्मार्ट चैट बंद होने पर आगे नहीं बढ़ा सकते।',
+    'Yeh smart chat padh sakte hain, par smart chat band hone par aage nahi badha sakte.',
+  );
+}
+
+export function couldNotSave(lang: Lang): string {
+  return pick(
+    lang,
+    'That was not saved. Please send it again.',
+    'यह सेव नहीं हुआ। फिर से भेजें।',
+    'Yeh save nahi hua. Phir se bhejein.',
+  );
+}
+
+/** Sukoon could not answer. Only the smart chat needs the internet, so only it says to check. */
+export function couldNotReply(lang: Lang, smart: boolean): string {
+  return smart
+    ? pick(
+        lang,
+        "Sukoon couldn't reply. Check the internet and try again.",
+        'सुकून जवाब नहीं दे पाया। इंटरनेट देखें और फिर कोशिश करें।',
+        'Sukoon jawab nahi de paya. Internet dekhein aur phir koshish karein.',
+      )
+    : pick(
+        lang,
+        "Sukoon couldn't reply. Please try again.",
+        'सुकून जवाब नहीं दे पाया। फिर से कोशिश करें।',
+        'Sukoon jawab nahi de paya. Phir se koshish karein.',
+      );
+}
+
+export function tryAgain(lang: Lang): string {
+  return pick(lang, 'Try again', 'फिर से कोशिश करें', 'Phir se koshish karein');
+}
+
+export function sendLabel(lang: Lang): string {
+  return pick(lang, 'Send', 'भेजें', 'Bhejein');
+}
+
+/** The question when an unfinished check-in is waiting, and its two answers. */
+export function resumeTitle(lang: Lang): string {
+  return pick(lang, 'Carry on from last time?', 'पिछली बातचीत आगे बढ़ाएँ?', 'Pichhli baatcheet aage badhayein?');
+}
+
+export function startedAgo(lang: Lang, when: string): string {
+  return pick(lang, `Started ${when}`, `${when} शुरू हुई थी`, `${when} shuru hui thi`);
+}
+
+export function continueLabel(lang: Lang): string {
+  return pick(lang, 'Continue', 'आगे बढ़ें', 'Aage badhein');
+}
+
+export function startAgainLabel(lang: Lang): string {
+  return pick(lang, 'Start again', 'नए सिरे से शुरू करें', 'Naye sire se shuru karein');
+}
+
+export function chatDidNotOpen(lang: Lang): string {
+  return pick(
+    lang,
+    'The chat could not open. Please try again.',
+    'चैट नहीं खुल पाई। फिर से कोशिश करें।',
+    'Chat nahi khul payi. Phir se koshish karein.',
+  );
+}
+
+export function personNotFound(lang: Lang): string {
+  return pick(lang, "We couldn't find this person.", 'यह व्यक्ति नहीं मिला।', 'Yeh vyakti nahi mila.');
 }
