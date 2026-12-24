@@ -6,6 +6,7 @@
 // word a person typed is escaped before it goes in, and nothing here leaves the phone: the only
 // way out is the share sheet the person opens themselves.
 
+import { ageIsKnown } from '../domain/age';
 import type { CheckinMessage, DoctorFeedback } from '../db/checkins';
 import type { Prescription } from '../db/prescriptions';
 import { ageText, formatDate, formatDateTime, formatDay } from '../domain/dateText';
@@ -95,10 +96,10 @@ function row(label: string, value: string | undefined): string {
 }
 
 function profile(member: Member): string {
-  const age = ageText(member.age, 'English', member.ageMonths);
+  const age = ageIsKnown(member) ? ageText(member.age, 'English', member.ageMonths) : undefined;
   const rows = [
     row('Name', member.name),
-    row('Age', member.passedAway ? `${age} (${PDF_AGE_LIVED_TO})` : age),
+    row('Age', member.passedAway && age !== undefined ? `${age} (${PDF_AGE_LIVED_TO})` : age),
     row('Gender', member.gender === 'Unspecified' ? '—' : member.gender),
     row('Blood group', member.bloodGroup),
     row('Height', member.heightCm === undefined ? undefined : `${member.heightCm} cm`),

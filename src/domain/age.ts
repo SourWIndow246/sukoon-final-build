@@ -71,6 +71,15 @@ export function ageFromBirth(bornOn: string, today: string): Age {
 /** What is stored about someone's age: as typed, the day it was typed, and the birth date if known. */
 export type AgeFacts = Age & { ageNotedOn: string | null; bornOn: string | null; passedAway: boolean };
 
+/**
+ * Whether the age says something. For someone who has died it may not be known, and is then only a
+ * stand-in for the green of their leaf (see toMember in memberForm): no day was noted for it. Never show
+ * or print an age without asking this about someone who may have died.
+ */
+export function ageIsKnown({ passedAway, ageNotedOn }: Pick<AgeFacts, 'passedAway' | 'ageNotedOn'>): boolean {
+  return !passedAway || ageNotedOn !== null;
+}
+
 /** How old they are on `today`. For someone who has died it is the age they lived to, which stands still. */
 export function currentAge({ age, ageMonths, ageNotedOn, bornOn, passedAway }: AgeFacts, today: string): Age {
   if (passedAway) return ageMonths === undefined ? { age } : { age, ageMonths };

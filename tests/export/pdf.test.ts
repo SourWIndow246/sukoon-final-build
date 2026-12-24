@@ -54,6 +54,10 @@ describe('memberReportHtml: the person', () => {
     expect(html).toContain('64 years');
     expect(memberReportHtml(member({ id: 'tara', age: 0, ageMonths: 8 }), [], generatedAt)).toContain('<td>8 months</td>');
     expect(memberReportHtml(member({ id: 'p', age: 88, passedAway: true }), [], generatedAt)).toContain('<td>88 years (when they passed away)</td>');
+    // An age nobody knows is never made up.
+    const unknown = memberReportHtml(member({ id: 'p', age: 75, passedAway: true, ageNotedOn: null }), [], generatedAt);
+    expect(unknown).not.toContain('75 years');
+    expect(unknown).toContain('<th>Age</th><td>Not recorded</td>');
     expect(html).toContain('Female');
     expect(html).toContain('B+');
     expect(html).toContain('158 cm');

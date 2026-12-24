@@ -19,6 +19,7 @@ import {
   validateBasics,
   withNumbers,
 } from '../../src/domain/memberForm';
+import { ageIsKnown } from '../../src/domain/age';
 import { member } from '../db/fixtures';
 
 // The native module behind randomUUID does not exist under Jest.
@@ -314,6 +315,25 @@ describe('toMember', () => {
     );
   });
 
+  // Many families do not know how old a great-grandparent was. Nothing is made up for them.
+  it('does not ask how old someone who has died was, and notes that it is not known', () => {
+    expect(validateBasics({ name: 'Savitri', passedAway: true })).toEqual({});
+    expect(validateBasics({ name: 'Savitri', passedAway: true, age: 150 })).toHaveProperty('age');
+    expect(validateBasics({ name: 'Savitri', passedAway: false })).toHaveProperty('age');
+
+    const saved = toMember({ name: 'Savitri', passedAway: true, bornOn: '1931' }, undefined, deps);
+    expect(saved).toMatchObject({ passedAway: true, bornOn: '1931', ageNotedOn: null, kind: 'Adult' });
+    expect(ageIsKnown(saved)).toBe(false);
+    expect(textsOf(saved).age).toBe('');
+    // Its leaf is an elder's, not a baby's.
+    expect(saved.age).toBeGreaterThanOrEqual(60);
+
+    const known = toMember({ name: 'Savitri', passedAway: true, age: 88 }, saved, deps);
+    expect(known).toMatchObject({ age: 88, ageNotedOn: '2026-10-29' });
+    expect(ageIsKnown(known)).toBe(true);
+    expect(ageIsKnown(toMember({ name: 'Savitri', passedAway: true }, known, deps))).toBe(false);
+  });
+
   it('makes an id and a time itself when none are supplied', () => {
     const saved = toMember({ name: 'Papa', age: 62 });
     expect(saved.id).toBe('from-expo-crypto');
@@ -426,7 +446,7 @@ describe('birth dates and months', () => {
   it('keeps the age someone lived to, whatever their birth date says', () => {
     const saved = toMember({ name: 'Savitri', age: 81, bornOn: '1930', passedAway: true }, undefined, deps);
     expect(saved).toMatchObject({ age: 81, bornOn: '1930', passedAway: true });
-    expect(validateBasics({ name: 'Savitri', bornOn: '1930', passedAway: true })).toHaveProperty('age');
+    expect(validateBasics({ name: 'Savitri', bornOn: '1930', passedAway: true })).toEqual({});
   });
 });
 

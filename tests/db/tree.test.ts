@@ -226,6 +226,14 @@ describe('someone who has died', () => {
     expect(later).toMatchObject([{ id: 'pardadi', age: 88, passedAway: true }]);
   });
 
+  it('can have an age nobody knows, which stays that way when something else is changed', async () => {
+    await saveMember(db, member({ id: 'pardadi', age: 75, passedAway: true, ageNotedOn: null }));
+    const pardadi = await getMember(db, 'pardadi');
+    await saveMember(db, { ...pardadi!, name: 'Savitri' });
+
+    expect(await getMember(db, 'pardadi')).toMatchObject({ name: 'Savitri', ageNotedOn: null });
+  });
+
   it('keeps the age they had when the switch is turned on, not the one typed years before', async () => {
     await saveMember(db, member({ id: 'dadaji', age: 76, ageNotedOn: '2024-12-24' }));
     const now = new Date(2026, 11, 24);

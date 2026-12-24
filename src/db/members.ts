@@ -3,7 +3,7 @@
 // worked out for today (`now`): what is stored is the age as typed and the day it was typed.
 
 import type { Db } from './Db';
-import { ADULT_AGE, currentAge, dayOf } from '../domain/age';
+import { ADULT_AGE, ageIsKnown, currentAge, dayOf } from '../domain/age';
 import { createsCycle, PARENTS_MAX, STEP_PARENTS_MAX } from '../domain/family';
 import type { Gender, Member, MemberKind, ParentKind } from '../domain/types';
 
@@ -128,8 +128,10 @@ export async function getMember(db: Db, id: string, now: Date = new Date()): Pro
  * changed, what was stored stays as it is. One exception: someone who has turned 18 since and is
  * marked as a child after all is stored at the age they are now, or they would be read as grown up again.
  */
-function agePair(m: Member, saved: MemberRow | null, today: string): { age: number; ageMonths: number | null; notedOn: string } {
+function agePair(m: Member, saved: MemberRow | null, today: string): { age: number; ageMonths: number | null; notedOn: string | null } {
   const given = { age: m.age, ageMonths: m.ageMonths ?? null };
+  // Nobody knows how old they were: no day is noted for an age that only stands in for it.
+  if (!ageIsKnown(m)) return { ...given, notedOn: null };
   if (saved === null || saved.age_noted_on !== m.ageNotedOn) return { ...given, notedOn: m.ageNotedOn ?? today };
   if (m.kind === 'Child' && saved.age < ADULT_AGE && m.age >= ADULT_AGE) return { ...given, notedOn: today };
   const shown = ageOf(saved, today);

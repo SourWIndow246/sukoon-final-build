@@ -4,7 +4,7 @@
 
 import { randomUUID } from 'expo-crypto';
 
-import { ADULT_AGE, AGE_MAX, ageFromBirth, dayOf, isBornOn, MONTHS_SHOWN_UNDER } from './age';
+import { ADULT_AGE, AGE_MAX, ageFromBirth, ageIsKnown, dayOf, isBornOn, MONTHS_SHOWN_UNDER } from './age';
 import { birthParentIds, createsCycle, PARENTS_MAX, STEP_PARENTS_MAX } from './family';
 import { pick } from './language';
 import type { Gender, Lang, Member, MemberKind, ParentKind } from './types';
@@ -95,7 +95,7 @@ export function kindFor(form: Partial<Member>, existing: Member | undefined, tou
  * What is wrong with the first step, keyed by field (`name`, `age`, `ageMonths`, `bornOn`), in plain
  * words for the screen to show under the field. An empty object means the basics are fine. How old
  * someone is can be given as an age, as months for a baby, or as a birth date; for someone who has
- * died it is the age they lived to.
+ * died it is the age they lived to, and may be left empty.
  */
 export function validateBasics(f: Partial<Member>, { lang = 'English', now = new Date() }: { lang?: Lang; now?: Date } = {}): Record<string, string> {
   const errors: Record<string, string> = {};
@@ -108,7 +108,7 @@ export function validateBasics(f: Partial<Member>, { lang = 'English', now = new
   const hasBirth = bornOn !== undefined && bornOn !== null;
   if (hasBirth && !isBornOn(bornOn, dayOf(now))) errors.bornOn = bornOnInvalid(lang);
   if (ageMonths !== undefined && (!Number.isInteger(ageMonths) || ageMonths < 0 || ageMonths > MONTHS_MAX)) errors.ageMonths = monthsInvalid(lang);
-  if (age === undefined ? (!hasBirth || f.passedAway === true) && ageMonths === undefined : !Number.isInteger(age) || age < 0 || age > AGE_MAX) {
+  if (age === undefined ? !hasBirth && ageMonths === undefined && f.passedAway !== true : !Number.isInteger(age) || age < 0 || age > AGE_MAX) {
     errors.age = ageInvalid(lang);
   }
 
@@ -154,7 +154,7 @@ export function withNumbers(values: Partial<Member>, texts: NumberTexts): Partia
 /** The number fields' text for a saved member, or blank fields for a new one. */
 export function textsOf(existing: Member | undefined): NumberTexts {
   return {
-    age: existing ? String(existing.age) : '',
+    age: existing && ageIsKnown(existing) ? String(existing.age) : '',
     height: existing?.heightCm !== undefined ? String(existing.heightCm) : '',
     weight: existing?.weightKg !== undefined ? String(existing.weightKg) : '',
   };
@@ -176,11 +176,18 @@ const defaultDeps: MemberDeps = {
 const measure = (value: number | undefined): number | undefined =>
   value !== undefined && Number.isFinite(value) && value > 0 ? value : undefined;
 
+/** Stands in for an age nobody knows, so an old person's leaf is not a child's. Never shown: see ageIsKnown. */
+const UNKNOWN_AGE: Record<MemberKind, number> = { Adult: 75, Child: 10 };
+
 /** How old the form says they are, and what that is known from. */
 function ageFrom(f: Partial<Member>, existing: Member | undefined, today: string): Pick<Member, 'age' | 'ageMonths' | 'bornOn' | 'ageNotedOn'> {
   const passedAway = f.passedAway ?? existing?.passedAway ?? false;
   const given = ageGiven(f, existing, today);
-  const age = given.age as number; // validateBasics has made sure there is one
+  if (given.age === undefined) {
+    // Only someone who has died can be without an age: validateBasics has made sure of it.
+    return { age: UNKNOWN_AGE[f.kind ?? 'Adult'], bornOn: given.bornOn, ageNotedOn: null };
+  }
+  const age = given.age;
   const same = existing !== undefined && age === existing.age && given.ageMonths === existing.ageMonths && passedAway === existing.passedAway;
   return { ...given, age, ageNotedOn: same ? existing.ageNotedOn : today };
 }
