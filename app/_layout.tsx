@@ -1,16 +1,16 @@
 import { useEffect, useState, type ReactElement, type ReactNode } from 'react';
 import { StyleSheet, View } from 'react-native';
-import { NotoSansDevanagari_400Regular } from '@expo-google-fonts/noto-sans-devanagari/400Regular';
-import { NotoSansDevanagari_700Bold } from '@expo-google-fonts/noto-sans-devanagari/700Bold';
-import { NunitoSans_400Regular } from '@expo-google-fonts/nunito-sans/400Regular';
-import { NunitoSans_600SemiBold } from '@expo-google-fonts/nunito-sans/600SemiBold';
-import { NunitoSans_700Bold } from '@expo-google-fonts/nunito-sans/700Bold';
-import { NunitoSans_800ExtraBold } from '@expo-google-fonts/nunito-sans/800ExtraBold';
+import { Laila_600SemiBold } from '@expo-google-fonts/laila/600SemiBold';
+import { Laila_700Bold } from '@expo-google-fonts/laila/700Bold';
+import { Mukta_400Regular } from '@expo-google-fonts/mukta/400Regular';
+import { Mukta_600SemiBold } from '@expo-google-fonts/mukta/600SemiBold';
+import { Mukta_700Bold } from '@expo-google-fonts/mukta/700Bold';
 import { useFonts } from 'expo-font';
 import { Stack, type ErrorBoundaryProps } from 'expo-router';
 import * as SplashScreen from 'expo-splash-screen';
 import { StatusBar } from 'expo-status-bar';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
+import { KeyboardProvider } from 'react-native-keyboard-controller';
 
 import { RouteGuard } from '../src/auth/RouteGuard';
 import { SessionProvider, useSession } from '../src/auth/SessionProvider';
@@ -32,12 +32,11 @@ SplashScreen.preventAutoHideAsync();
 // Family names come from the tokens, so components never hard-code them.
 const { family } = tokens.type;
 const fonts = {
-  [family.regular]: NunitoSans_400Regular,
-  [family.semibold]: NunitoSans_600SemiBold,
-  [family.bold]: NunitoSans_700Bold,
-  [family.extrabold]: NunitoSans_800ExtraBold,
-  [family.devanagari]: NotoSansDevanagari_400Regular,
-  [family.devanagariBold]: NotoSansDevanagari_700Bold,
+  [family.regular]: Mukta_400Regular,
+  [family.semibold]: Mukta_600SemiBold,
+  [family.bold]: Mukta_700Bold,
+  [family.heading]: Laila_600SemiBold,
+  [family.headingBold]: Laila_700Bold,
 };
 
 /**
@@ -104,13 +103,16 @@ export default function RootLayout() {
   if (!ready) return null;
 
   return (
-    <ThemeProvider>
-      <ToastProvider>
-        <SessionProvider>
-          <ThemedRoot />
-        </SessionProvider>
-      </ToastProvider>
-    </ThemeProvider>
+    // Lets KeyboardAware and the sheets follow the keyboard frame by frame.
+    <KeyboardProvider>
+      <ThemeProvider>
+        <ToastProvider>
+          <SessionProvider>
+            <ThemedRoot />
+          </SessionProvider>
+        </ToastProvider>
+      </ThemeProvider>
+    </KeyboardProvider>
   );
 }
 

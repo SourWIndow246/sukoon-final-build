@@ -8,9 +8,9 @@ import {
   useState,
   type ReactNode,
 } from 'react';
-import { useColorScheme } from 'react-native';
+import { useColorScheme, useWindowDimensions } from 'react-native';
 
-import { tokens, type Palette, type TextStyleToken, type TypeScale } from './tokens';
+import { tokens, type IconSizes, type Palette, type TextStyleToken, type TypeScale } from './tokens';
 
 /** What the user picks. `system` follows the phone's light/dark setting. */
 export type ThemeMode = 'dark' | 'light' | 'system';
@@ -30,6 +30,8 @@ export type Theme = {
   c: Palette;
   /** Type scale. */
   t: TypeScale;
+  /** Icon sizes, bigger when the text is. */
+  icon: IconSizes;
   /** The theme actually showing right now (`system` already resolved). */
   mode: 'dark' | 'light';
   /** What the user chose, including `system`; Settings needs it to mark the selected option. */
@@ -47,7 +49,17 @@ export type Theme = {
   setEasyReading: (on: boolean) => void;
   /** Put a saved Easy reading choice back in place without telling `onEasyReadingChange`. Never changes identity. */
   restoreEasyReading: (on: boolean) => void;
+  /**
+   * Whether text is big enough that a layout has to change: Easy reading is on, or the phone's own
+   * font size is 1.3 or more. Go to one column, stack an icon above its words, and drop decoration.
+   */
+  largeText: boolean;
+  /** The phone's own font size setting, 1 when it is untouched. */
+  fontScale: number;
 };
+
+/** The phone font size from which layouts change (see `largeText`). */
+const LARGE_FONT_SCALE = tokens.type.scale.extraLarge;
 
 type ThemeProviderProps = {
   children: ReactNode;
@@ -59,7 +71,10 @@ type ThemeProviderProps = {
   onEasyReadingChange?: (on: boolean) => void;
 };
 
-/** Every text style gets bigger by the same step when Easy reading is on; the faces stay as they are. */
+/**
+ * Every text style gets bigger by the same step when Easy reading is on, and the plain faces get
+ * heavier. The strong ones are bold already.
+ */
 function enlarge(t: TypeScale): TypeScale {
   const grow = (style: TextStyleToken): TextStyleToken => ({
     ...style,
@@ -70,11 +85,23 @@ function enlarge(t: TypeScale): TypeScale {
     ...t,
     h1: grow(t.h1),
     h2: grow(t.h2),
-    body: grow(t.body),
+    body: { ...grow(t.body), fontFamily: t.family.semibold },
     bodyStrong: grow(t.bodyStrong),
-    caption: grow(t.caption),
+    caption: { ...grow(t.caption), fontFamily: t.family.semibold },
+    tab: grow(t.tab),
   };
 }
+
+const growIcon = (size: number) => Math.round(size * tokens.iconLarge);
+const LARGE_ICONS: IconSizes = {
+  small: growIcon(tokens.icon.small),
+  medium: growIcon(tokens.icon.medium),
+  tab: growIcon(tokens.icon.tab),
+  large: growIcon(tokens.icon.large),
+};
+
+// Worked out once, so a component that depends on `t` does not redraw for nothing.
+const EASY_TYPE = enlarge(tokens.type);
 
 const ThemeContext = createContext<Theme | null>(null);
 
@@ -87,6 +114,8 @@ export function ThemeProvider({
   const [preference, setPreference] = useState<ThemeMode>(initialMode);
   const [easyReading, setEasyReadingState] = useState(false);
   const systemScheme = useColorScheme();
+  const { fontScale } = useWindowDimensions();
+  const largeText = easyReading || fontScale >= LARGE_FONT_SCALE;
 
   // Held in a ref so `setMode` keeps one identity however the caller writes its callback: a new
   // arrow function on every render must not make everything that depends on `setMode` run again.
@@ -121,7 +150,8 @@ export function ThemeProvider({
   const value = useMemo<Theme>(
     () => ({
       c: tokens.color[mode],
-      t: easyReading ? enlarge(tokens.type) : tokens.type,
+      t: easyReading ? EASY_TYPE : tokens.type,
+      icon: largeText ? LARGE_ICONS : tokens.icon,
       mode,
       preference,
       setMode,
@@ -129,8 +159,20 @@ export function ThemeProvider({
       easyReading,
       setEasyReading,
       restoreEasyReading,
+      largeText,
+      fontScale,
     }),
-    [mode, preference, setMode, restoreMode, easyReading, setEasyReading, restoreEasyReading],
+    [
+      mode,
+      preference,
+      setMode,
+      restoreMode,
+      easyReading,
+      setEasyReading,
+      restoreEasyReading,
+      largeText,
+      fontScale,
+    ],
   );
 
   return <ThemeContext.Provider value={value}>{children}</ThemeContext.Provider>;

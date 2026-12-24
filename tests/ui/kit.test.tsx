@@ -5,19 +5,19 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { useState, type ReactElement } from 'react';
-import { Pressable, StyleSheet, Text as RNText } from 'react-native';
+import { Dimensions, Pressable, StyleSheet, Text as RNText } from 'react-native';
 import { act, fireEvent, render, screen, userEvent } from '@testing-library/react-native';
 import { getAnimatedStyle } from 'react-native-reanimated';
-import { Heart } from 'lucide-react-native';
 
 import { contrastRatio } from '../../src/domain/contrast';
 import { ThemeProvider, type ThemeMode } from '../../src/theme/ThemeProvider';
-import { tokens } from '../../src/theme/tokens';
+import { leafCorner, tokens } from '../../src/theme/tokens';
 import { Button } from '../../src/ui/Button';
 import { Card } from '../../src/ui/Card';
 import { Chip } from '../../src/ui/Chip';
 import { FaceAvatar } from '../../src/ui/FaceAvatar';
 import { FACES, faceLabel } from '../../src/ui/faces';
+import { HomeIcon } from '../../src/ui/icons';
 import { Screen } from '../../src/ui/Screen';
 import { Sheet } from '../../src/ui/Sheet';
 import { TagInput } from '../../src/ui/TagInput';
@@ -97,15 +97,20 @@ describe('Text', () => {
     expect(screen.getByText('Caption line')).toHaveStyle(caption);
   });
 
-  it('uses weight 800 for display and title', async () => {
+  it('uses the heading face for display and title, and the reading face for everything else', async () => {
     await renderUi(
       <>
         <Text variant="display">Display line</Text>
         <Text variant="title">Title line</Text>
+        <Text>Body line</Text>
+        <Text variant="caption">Caption line</Text>
       </>,
     );
-    expect(screen.getByText('Display line')).toHaveStyle({ fontFamily: tokens.type.family.extrabold });
-    expect(screen.getByText('Title line')).toHaveStyle({ fontFamily: tokens.type.family.extrabold });
+    const { heading, regular } = tokens.type.family;
+    expect(screen.getByText('Display line')).toHaveStyle({ fontFamily: heading });
+    expect(screen.getByText('Title line')).toHaveStyle({ fontFamily: heading });
+    expect(screen.getByText('Body line')).toHaveStyle({ fontFamily: regular });
+    expect(screen.getByText('Caption line')).toHaveStyle({ fontFamily: regular });
   });
 
   it('colours text with the theme, and muted text with the muted colour', async () => {
@@ -130,19 +135,19 @@ describe('Text', () => {
     expect(screen.getByText('Scales').props.allowFontScaling).not.toBe(false);
   });
 
-  it('switches to Noto Sans Devanagari for Hindi, bold where the variant is bold', async () => {
+  // Laila and Mukta both hold Devanagari, so Hindi is drawn by the same pen as the rest.
+  it('keeps the same faces for Hindi as for Latin', async () => {
     await renderUi(
       <>
         <Text>नमस्ते दादी</Text>
         <Text variant="title">सुकून</Text>
         <Text variant="label">दवाइयाँ</Text>
-        <Text>Papa aur Mummy</Text>
       </>,
     );
-    expect(screen.getByText('नमस्ते दादी')).toHaveStyle({ fontFamily: tokens.type.family.devanagari });
-    expect(screen.getByText('सुकून')).toHaveStyle({ fontFamily: tokens.type.family.devanagariBold });
-    expect(screen.getByText('दवाइयाँ')).toHaveStyle({ fontFamily: tokens.type.family.devanagariBold });
-    expect(screen.getByText('Papa aur Mummy')).toHaveStyle({ fontFamily: tokens.type.family.regular });
+    const { regular, heading, bold } = tokens.type.family;
+    expect(screen.getByText('नमस्ते दादी')).toHaveStyle({ fontFamily: regular });
+    expect(screen.getByText('सुकून')).toHaveStyle({ fontFamily: heading });
+    expect(screen.getByText('दवाइयाँ')).toHaveStyle({ fontFamily: bold });
   });
 
   it('gives Hindi lines more room than Latin so the vowel marks are not clipped', async () => {
@@ -155,6 +160,27 @@ describe('Text', () => {
     const hindi = StyleSheet.flatten(screen.getByText('सुकून').props.style).lineHeight;
     const latin = StyleSheet.flatten(screen.getByText('Sukoon').props.style).lineHeight;
     expect(hindi).toBeGreaterThan(latin);
+  });
+
+  // Android 14 scales a font size and a line height separately, so at 200% a fixed line height is
+  // barely taller than the letters. The font's own spacing always fits.
+  it('leaves the line height of headings and Hindi to the font once the phone makes text bigger', async () => {
+    const before = Dimensions.get('window');
+    await act(async () => Dimensions.set({ window: { ...before, fontScale: 2 } }));
+    await renderUi(
+      <>
+        <Text variant="display">A long heading</Text>
+        <Text variant="title">सुकून</Text>
+        <Text>नमस्ते</Text>
+        <Text>Plain words</Text>
+      </>,
+    );
+    const lineHeightOf = (text: string) => StyleSheet.flatten(screen.getByText(text).props.style).lineHeight;
+    expect(lineHeightOf('A long heading')).toBeUndefined();
+    expect(lineHeightOf('सुकून')).toBeUndefined();
+    expect(lineHeightOf('नमस्ते')).toBeUndefined();
+    expect(lineHeightOf('Plain words')).toBe(tokens.type.body.lineHeight);
+    await act(async () => Dimensions.set({ window: before }));
   });
 
   it('shows text on a hero card in the colour made for it', async () => {
@@ -218,9 +244,9 @@ describe('Button', () => {
     await renderUi(<Button label="Remove" variant="danger" onPress={jest.fn()} />, mode);
     const palette = tokens.color[mode];
 
-    expect(screen.getByRole('button', { name: 'Remove' })).toHaveStyle({ backgroundColor: palette.red });
+    expect(screen.getByRole('button', { name: 'Remove' })).toHaveStyle({ backgroundColor: palette.danger });
     const label = StyleSheet.flatten(screen.getByText('Remove').props.style).color as string;
-    expect(contrastRatio(label, palette.red)).toBeGreaterThanOrEqual(4.5);
+    expect(contrastRatio(label, palette.danger)).toBeGreaterThanOrEqual(4.5);
   });
 
   it.each(['dark', 'light'] as const)('keeps the hero label readable on its button in the %s theme', async (mode) => {
@@ -236,7 +262,7 @@ describe('Button', () => {
   });
 
   it('draws an icon beside the label, never instead of it', async () => {
-    await renderUi(<Button label="Add" icon={Heart} onPress={jest.fn()} />);
+    await renderUi(<Button label="Add" icon={HomeIcon} onPress={jest.fn()} />);
 
     expect(screen.getByRole('button', { name: 'Add' })).toBeOnTheScreen();
     expect(screen.getByText('Add')).toBeOnTheScreen();
@@ -256,14 +282,43 @@ describe('Button', () => {
     expect(onPress).not.toHaveBeenCalled();
   });
 
-  it('dims and ignores presses when disabled', async () => {
+  it.each(['dark', 'light'] as const)(
+    'keeps a disabled button readable, but without the fill of one that works, in the %s theme',
+    async (mode) => {
+      const palette = tokens.color[mode];
+      for (const variant of ['primary', 'secondary', 'danger', 'ghost', 'hero'] as const) {
+        const { unmount } = await renderUi(<Button label="Send" variant={variant} disabled onPress={jest.fn()} />, mode);
+        const button = StyleSheet.flatten(screen.getByRole('button', { name: 'Send' }).props.style);
+        const label = StyleSheet.flatten(screen.getByText('Send').props.style).color as string;
+
+        expect(button.backgroundColor).toBe('transparent');
+        expect(button.opacity).toBeUndefined();
+        for (const behind of variant === 'hero' ? [palette.hero] : [palette.bg, palette.surface]) {
+          expect(contrastRatio(label, behind)).toBeGreaterThanOrEqual(4.5);
+        }
+        await unmount();
+      }
+    },
+  );
+
+  it('has leaf corners', async () => {
+    await renderUi(<Button label="Save" onPress={jest.fn()} />);
+    expect(screen.getByRole('button', { name: 'Save' })).toHaveStyle(leafCorner('button'));
+  });
+
+  it('is taller for the one thing a screen is there for', async () => {
+    await renderUi(<Button label="Start a care chat" size="large" onPress={jest.fn()} />);
+    const { minHeight } = StyleSheet.flatten(screen.getByRole('button').props.style);
+    expect(minHeight).toBeGreaterThan(tokens.touch + tokens.space[1]);
+  });
+
+  it('ignores presses when disabled', async () => {
     const onPress = jest.fn();
     const user = userEvent.setup();
     await renderUi(<Button label="Save" disabled onPress={onPress} />);
     const button = screen.getByRole('button', { name: 'Save' });
 
     expect(button).toBeDisabled();
-    expect(button).toHaveStyle({ opacity: tokens.opacity.disabled });
     expect(screen.queryByTestId('button-spinner')).toBeNull();
     await user.press(button);
     expect(onPress).not.toHaveBeenCalled();
@@ -328,14 +383,13 @@ describe('Card', () => {
     expect(screen.getByText('Inside')).toBeOnTheScreen();
   });
 
-  it('defaults to the surface tone with a hairline border and rounded corners', async () => {
+  it('defaults to the surface tone with leaf corners, told apart by colour alone', async () => {
     await renderUi(<Card testID="card" />);
     expect(screen.getByTestId('card')).toHaveStyle({
       backgroundColor: tokens.color.dark.surface,
-      borderColor: tokens.color.dark.line,
-      borderWidth: tokens.border.hair,
-      borderRadius: tokens.radius.md,
+      ...leafCorner('card'),
     });
+    expect(StyleSheet.flatten(screen.getByTestId('card').props.style).borderWidth).toBeUndefined();
   });
 });
 
