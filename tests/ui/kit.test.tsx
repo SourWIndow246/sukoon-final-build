@@ -7,6 +7,7 @@ import { join } from 'node:path';
 import { useState, type ReactElement } from 'react';
 import { AccessibilityInfo, Dimensions, Pressable, StyleSheet, Text as RNText } from 'react-native';
 import { act, fireEvent, render, screen, userEvent } from '@testing-library/react-native';
+import { performAndroidHapticsAsync } from 'expo-haptics';
 import { createGestureController } from 'react-native-gesture-handler/jest-utils';
 import { getAnimatedStyle } from 'react-native-reanimated';
 
@@ -23,7 +24,7 @@ import { Screen } from '../../src/ui/Screen';
 import { Sheet } from '../../src/ui/Sheet';
 import { TagInput } from '../../src/ui/TagInput';
 import { Text } from '../../src/ui/Text';
-import { ToastProvider, useToast } from '../../src/ui/Toast';
+import { ToastProvider, useToast, type ToastKind } from '../../src/ui/Toast';
 
 // Reduce motion is an Android setting; here a flag stands in for it.
 let mockReducedMotion = false;
@@ -846,10 +847,10 @@ describe('Sheet', () => {
 });
 
 describe('Toast', () => {
-  function Trigger({ text }: { text: string }) {
+  function Trigger({ text, kind, stays }: { text: string; kind?: ToastKind; stays?: boolean }) {
     const toast = useToast();
     return (
-      <Pressable accessibilityRole="button" accessibilityLabel={`Say ${text}`} onPress={() => toast.show(text)}>
+      <Pressable accessibilityRole="button" accessibilityLabel={`Say ${text}`} onPress={() => toast.show(text, kind, { stays })}>
         <RNText>trigger</RNText>
       </Pressable>
     );
@@ -878,6 +879,130 @@ describe('Toast', () => {
 
     await settle();
     expect(screen.queryByText('Saved')).toBeNull();
+  });
+
+  const say = (name: string) => fireEvent.press(screen.getByRole('button', { name: `Say ${name}` }));
+  const pass = (ms: number) =>
+    act(async () => {
+      jest.advanceTimersByTime(ms);
+    });
+
+  it('stays longer the longer it is', async () => {
+    const long = 'Voice typing sends what you say to Google. '.repeat(3);
+    await renderUi(
+      <ToastProvider>
+        <Trigger text={long} />
+      </ToastProvider>,
+    );
+    await say(long);
+    await pass(tokens.motion.toast + tokens.motion.slow * 4);
+    expect(screen.getByText(long)).toBeOnTheScreen();
+
+    await pass(long.length * tokens.motion.toastPerLetter);
+    expect(screen.queryByText(long)).toBeNull();
+  });
+
+  it('gives the time the phone asks for, for someone who needs longer', async () => {
+    jest.mocked(AccessibilityInfo.getRecommendedTimeoutMillis).mockResolvedValueOnce(60_000);
+    await renderUi(
+      <ToastProvider>
+        <Trigger text="Saved" />
+      </ToastProvider>,
+    );
+    await say('Saved');
+    await pass(50_000);
+    expect(screen.getByText('Saved')).toBeOnTheScreen();
+    await pass(12_000);
+    expect(screen.queryByText('Saved')).toBeNull();
+  });
+
+  it('keeps an important message until it is closed', async () => {
+    await renderUi(
+      <ToastProvider>
+        <Trigger text="Please dial 112 on your phone." kind="error" stays />
+      </ToastProvider>,
+    );
+    await say('Please dial 112 on your phone.');
+    await pass(120_000);
+    expect(screen.getByText('Please dial 112 on your phone.')).toBeOnTheScreen();
+
+    await fireEvent.press(screen.getByRole('button', { name: 'OK' }));
+    await settle();
+    expect(screen.queryByText('Please dial 112 on your phone.')).toBeNull();
+  });
+
+  it('comes in at the top, clear of the tabs, Send and the keyboard', async () => {
+    await renderUi(
+      <ToastProvider>
+        <Trigger text="Saved" />
+      </ToastProvider>,
+    );
+    await say('Saved');
+    const drawn = JSON.stringify(screen.toJSON());
+    expect(drawn).toContain('"position":"absolute","left":0,"right":0,"top":0');
+    expect(translateYOf(screen.getByTestId('toast'))).toBeLessThanOrEqual(0);
+  });
+
+  it('tells a failure from a success by its sign and by touch, and says a failure at once', async () => {
+    const touch = jest.mocked(performAndroidHapticsAsync);
+    touch.mockClear();
+    await renderUi(
+      <ToastProvider>
+        <Trigger text="Saved" kind="success" />
+        <Trigger text="Could not save" kind="error" />
+      </ToastProvider>,
+    );
+    await say('Saved');
+    const drawing = () => JSON.stringify(screen.getByTestId('toast').children[0], ['type', 'props', 'children', 'd']);
+    const saved = drawing();
+    expect(touch.mock.calls).toEqual([['confirm']]);
+
+    await say('Could not save');
+    expect(drawing()).not.toBe(saved);
+    expect(touch.mock.calls[1]).toEqual(['reject']);
+    expect(screen.getByTestId('toast')).toHaveProp('accessibilityLiveRegion', 'assertive');
+  });
+
+  describe('under a finger', () => {
+    async function shown() {
+      await renderUi(
+        <ToastProvider>
+          <Trigger text="Saved" />
+        </ToastProvider>,
+      );
+      await say('Saved');
+      await settle();
+      return createGestureController<{ translationY: number; velocityY: number }>('toast-pull');
+    }
+
+    it('goes with a flick up', async () => {
+      const finger = await shown();
+      await act(async () => {
+        finger.begin();
+        finger.activate({ translationY: 0, velocityY: 0 });
+        finger.update({ translationY: -10, velocityY: -900 });
+        finger.end({ translationY: -10, velocityY: -900 });
+      });
+      await pass(tokens.motion.fast + frameMs);
+      expect(screen.queryByText('Saved')).toBeNull();
+    });
+
+    it('waits while it is held, and settles back when it is let go of', async () => {
+      const finger = await shown();
+      await act(async () => {
+        finger.begin();
+        finger.activate({ translationY: 0, velocityY: 0 });
+        finger.update({ translationY: 20, velocityY: 0 });
+      });
+      await pass(60_000);
+      expect(screen.getByText('Saved')).toBeOnTheScreen();
+
+      await act(async () => finger.end({ translationY: 20, velocityY: 0 }));
+      await settle();
+      expect(translateYOf(screen.getByTestId('toast'))).toBeCloseTo(0, 1);
+      await pass(tokens.motion.toast + tokens.motion.slow * 2);
+      expect(screen.queryByText('Saved')).toBeNull();
+    });
   });
 
   it('slides and fades in', async () => {
