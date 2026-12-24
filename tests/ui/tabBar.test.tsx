@@ -1,16 +1,18 @@
 // The bottom tab bar: five labelled tabs on a branch, and a leaf that slides to the active one. It is drawn
 // from the props a tab navigator hands to a custom bar, so the tests give it those props.
 
+import { useEffect } from 'react';
 import { processColor, StyleSheet } from 'react-native';
-import { act, fireEvent, render, screen } from '@testing-library/react-native';
+import { act, fireEvent, render, screen, userEvent } from '@testing-library/react-native';
 import { performAndroidHapticsAsync } from 'expo-haptics';
 import { getAnimatedStyle } from 'react-native-reanimated';
 import type { BottomTabBarProps } from 'expo-router/js-tabs';
 
-import { LanguageProvider } from '../../src/i18n';
-import { ThemeProvider } from '../../src/theme/ThemeProvider';
+import { LANGS, LanguageProvider } from '../../src/i18n';
+import { ThemeProvider, useTheme } from '../../src/theme/ThemeProvider';
 import { tokens } from '../../src/theme/tokens';
-import { TabBar } from '../../src/ui/TabBar';
+import { TabBar, tabLabels } from '../../src/ui/TabBar';
+import { textWidth } from './fontWidth';
 
 let mockReducedMotion = false;
 jest.mock('react-native-reanimated', () => ({
@@ -103,15 +105,54 @@ describe('TabBar', () => {
     }
   });
 
-  // Easy reading already enlarges the captions, so Android's own font size may add only a little
-  // more before "Settings" breaks across lines in a 70 dp slot.
-  it('stops the captions growing past 1.15 times with the system font size', async () => {
-    await renderBar(0);
-
-    for (const label of ['Home', 'Family', 'Care chat', 'History', 'Settings']) {
-      expect(screen.getByText(label).props.maxFontSizeMultiplier).toBe(1.15);
+  describe('the words, on a narrow phone with the largest font', () => {
+    function EasyReadingOn() {
+      const { restoreEasyReading } = useTheme();
+      useEffect(() => restoreEasyReading(true), [restoreEasyReading]);
+      return null;
     }
-    expect(tokens.type.scale.large).toBe(1.15);
+    /** The size a word is written at, and the most the phone's own font setting may make of it. */
+    async function sizesAt(phoneWidth: number, easy: boolean) {
+      const { props } = barProps(0);
+      const { unmount } = await render(
+        <ThemeProvider>
+          {easy && <EasyReadingOn />}
+          <TabBar {...props} />
+        </ThemeProvider>,
+      );
+      const width = phoneWidth - tokens.space[1] * 2;
+      await fireEvent(screen.getByTestId('tab-row'), 'layout', {
+        nativeEvent: { layout: { x: 0, y: 0, width, height: 64 } },
+      });
+      const word = screen.getByText('Settings');
+      const size = StyleSheet.flatten(word.props.style).fontSize as number;
+      const most = word.props.maxFontSizeMultiplier as number;
+      await unmount();
+      return { slot: width / NAMES.length, size, most };
+    }
+
+    // A word that is wider than its slot is broken in the middle: "Setting" and an "s" below it.
+    it.each([
+      [320, false],
+      [320, true],
+      [360, false],
+      [360, true],
+      [412, true],
+    ])('fit their slot in every language on a %i dp phone, Easy reading %s', async (phoneWidth, easy) => {
+      const { slot, size, most } = await sizesAt(phoneWidth, easy);
+      const words = LANGS.flatMap((lang) => Object.values(tabLabels(lang))).flatMap((label) => label.split(' '));
+      for (const word of words) {
+        expect(textWidth(word, 'bold') * size * most).toBeLessThanOrEqual(slot);
+      }
+      expect(size).toBeGreaterThanOrEqual(tokens.type.tab.fontSize);
+      expect(most).toBeGreaterThanOrEqual(1); // Android takes nothing between 0 and 1
+      expect(most).toBeLessThanOrEqual(tokens.type.scale.large);
+    });
+
+    it('stay as big as Easy reading asks for where there is room', async () => {
+      expect((await sizesAt(360, true)).size).toBe(Math.round(tokens.type.tab.fontSize * tokens.type.scale.extraLarge));
+      expect((await sizesAt(412, true)).most).toBe(tokens.type.scale.large);
+    });
   });
 
   it('marks only the tab in front as selected', async () => {
@@ -178,13 +219,16 @@ describe('TabBar', () => {
       expect(navigateToTab).not.toHaveBeenCalled();
     });
 
-    it('announces a long press without navigating', async () => {
-      const { emit, navigateToTab } = await renderBar(1);
+    it('goes there after a slow press too', async () => {
+      const { navigateToTab } = await renderBar(1);
+      const user = userEvent.setup({ advanceTimers: jest.advanceTimersByTime });
 
-      await fireEvent(screen.getByRole('tab', { name: 'Settings' }), 'longPress');
+      await user.longPress(screen.getByRole('tab', { name: 'History' }), { duration: 600 });
+      await advance(SETTLE_MS);
 
-      expect(emit).toHaveBeenCalledWith({ type: 'tabLongPress', target: 'settings-key' });
-      expect(navigateToTab).not.toHaveBeenCalled();
+      expect(navigateToTab).toHaveBeenCalledTimes(1);
+      expect(navigateToTab).toHaveBeenCalledWith('history-key');
+      expect(translateXOf(screen.getByTestId('tab-leaf'))).toBeCloseTo(3 * SLOT, 3);
     });
   });
 

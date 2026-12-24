@@ -77,8 +77,9 @@ type TabItemProps = {
   /** Where the leaf is, counted in tabs. */
   at: SharedValue<number>;
   focused: boolean;
+  /** How wide the tab is. */
+  slot: number;
   onPress: () => void;
-  onLongPress: () => void;
   onPressIn: () => void;
   onPressOut: () => void;
 };
@@ -88,7 +89,7 @@ type TabItemProps = {
  * the leaf passing by brings the lit one up over the quiet one. One of the two is always fully
  * there, so neither the icon nor the word ever fades out in between.
  */
-function TabItem({ label, icon: Icon, index, at, focused, ...presses }: TabItemProps) {
+function TabItem({ label, icon: Icon, index, at, focused, slot, ...presses }: TabItemProps) {
   const { c, icon } = useTheme();
 
   const lit = useAnimatedStyle(() => ({
@@ -116,7 +117,7 @@ function TabItem({ label, icon: Icon, index, at, focused, ...presses }: TabItemP
       </View>
       <View style={styles.words}>
         <Animated.View style={quiet}>
-          <TabWord color={c.textMuted}>{label}</TabWord>
+          <TabWord color={c.textMuted} slot={slot}>{label}</TabWord>
         </Animated.View>
         {/* The same word again, so a screen reader is only given the first. */}
         <Animated.View
@@ -125,7 +126,7 @@ function TabItem({ label, icon: Icon, index, at, focused, ...presses }: TabItemP
           style={[styles.over, lit]}
           testID={`tab-lit-${index}`}
         >
-          <TabWord color={c.text} bold>
+          <TabWord color={c.text} slot={slot} bold>
             {label}
           </TabWord>
         </Animated.View>
@@ -134,16 +135,26 @@ function TabItem({ label, icon: Icon, index, at, focused, ...presses }: TabItemP
   );
 }
 
-function TabWord({ children, color, bold = false }: { children: string; color: string; bold?: boolean }) {
+// The widest single word among the labels, "Settings" in bold, for a font size of 1, and a little
+// air so it never touches the next tab. A word wider than its slot is broken in the middle.
+const WIDEST_WORD = 3.67;
+const AIR = 1;
+
+type TabWordProps = { children: string; color: string; slot: number; bold?: boolean };
+
+function TabWord({ children, color, slot, bold = false }: TabWordProps) {
   const { t } = useTheme();
+  // Easy reading asks for more than a narrow phone has; then the word is as big as its slot allows,
+  // but never smaller than it is without Easy reading.
+  const fits = (slot - AIR) / WIDEST_WORD;
+  const fontSize = Math.max(tokens.type.tab.fontSize, Math.min(t.tab.fontSize, fits));
   return (
     <Text
       variant="tab"
       numberOfLines={2}
-      // Easy reading already makes these bigger; the phone's own font size may add only a little
-      // more, or a label like "Settings" breaks in its slot.
-      maxFontSizeMultiplier={tokens.type.scale.large}
-      style={[styles.label, { color }, bold && { fontFamily: t.family.bold }]}
+      // The phone's own font size may add a little more, where there is room for it.
+      maxFontSizeMultiplier={Math.max(1, Math.min(tokens.type.scale.large, fits / fontSize))}
+      style={[styles.label, { color, fontSize }, bold && { fontFamily: t.family.bold }]}
     >
       {children}
     </Text>
@@ -248,6 +259,7 @@ export function TabBar({ state, emitter, navigateToTab, insets, labels }: TabBar
               index={index}
               at={at}
               focused={focused}
+              slot={slot}
               onPressIn={() => {
                 chosen.current = false;
                 clearTimeout(letGo.current);
@@ -271,7 +283,6 @@ export function TabBar({ state, emitter, navigateToTab, insets, labels }: TabBar
                 slideTo(index);
                 navigateToTab(route.key);
               }}
-              onLongPress={() => emitter.emit({ type: 'tabLongPress', target: route.key })}
             />
           );
         })}
