@@ -638,4 +638,10 @@ const LISTS = {
 export type SignName = keyof typeof LISTS;
 export type Said = Reading<SignName>;
 
-export const readSigns: (text: string) => Said = createLexicon<SignName>(LISTS, IGNORE);
+let read: ((text: string) => Said) | undefined;
+
+/** What a text says. The lists are prepared on the first call, so opening the app does not wait for them. */
+export function readSigns(text: string): Said {
+  read ??= createLexicon<SignName>(LISTS, IGNORE);
+  return read(text);
+}

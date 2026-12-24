@@ -260,6 +260,12 @@ function clausesLongAgo(words: readonly Word[]): Set<number> {
   return past;
 }
 
+function addTo<Item>(map: Map<string, Item[]>, key: string, item: Item): void {
+  const items = map.get(key);
+  if (items === undefined) map.set(key, [item]);
+  else items.push(item);
+}
+
 // ---- Reading a text ------------------------------------------------------------------------------
 
 type Found = { from: number; to: number; says: boolean };
@@ -294,8 +300,8 @@ export function createLexicon<Name extends string>(lists: Record<Name, string>, 
       const phrase = { name, parts, negative };
       const [first] = parts;
       if (first.gap) throw new Error(`lexicon: a phrase of "${name}" starts with a gap`);
-      for (const word of first.exact) byWord.set(word, [...(byWord.get(word) ?? []), phrase]);
-      for (const start of first.starts) byStart.set(start, [...(byStart.get(start) ?? []), phrase]);
+      for (const word of first.exact) addTo(byWord, word, phrase);
+      for (const start of first.starts) addTo(byStart, start, phrase);
       if (first.number) byNumber.push(phrase);
     }
   };
