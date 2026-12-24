@@ -1,44 +1,75 @@
-import { useEffect, useRef } from 'react';
-import { Keyboard, ScrollView, StyleSheet, View, type ScrollViewInstance } from 'react-native';
+import { useEffect, useRef, useState } from 'react';
+import { Keyboard, ScrollView, StyleSheet, useWindowDimensions, View, type ScrollViewInstance } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
 
-import { AI_RESULT_TAG } from '../ai/aiCopy';
-import { lightHeadline } from '../domain/lightWords';
+import { aiReport } from '../ai/aiCopy';
+import { useTheme } from '../theme/ThemeProvider';
 import { tokens } from '../theme/tokens';
 import { Bubble } from '../ui/Bubble';
-import { ProgressLine } from '../ui/ProgressLine';
-import { TrafficLight } from '../ui/TrafficLight';
+import { Button } from '../ui/Button';
+import { tick, warning } from '../ui/haptics';
+import { EditIcon, FlagIcon, PlusIcon } from '../ui/icons';
+import { useKeyboardOpen } from '../ui/KeyboardAware';
+import { Text } from '../ui/Text';
 import { TypingDots } from '../ui/TypingDots';
 import { useReduceMotion } from '../ui/useReduceMotion';
 import { AnswerButtons } from './AnswerButtons';
+import { Band } from './Band';
 import { ChatNotice } from './ChatNotice';
+import { ChatStatus } from './ChatStatus';
 import { Composer } from './Composer';
+import { Call112 } from './Emergency';
 import { FinishedCard } from './FinishedCard';
-import { PRACTICE_RESULT, listeningLabel, listeningSub, progressLabel, writingLabel } from './chatCopy';
+import { KindNotice, kindNote } from './KindNotice';
+import { VoiceNoteCard, type VoiceNote } from './VoiceNoteCard';
+import {
+  changeLastAnswer,
+  chooseAboveFirst,
+  listeningSub,
+  readOnlyNote,
+  startNewCheckin,
+  stillReplying,
+  writingLabel,
+} from './chatCopy';
 import type { CareChat, ChatMessage } from './useCareChat';
 
 type ChatThreadProps = {
   chat: CareChat;
   onOpenResult: (checkinId: string) => void;
   onStartNew: () => void;
-  /** A short line for the person from the composer (the microphone refused, say). */
-  onNotice?: (text: string) => void;
-  /** Voice typing began. */
-  onVoiceStart?: () => void;
+  /** Report the latest reply of a smart chat. */
+  onReport?: () => void;
+  /** Voice typing began. Resolves true when it is the first time, and the note about it is due. */
+  onVoiceStart?: () => Promise<boolean>;
 };
 
 // A little of what came before stays in sight above the question.
-const ABOVE_QUESTION = tokens.space[1];
+const ABOVE = tokens.space[1];
+/** From this height the notice's second line has a place at the top, beside the first. */
+const ROOMY = 740;
+/** With text bigger than this in all, the notice alone would fill a small phone, so it scrolls. */
+const PINNED_UP_TO = 1.7;
+
+type Places = {
+  /** Where the latest question is, and whether it has buttons under it. */
+  questionY: number | null;
+  buttons: boolean;
+  /** The check-in is over, and where its card is. */
+  finished?: boolean;
+  resultY?: number | null;
+};
 
 /**
  * Where the thread scrolls when it changes. A question with answer buttons goes to the top, so the
- * buttons beneath it (tall with Easy reading on) cannot push it out of sight; anything else goes to
- * the end, as a chat does. Until that question has been measured the thread stays still: scrolling
- * to the end first starts an animation that, on Android, outlasts the scroll to the question.
+ * buttons beneath it (tall with Easy reading on) cannot push it out of sight, and so does the card a
+ * check-in ends with; anything else goes to the end, as a chat does. Until that has been measured the
+ * thread stays still: scrolling to the end first starts an animation that, on Android, outlasts the
+ * scroll to it.
  */
-export function scrollTarget({ questionY, buttons }: { questionY: number | null; buttons: boolean }): { y: number } | 'end' | 'wait' {
-  if (!buttons) return 'end';
-  if (questionY === null) return 'wait';
-  return { y: Math.max(0, questionY - ABOVE_QUESTION) };
+export function scrollTarget({ questionY, buttons, finished = false, resultY = null }: Places): { y: number } | 'end' | 'wait' {
+  if (!finished && !buttons) return 'end';
+  const at = finished ? resultY : questionY;
+  return at === null ? 'wait' : { y: Math.max(0, at - ABOVE) };
 }
 
 /** The key of the latest thing Sukoon said, which is the question the buttons are for. */
@@ -50,54 +81,140 @@ function lastAssistantKey(messages: ChatMessage[]): number {
 }
 
 /**
- * The chat itself: the light box and progress line pinned at the top, the conversation that scrolls
- * beneath them, and, until the check-in ends, the composer. The disclaimer is shown once, when Sukoon
- * is first opened (app/consent.tsx), not here.
+ * Which messages take the place of the typing dots, so they can grow out of them. Only those that came
+ * after the dots had been there long enough to be seen; a quick reply comes in like any other.
  */
-export function ChatThread({ chat, onOpenResult, onStartNew, onNotice, onVoiceStart }: ChatThreadProps) {
+function useFromDots(messages: ChatMessage[], waiting: boolean): (key: number) => boolean {
+  const since = useRef<number | null>(null);
+  const met = useRef(new Set<number>());
+  const fromDots = useRef(new Set<number>());
+
+  for (const { key, role } of messages) {
+    if (met.current.has(key)) continue;
+    met.current.add(key);
+    const seen = since.current !== null && Date.now() - since.current >= tokens.motion.base;
+    if (role === 'assistant' && seen) fromDots.current.add(key);
+  }
+  useEffect(() => {
+    since.current = waiting ? Date.now() : null;
+  }, [waiting]);
+
+  return (key) => fromDots.current.has(key);
+}
+
+/**
+ * The chat itself: the lanterns and the twig, the conversation that scrolls beneath them, and what stands at
+ * the foot of the screen: the composer while the check-in goes on, and Call 112 the moment it is red.
+ */
+export function ChatThread({ chat, onOpenResult, onStartNew, onReport, onVoiceStart }: ChatThreadProps) {
+  const { easyReading, largeText, fontScale } = useTheme();
+  const { height } = useWindowDimensions();
   const reduced = useReduceMotion();
+  const keyboardOpen = useKeyboardOpen();
   const scrollRef = useRef<ScrollViewInstance>(null);
-  // Messages that were already there when the chat opened (a resumed check-in) are not animated in.
-  const restoredUpTo = useRef(chat.messages.length > 1 ? chat.messages[chat.messages.length - 1].key : -1);
 
-  const { lang, result, options, messages, error, busy, answered, expected } = chat;
+  const { status, lang, result, options, messages, error, busy, answered, expected, checkinId, kind } = chat;
   const light = result?.light;
+  const red = light === 'red';
+  const readonly = status === 'readonly';
+  const lastKey = lastAssistantKey(messages);
+  const lastMessage = messages[messages.length - 1];
 
-  // The newest bubble, and whatever sits under it, always comes into view: when something is added,
-  // and when the keyboard opens and leaves the thread less room.
-  // Where the question the buttons are for sits in the thread, once it has been laid out.
+  // Each check-in as it was when it was put on the screen: what was there already does not come in
+  // again, and a light that was already on is not lit again.
+  const opened = useRef<{ id: string | null; upTo: number; lit: boolean }>({ id: null, upTo: -1, lit: false });
+  if (opened.current.id !== checkinId) {
+    const upTo = messages.length > 1 ? messages[messages.length - 1].key : -1;
+    opened.current = { id: checkinId, upTo, lit: result !== undefined };
+  }
+  const freshLight = light !== undefined && !opened.current.lit;
+  useEffect(() => {
+    if (red && freshLight) warning();
+  }, [red, freshLight]);
+
+  // Sukoon has the turn: the chat is opening, or working on a reply to what the person just said. A
+  // failed reply shows its notice instead.
+  const waiting =
+    status === 'loading' ||
+    (busy && error === null && result === undefined && (lastMessage === undefined || lastMessage.role === 'user'));
+  const fromDots = useFromDots(messages, waiting);
+
+  // The answer that was tapped. The chat takes the options away as soon as it has one, so they are kept
+  // here until the person's own words are in the thread: the chosen one lit, the others faded.
+  const [picked, setPicked] = useState<{ key: number; options: string[]; option: string } | null>(null);
+  const leaving =
+    picked !== null && picked.key === lastKey && lastMessage?.key === lastKey && error === null ? picked : null;
+  const answers = options.length > 0 ? options : (leaving?.options ?? []);
+  async function pick(option: string) {
+    tick();
+    setPicked({ key: lastKey, options, option });
+    await chat.pick(option).catch(() => false);
+    setPicked(null); // it is in the thread now, or it was not taken and can be tapped again
+  }
+
+  // About voice typing: said in the thread, where it covers nothing and can be read slowly.
+  const [voiceNote, setVoiceNote] = useState<VoiceNote | null>(null);
+
+  // Words that were not taken went back to the box. Unless it is said why, Send seems to do nothing.
+  const [refused, setRefused] = useState(false);
+  const blocked = error === 'reply' || error === 'limit';
+  useEffect(() => {
+    if (!busy && !blocked) setRefused(false);
+  }, [busy, blocked, refused]);
+  const held = !refused ? null : blocked ? chooseAboveFirst(lang) : busy ? stillReplying(lang) : null;
+  async function send(text: string) {
+    setVoiceNote(null);
+    const taken = await chat.send(text);
+    setRefused(!taken);
+    return taken;
+  }
+
+  // The newest thing always comes into view: when something is added, and when the keyboard opens and
+  // leaves the thread less room.
   const questionY = useRef<{ key: number; y: number } | null>(null);
+  const resultY = useRef<{ id: string | null; y: number } | null>(null);
+  const placed = useRef<string | null>(null);
+  const buttonsFor = options.length > 0 ? lastKey : -1;
+  const showNewest = () => {
+    const target = scrollTarget({
+      questionY: questionY.current?.key === buttonsFor ? questionY.current.y : null,
+      // A notice under the buttons is what matters then, and it is at the end.
+      buttons: buttonsFor !== -1 && error === null && voiceNote === null,
+      finished: result !== undefined,
+      resultY: resultY.current?.id === checkinId ? resultY.current.y : null,
+    });
+    if (target === 'wait') return;
+    // A chat opens where it left off, and red is simply there: neither is worth watching scroll by.
+    const animated = !reduced && !red && placed.current === checkinId;
+    placed.current = checkinId;
+    if (target === 'end') scrollRef.current?.scrollToEnd({ animated });
+    else scrollRef.current?.scrollTo({ y: target.y, animated });
+  };
 
   // A question with buttons, or the result, closes the keyboard, which would otherwise cover them
   // after a typed answer (device check D1). A question answered in words leaves it open.
-  const lastKey = lastAssistantKey(messages);
-  const buttonsFor = options.length > 0 ? lastKey : -1;
-  const showNewest = () => {
-    const at = questionY.current !== null && questionY.current.key === buttonsFor ? questionY.current.y : null;
-    const target = scrollTarget({ questionY: at, buttons: buttonsFor !== -1 });
-    if (target === 'wait') return;
-    if (target === 'end') scrollRef.current?.scrollToEnd({ animated: !reduced });
-    else scrollRef.current?.scrollTo({ y: target.y, animated: !reduced });
-  };
   useEffect(() => {
     if (buttonsFor !== -1 || light !== undefined) Keyboard.dismiss();
   }, [buttonsFor, light]);
 
-  // Sukoon has the turn: the chat is working on its first question, or on a reply to what the
-  // person just said. A failed reply shows its notice instead.
-  const lastMessage = messages[messages.length - 1];
-  const waitingForSukoon =
-    busy && error === null && result === undefined && (lastMessage === undefined || lastMessage.role === 'user');
+  // What stays at the top. The question always has to have room under it, so with large text the
+  // lanterns scroll with the thread, and while someone types they make way for the keyboard.
+  const textSize = fontScale * (easyReading ? tokens.type.scale.extraLarge : 1);
+  const pinStatus = !largeText && (!keyboardOpen || result !== undefined);
+  const pinNotice = !largeText || (!keyboardOpen && textSize <= PINNED_UP_TO);
+  const note = kind === null ? null : kindNote(kind, lang);
+  const pinNote = !largeText && !keyboardOpen && height >= ROOMY;
+  const statusView = (
+    <ChatStatus lang={lang} result={result} answered={answered} expected={expected} play={freshLight} />
+  );
+  const noticeView = kind === null ? null : <KindNotice kind={kind} note={pinNote ? note : null} />;
+  const starting = status === 'chatting' && answered === 0 && result === undefined;
 
   return (
     <>
-      <View style={styles.pinned}>
-        <TrafficLight
-          light={light}
-          label={light === undefined ? listeningLabel(lang) : lightHeadline(light, lang)}
-          sub={light === undefined ? listeningSub(lang) : result?.practice ? PRACTICE_RESULT : AI_RESULT_TAG}
-        />
-        <ProgressLine answered={answered} expected={expected} label={progressLabel(lang, answered, expected)} />
+      <View style={styles.pinned} testID="chat-pinned">
+        {pinStatus ? statusView : null}
+        {pinNotice ? noticeView : null}
       </View>
 
       <ScrollView
@@ -109,9 +226,28 @@ export function ChatThread({ chat, onOpenResult, onStartNew, onNotice, onVoiceSt
         onLayout={showNewest}
         testID="chat-thread"
       >
+        {pinNotice ? null : noticeView}
+        {largeText ? statusView : null}
+        {note === null || pinNote ? null : (
+          <Text variant="caption" muted>
+            {note}
+          </Text>
+        )}
+        {starting ? (
+          <Text variant="caption" muted>
+            {listeningSub(lang)}
+          </Text>
+        ) : null}
+
         {messages.map((message) => {
           const shown = (
-            <Bubble key={message.key} role={message.role} text={message.text} instant={message.key <= restoredUpTo.current} />
+            <Bubble
+              key={message.key}
+              role={message.role}
+              text={message.text}
+              instant={message.key <= opened.current.upTo}
+              unfold={fromDots(message.key)}
+            />
           );
           if (message.role !== 'assistant') return shown;
           // Every message from Sukoon sits in the same wrapper, so one does not move in the tree
@@ -134,49 +270,84 @@ export function ChatThread({ chat, onOpenResult, onStartNew, onNotice, onVoiceSt
             </View>
           );
         })}
-        {options.length > 0 ? (
+        {answers.length > 0 ? (
           // Keyed by the question they answer: they stagger in once for each question, and not
-          // again when the person's own bubble is added to the thread beneath it.
-          <AnswerButtons
-            key={lastAssistantKey(messages)}
-            options={options}
-            disabled={busy}
-            onPick={(option) => void chat.pick(option)}
-          />
+          // again when one is tapped or the person's own bubble is added beneath them.
+          <AnswerButtons key={lastKey} options={answers} picked={leaving?.option ?? null} onPick={(option) => void pick(option)} />
         ) : null}
-        {waitingForSukoon ? <TypingDots label={writingLabel(lang)} /> : null}
-        {error === null ? null : <ChatNotice
+        {chat.canUndo ? (
+          <Button label={changeLastAnswer(lang)} icon={EditIcon} variant="ghost" onPress={() => void chat.undoLast()} />
+        ) : null}
+        {waiting ? <TypingDots label={writingLabel(lang)} /> : null}
+        {error === null || readonly ? null : (
+          <ChatNotice
             error={error}
+            lang={lang}
             busy={busy}
             onRetry={() => void chat.retry()}
             onCarryOn={() => void chat.carryOnPractice()}
-            canCarryOn={chat.kind === 'ai'}
-          />}
-        {result === undefined || chat.checkinId === null ? null : (
-          <FinishedCard
-            result={result}
-            lang={lang}
-            busy={busy}
-            onOpenResult={() => onOpenResult(chat.checkinId as string)}
-            onStartNew={onStartNew}
+            canCarryOn={kind === 'ai'}
           />
         )}
+        {result === undefined || checkinId === null ? null : (
+          <View
+            onLayout={(event) => {
+              resultY.current = { id: checkinId, y: event.nativeEvent.layout.y };
+              showNewest();
+            }}
+            testID="chat-result"
+          >
+            <FinishedCard
+              result={result}
+              lang={lang}
+              busy={busy}
+              unsaved={chat.unsaved}
+              onOpenResult={() => onOpenResult(checkinId)}
+              onStartNew={onStartNew}
+              onSaveAgain={() => void chat.retry()}
+            />
+          </View>
+        )}
+        {voiceNote === null || result !== undefined ? null : <VoiceNoteCard note={voiceNote} lang={lang} />}
+        {readonly ? (
+          <View style={styles.readonly} testID="read-only">
+            <Text>{readOnlyNote(lang)}</Text>
+            <Button label={startNewCheckin(lang)} icon={PlusIcon} loading={busy} onPress={onStartNew} />
+          </View>
+        ) : null}
+        {kind === 'ai' && onReport !== undefined && lastKey !== -1 && !waiting ? (
+          <Button label={aiReport(lang)} icon={FlagIcon} variant="ghost" onPress={onReport} />
+        ) : null}
       </ScrollView>
 
-      {result === undefined ? (
-        <Composer
-          lang={lang}
-          onSend={chat.send}
-          onNotice={onNotice}
-          onVoiceStart={onVoiceStart}
-        />
-      ) : null}
+      {red ? (
+        <Band testID="emergency-bar">
+          <Call112 lang={lang} />
+        </Band>
+      ) : status === 'chatting' && result === undefined ? (
+        <Band>
+          <Composer
+            lang={lang}
+            onSend={send}
+            held={held}
+            onNotice={setVoiceNote}
+            onVoiceStart={() => {
+              setVoiceNote(null);
+              void onVoiceStart?.().then((first) => first && setVoiceNote('first'));
+            }}
+          />
+        </Band>
+      ) : (
+        <SafeAreaView edges={['bottom']} />
+      )}
     </>
   );
 }
 
 const styles = StyleSheet.create({
   pinned: { gap: tokens.space[1] },
+  // It gives way first, so what stands under it is never pushed off the screen.
   thread: { flex: 1 },
   threadContent: { gap: tokens.space[2], paddingVertical: tokens.space[3] },
+  readonly: { gap: tokens.space[2] },
 });

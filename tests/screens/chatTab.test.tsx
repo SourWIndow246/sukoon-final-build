@@ -47,12 +47,13 @@ afterEach(async () => {
 });
 
 describe('Care chat tab', () => {
-  it('asks who is unwell, with the Hinglish line beneath', async () => {
+  it('asks who is unwell and says what to do, in one language', async () => {
     await saveMember(db, member({ id: 'papa', name: 'Papa', age: 62, face: 2 }));
     await renderChatTab();
 
     expect(await screen.findByRole('header', { name: 'Who is unwell?' })).toBeOnTheScreen();
-    expect(screen.getByText('Kiski tabiyat theek nahi hai?')).toBeOnTheScreen();
+    expect(screen.getByText('Tap a face to start talking.')).toBeOnTheScreen();
+    expect(screen.queryByText('Kiski tabiyat theek nahi hai?')).toBeNull();
     expect(screen.getByRole('tab', { name: 'Care chat' })).toBeSelected();
   });
 
@@ -83,7 +84,7 @@ describe('Care chat tab', () => {
 
     const tile = await screen.findByRole('button', { name: /^Papa/ });
 
-    expect(tile.props.accessibilityHint).toBe('Opens a care chat about them.');
+    expect(tile.props.accessibilityHint).toBe('Starts a care chat about them.');
   });
 
   it('opens a care chat about the person tapped', async () => {
@@ -124,7 +125,7 @@ describe('Care chat tab: adding a prescription', () => {
   it('is not offered while nobody has been added', async () => {
     await renderChatTab();
 
-    await screen.findByText('Nobody to ask about yet');
+    await screen.findByText('Nobody added yet');
     expect(screen.queryByRole('button', { name: 'Add a prescription' })).not.toBeOnTheScreen();
   });
 });
@@ -133,7 +134,7 @@ describe('Care chat tab: nobody added yet', () => {
   it('says so and links to adding someone', async () => {
     await renderChatTab();
 
-    expect(await screen.findByText('Nobody to ask about yet')).toBeOnTheScreen();
+    expect(await screen.findByText('Nobody added yet')).toBeOnTheScreen();
     expect(screen.queryByRole('button', { name: /years/ })).not.toBeOnTheScreen();
 
     await fireEvent.press(screen.getByRole('button', { name: 'Add a family member' }));
@@ -147,7 +148,7 @@ describe('Care chat tab: nobody added yet', () => {
     await renderChatTab();
 
     expect(screen.getByRole('header', { name: 'Who is unwell?' })).toBeOnTheScreen();
-    expect(screen.queryByText('Nobody to ask about yet')).not.toBeOnTheScreen();
+    expect(screen.queryByText('Nobody added yet')).not.toBeOnTheScreen();
   });
 
   it('says plainly when the family cannot be read, and tries again', async () => {
@@ -155,7 +156,7 @@ describe('Care chat tab: nobody added yet', () => {
     jest.spyOn(db, 'all').mockRejectedValueOnce(new Error('SQLITE_IOERR'));
     await renderChatTab();
 
-    expect(await screen.findByText('We could not open your family list.')).toBeOnTheScreen();
+    expect(await screen.findByText('Your family list could not open.')).toBeOnTheScreen();
     expect(screen.queryByText(/SQLITE/)).not.toBeOnTheScreen();
 
     await fireEvent.press(screen.getByRole('button', { name: 'Try again' }));

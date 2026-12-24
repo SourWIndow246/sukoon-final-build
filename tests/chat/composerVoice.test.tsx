@@ -7,7 +7,6 @@ import { Composer } from '../../src/chat/Composer';
 import type { Lang } from '../../src/domain/types';
 import { ThemeProvider } from '../../src/theme/ThemeProvider';
 import { useDictation } from '../../src/voice/dictation';
-import { MIC_DENIED, START_VOICE, STOP_VOICE, VOICE_FAILED } from '../../src/voice/voiceCopy';
 import { heard, emit, listenerCount, recognition, resetRecognition } from '../voice/fakeRecognition';
 
 function renderComposer(over: { lang?: Lang; onSend?: jest.Mock; onNotice?: jest.Mock; onVoiceStart?: jest.Mock } = {}) {
@@ -28,6 +27,8 @@ function renderComposer(over: { lang?: Lang; onSend?: jest.Mock; onNotice?: jest
 }
 
 const input = () => screen.getByTestId('composer-input');
+const START_VOICE = /^(Speak|बोलिए|Boliye)$/;
+const STOP_VOICE = /^(Stop|बस|Bas)$/;
 const mic = () => screen.getByRole('button', { name: START_VOICE });
 
 beforeEach(() => {
@@ -48,7 +49,7 @@ describe('Composer voice typing', () => {
     await view;
     const buttons = screen.getByTestId('composer-buttons');
     expect(within(buttons).getByRole('button', { name: START_VOICE })).toBeOnTheScreen();
-    expect(within(buttons).getByRole('button', { name: 'Send' })).toBeOnTheScreen();
+    expect(within(buttons).getByRole('button', { name: 'Bhejein' })).toBeOnTheScreen();
     expect(within(buttons).queryByTestId('composer-input')).toBeNull();
   });
 
@@ -81,6 +82,18 @@ describe('Composer voice typing', () => {
     expect(mic()).toBeOnTheScreen();
   });
 
+  it('has its word on it, and says in words that it is listening and how to stop', async () => {
+    const { view } = renderComposer({ lang: 'English' });
+    await view;
+    expect(within(mic()).getByText('Speak')).toBeOnTheScreen();
+    expect(screen.queryByText('Listening… tap Stop when you finish.')).toBeNull();
+
+    await fireEvent.press(mic());
+
+    expect(within(screen.getByRole('button', { name: STOP_VOICE })).getByText('Stop')).toBeOnTheScreen();
+    expect(screen.getByText('Listening… tap Stop when you finish.')).toBeOnTheScreen();
+  });
+
   it('stops when the mic is pressed again', async () => {
     const { view } = renderComposer();
     await view;
@@ -108,7 +121,7 @@ describe('Composer voice typing', () => {
     await view;
     await fireEvent.press(mic());
 
-    expect(onNotice).toHaveBeenCalledWith(MIC_DENIED);
+    expect(onNotice).toHaveBeenCalledWith('denied');
     expect(recognition.started).toEqual([]);
   });
 
@@ -145,7 +158,7 @@ describe('Composer voice typing', () => {
     await act(async () => emit('end'));
     await fireEvent.press(mic());
     await act(async () => emit('error', { error: 'network', message: 'offline' }));
-    expect(onNotice).toHaveBeenCalledWith(VOICE_FAILED);
+    expect(onNotice).toHaveBeenCalledWith('failed');
   });
 
   it('lets go of the recogniser when it leaves the screen', async () => {

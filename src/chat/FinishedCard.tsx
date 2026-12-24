@@ -1,51 +1,78 @@
+import type { ReactNode } from 'react';
 import { StyleSheet, View } from 'react-native';
 
 import { lightLabel } from '../domain/lightWords';
 import type { Lang, TriageSuggestion } from '../domain/types';
-import { RedActions } from '../result/RedActions';
 import { useTheme } from '../theme/ThemeProvider';
 import { tokens } from '../theme/tokens';
+import { LightBadge } from '../ui/art';
 import { Button } from '../ui/Button';
 import { Card } from '../ui/Card';
+import { PlusIcon, RetryIcon } from '../ui/icons';
 import { Rise } from '../ui/Rise';
 import { Text } from '../ui/Text';
-import { seeFullResult, startNewCheckin } from './chatCopy';
-
-const DOT = tokens.space[3];
+import { notSavedYet, seeFullResult, startNewCheckin, tryAgain } from './chatCopy';
+import { NearestEmergency } from './Emergency';
 
 type FinishedCardProps = {
   result: TriageSuggestion;
   lang: Lang;
-  /** A new check-in is being started. */
+  /** A new check-in is being started, or the result is being saved again. */
   busy: boolean;
+  /** A red that is on the screen and not on the phone yet. */
+  unsaved: boolean;
   onOpenResult: () => void;
   onStartNew: () => void;
+  onSaveAgain: () => void;
 };
+
+/** Red waits for nothing, not even to come in gently. */
+function Arrive({ red, children }: { red: boolean; children: ReactNode }) {
+  return red ? (
+    <View style={styles.finished} testID="finished-card">
+      {children}
+    </View>
+  ) : (
+    <Rise index={0} style={styles.finished} testID="finished-card">
+      {children}
+    </Rise>
+  );
+}
 
 /**
  * What the chat ends with: how it went in a word and a heading, the way to the full result, and a
- * fresh start. On red, Call 112 and the nearest emergency department come first, so nobody needs
- * another tap to reach the dialler.
+ * fresh start. On red, Call 112 is not in here: it stands fixed at the foot of the screen.
  */
-export function FinishedCard({ result, lang, busy, onOpenResult, onStartNew }: FinishedCardProps) {
-  const { c } = useTheme();
+export function FinishedCard({ result, lang, busy, unsaved, onOpenResult, onStartNew, onSaveAgain }: FinishedCardProps) {
+  const { icon } = useTheme();
+  const red = result.light === 'red';
+  const name = lightLabel(result.light, lang);
 
   return (
-    <Rise index={0} style={styles.finished} testID="finished-card">
-      <Card tone="raised" style={styles.card}>
+    <Arrive red={red}>
+      <Card style={styles.card}>
         <View style={styles.word}>
-          {/* The word says how it went; the dot is only a second cue. */}
-          <View style={[styles.dot, { backgroundColor: c[result.light] }]} />
-          <Text variant="label">{lightLabel(result.light, lang)}</Text>
+          <LightBadge light={result.light} size={icon.large} />
+          <Text variant="label" style={styles.name}>
+            {name}
+          </Text>
         </View>
-        <Text variant="title" accessibilityRole="header">
-          {result.heading}
-        </Text>
-        {result.light === 'red' ? <RedActions lang={lang} /> : null}
-        <Button label={seeFullResult(lang)} onPress={onOpenResult} />
+        {result.heading === name ? null : (
+          <Text variant="title" accessibilityRole="header">
+            {result.heading}
+          </Text>
+        )}
+        {red ? <NearestEmergency lang={lang} /> : null}
+        <Button label={seeFullResult(lang)} variant={red ? 'secondary' : 'primary'} onPress={onOpenResult} />
+        {unsaved ? (
+          <View style={styles.unsaved} testID="not-saved">
+            <Text accessibilityLiveRegion="polite">{notSavedYet(lang)}</Text>
+            <Button label={tryAgain(lang)} icon={RetryIcon} variant="ghost" loading={busy} onPress={onSaveAgain} />
+          </View>
+        ) : null}
       </Card>
-      <Button label={startNewCheckin(lang)} variant="secondary" disabled={busy} onPress={onStartNew} />
-    </Rise>
+      <Button label={startNewCheckin(lang)} icon={PlusIcon} variant="ghost" disabled={busy} onPress={onStartNew} />
+    </Arrive>
   );
 }
 
@@ -53,5 +80,6 @@ const styles = StyleSheet.create({
   finished: { gap: tokens.space[2] },
   card: { gap: tokens.space[2] },
   word: { flexDirection: 'row', alignItems: 'center', gap: tokens.space[1] },
-  dot: { width: DOT, height: DOT, borderRadius: DOT / 2 },
+  name: { flex: 1 },
+  unsaved: { gap: tokens.space[0] },
 });

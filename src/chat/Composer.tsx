@@ -1,35 +1,42 @@
 import { useRef, useState } from 'react';
-import { Pressable, StyleSheet, TextInput, View } from 'react-native';
-import { Mic, MicOff, SendHorizontal } from 'lucide-react-native';
+import { StyleSheet, TextInput, View } from 'react-native';
 
 import type { Lang } from '../domain/types';
 import { useTheme } from '../theme/ThemeProvider';
-import { tokens } from '../theme/tokens';
+import { leafCorner, tokens } from '../theme/tokens';
 import { Button } from '../ui/Button';
+import { MicIcon, MicOnIcon, SendIcon } from '../ui/icons';
 import { ListeningRing } from '../ui/ListeningRing';
+import { Text } from '../ui/Text';
 import { useDictation } from '../voice/dictation';
-import { MIC_DENIED, START_VOICE, STOP_VOICE, VOICE_FAILED } from '../voice/voiceCopy';
-import { composerPlaceholder } from './chatCopy';
+import { startVoice, stopVoice } from '../voice/voiceCopy';
+import { composerPlaceholder, listeningNow, sendLabel, speakLabel, stopLabel } from './chatCopy';
+
+/** Why voice typing did not work: the microphone is not allowed, or it would not start. */
+export type VoiceProblem = 'denied' | 'failed';
 
 type ComposerProps = {
   lang: Lang;
   /** Resolves false when nothing was sent, so the words can be put back. */
   onSend: (text: string) => Promise<boolean>;
-  /** A short line for the person, such as the microphone being refused. */
-  onNotice?: (text: string) => void;
+  /** Voice typing did not work, for the thread to say so. */
+  onNotice?: (problem: VoiceProblem) => void;
   /** Voice typing has begun listening. */
   onVoiceStart?: () => void;
+  /** Why the words in the box were not sent, when the thread knows. */
+  held?: string | null;
 };
 
-const MIC_SIZE = tokens.space[4];
+/** The small round place the ring spreads from while the phone is hearing. */
+const EAR = tokens.space[5];
 
 /**
- * A big text field and a Send button with its word on it. Words that were not sent are never lost. Send
+ * A big text field, Speak and Send, each with its word on it. Words that were not sent are never lost. Send
  * is off only while the box is empty, never while a reply is on its way or has failed: the next words
  * may be an emergency. `onSend` says which words it could not take, and those come back to the box.
  */
-export function Composer({ lang, onSend, onNotice, onVoiceStart }: ComposerProps) {
-  const { c, t } = useTheme();
+export function Composer({ lang, onSend, onNotice, onVoiceStart, held = null }: ComposerProps) {
+  const { c, t, icon, largeText } = useTheme();
   const [text, setText] = useState('');
   // A ref, so a double tap on Send is already refused before the screen draws again.
   const sending = useRef(false);
@@ -46,11 +53,11 @@ export function Composer({ lang, onSend, onNotice, onVoiceStart }: ComposerProps
     const started = await dictation.start(
       lang,
       (heard) => setText(before.current === '' ? heard : `${before.current} ${heard}`),
-      () => onNotice?.(VOICE_FAILED),
+      () => onNotice?.('failed'),
     );
     if (started === 'busy') return;
     if (started === 'ok') onVoiceStart?.();
-    else onNotice?.(started === 'denied' ? MIC_DENIED : VOICE_FAILED);
+    else onNotice?.(started);
   }
 
   function type(next: string) {
@@ -74,83 +81,91 @@ export function Composer({ lang, onSend, onNotice, onVoiceStart }: ComposerProps
     }
   }
 
-  const field = (wide: boolean) => (
-    <TextInput
-      value={text}
-      onChangeText={type}
-      placeholder={placeholder}
-      placeholderTextColor={c.textMuted}
-      accessibilityLabel={placeholder}
-      multiline
-      style={[
-        styles.input,
-        wide ? styles.wide : styles.beside,
-        t.body,
-        { color: c.text, backgroundColor: c.surface, borderColor: c.textMuted },
-      ]}
-      testID="composer-input"
-    />
-  );
-  const send = <Button label="Send" icon={SendHorizontal} disabled={empty} onPress={() => void submit()} />;
+  // With a microphone the text box has the whole width and the two buttons sit beneath it: three side
+  // by side leave the box too narrow to read. Large text needs the same without one.
+  const beside = !dictation.available && !largeText;
 
-  // Without a mic, the text box and Send share one row, as before. With one, the text box gets the
-  // whole width and the two buttons sit beneath it: three side by side leave the box too narrow to
-  // read, above all with Easy reading on.
-  if (!dictation.available) {
-    return (
-      <View style={styles.row}>
-        {field(false)}
-        {send}
-      </View>
-    );
-  }
   return (
-    <View style={styles.column}>
-      {field(true)}
-      <View style={styles.buttons} testID="composer-buttons">
-        {/* While it listens, rings spread out from the button, so it is plain the phone is hearing. */}
-        <View style={styles.micSlot}>
-          {dictation.listening ? <ListeningRing size={tokens.touch} /> : null}
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel={dictation.listening ? STOP_VOICE : START_VOICE}
-            accessibilityState={{ selected: dictation.listening }}
-            onPress={() => void toggleVoice()}
-            style={[styles.mic, { borderColor: c.accent, backgroundColor: dictation.listening ? c.accent : 'transparent' }]}
-            testID="composer-mic"
-          >
-            {dictation.listening ? <MicOff color={c.bg} size={MIC_SIZE} /> : <Mic color={c.accent} size={MIC_SIZE} />}
-          </Pressable>
+    <View style={styles.composer}>
+      {/* Above the box, so that Stop and Send stay where the finger is when it comes and goes. */}
+      {dictation.listening ? (
+        <View style={styles.hearing} accessibilityLiveRegion="polite" testID="composer-listening">
+          <View style={styles.ear}>
+            <ListeningRing size={EAR} />
+            <MicOnIcon color={c.accent} size={icon.medium} />
+          </View>
+          <Text variant="caption" style={styles.line}>
+            {listeningNow(lang)}
+          </Text>
         </View>
-        {send}
+      ) : null}
+      {held === null ? null : (
+        <Text variant="caption" accessibilityLiveRegion="polite" testID="composer-held">
+          {held}
+        </Text>
+      )}
+      <View style={beside ? styles.row : styles.column}>
+        <TextInput
+          value={text}
+          onChangeText={type}
+          placeholder={placeholder}
+          placeholderTextColor={c.textMuted}
+          accessibilityLabel={placeholder}
+          multiline
+          style={[
+            styles.input,
+            beside ? styles.beside : styles.wide,
+            t.body,
+            { color: c.text, backgroundColor: c.bg, borderColor: c.outline },
+          ]}
+          testID="composer-input"
+        />
+        <View style={beside ? null : styles.buttons} testID="composer-buttons">
+          {dictation.available ? (
+            <Button
+              label={dictation.listening ? stopLabel(lang) : speakLabel(lang)}
+              hint={dictation.listening ? stopVoice(lang) : startVoice(lang)}
+              // The icon draws what is happening, never a slash: a slash means off.
+              icon={dictation.listening ? MicOnIcon : MicIcon}
+              variant={dictation.listening ? 'primary' : 'secondary'}
+              onPress={() => void toggleVoice()}
+              style={styles.button}
+              testID="composer-mic"
+            />
+          ) : null}
+          <Button
+            label={sendLabel(lang)}
+            icon={SendIcon}
+            disabled={empty}
+            onPress={() => void submit()}
+            style={beside ? styles.compact : styles.button}
+          />
+        </View>
       </View>
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  row: { flexDirection: 'row', alignItems: 'flex-end', gap: tokens.space[2] },
+  composer: { gap: tokens.space[1] },
+  row: { flexDirection: 'row', alignItems: 'flex-end', gap: tokens.space[1] },
   column: { gap: tokens.space[1] },
-  buttons: { flexDirection: 'row', alignItems: 'center', justifyContent: 'flex-end', gap: tokens.space[2] },
-  // Beside Send it takes what is left of the row; on a row of its own, the whole width.
+  hearing: { flexDirection: 'row', alignItems: 'center', gap: tokens.space[2] },
+  ear: { width: EAR, height: EAR, alignItems: 'center', justifyContent: 'center' },
+  line: { flex: 1 },
+  // They share the row, and take a row each when large words need it.
+  buttons: { flexDirection: 'row', flexWrap: 'wrap', gap: tokens.space[1] },
+  button: { flexGrow: 1, paddingHorizontal: tokens.space[2] },
+  compact: { paddingHorizontal: tokens.space[2] },
   beside: { flex: 1 },
   wide: { alignSelf: 'stretch' },
   input: {
-    minHeight: tokens.touch + tokens.space[2],
-    maxHeight: tokens.touch * 3,
+    minHeight: tokens.touch + tokens.space[0],
+    maxHeight: tokens.touch * 2.5,
     paddingVertical: tokens.space[2],
     paddingHorizontal: tokens.space[3],
-    borderWidth: tokens.border.hair,
-    borderRadius: tokens.radius.md,
-    textAlignVertical: 'top',
-  },
-  micSlot: { alignItems: 'center', justifyContent: 'center' },
-  mic: {
-    width: tokens.touch,
-    height: tokens.touch,
-    borderRadius: tokens.touch / 2,
     borderWidth: tokens.border.strong,
-    alignItems: 'center',
-    justifyContent: 'center',
+    textAlignVertical: 'top',
+    ...leafCorner('input'),
   },
 });

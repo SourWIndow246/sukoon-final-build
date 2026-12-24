@@ -1,5 +1,5 @@
-// The words of the care chat screen itself (not the engine's questions): the practice notice, the
-// light box before a result, the composer. The ones that follow the language of the conversation
+// The words of the Care chat tab and of the care chat screen itself (not the engine's questions): the
+// practice notice, the lanterns before a result, the composer. The ones that follow the language of the conversation
 // are functions of it; the rest are fixed English that the product requires word for word.
 
 import { pick } from '../i18n/say';
@@ -37,7 +37,7 @@ export function writingLabel(lang: Lang): string {
   return pick(lang, 'Sukoon is writing…', 'सुकून लिख रहा है…', 'Sukoon likh raha hai…');
 }
 
-/** The light box's big line while the chat is still going. */
+/** Beside the unlit lanterns while the chat is still going. */
 export function listeningLabel(lang: Lang): string {
   return pick(lang, 'Still listening…', 'सुन रहे हैं…', 'Sun rahe hain…');
 }
@@ -160,4 +160,122 @@ export function chatDidNotOpen(lang: Lang): string {
 
 export function personNotFound(lang: Lang): string {
   return pick(lang, "We couldn't find this person.", 'यह व्यक्ति नहीं मिला।', 'Yeh vyakti nahi mila.');
+}
+
+// Speaking and typing.
+
+/** The microphone button. A screen reader adds `startVoice` or `stopVoice` from voiceCopy. */
+export function speakLabel(lang: Lang): string {
+  return pick(lang, 'Speak', 'बोलिए', 'Boliye');
+}
+
+export function stopLabel(lang: Lang): string {
+  return pick(lang, 'Stop', 'बस', 'Bas');
+}
+
+/** Shown while the phone is hearing the person; "Stop" is the word on the button. */
+export function listeningNow(lang: Lang): string {
+  return pick(lang, 'Listening… tap Stop when you finish.', 'सुन रहे हैं… पूरा होने पर “बस” दबाएँ।', 'Sun rahe hain… poora hone par “Bas” dabayein.');
+}
+
+/** Words that were not taken because a reply is on its way. Words of an emergency always are. */
+export function stillReplying(lang: Lang): string {
+  return pick(
+    lang,
+    'Not sent yet. Sukoon is still replying; send it after that.',
+    'अभी भेजा नहीं गया। सुकून जवाब दे रहा है, उसके बाद भेजें।',
+    'Abhi bheja nahi gaya. Sukoon jawab de raha hai, uske baad bhejein.',
+  );
+}
+
+/** Words that were not taken because the reply before them failed, or the smart chat is resting. */
+export function chooseAboveFirst(lang: Lang): string {
+  return pick(
+    lang,
+    'Not sent yet. First choose a button above, then send it.',
+    'अभी भेजा नहीं गया। पहले ऊपर का कोई बटन दबाएँ, फिर भेजें।',
+    'Abhi bheja nahi gaya. Pehle upar ka koi button dabayein, phir bhejein.',
+  );
+}
+
+/** Said once each time the speaker is turned on, so its icon is not the only explanation. */
+export function readingAloud(lang: Lang): string {
+  return pick(lang, 'Sukoon will read its messages aloud.', 'अब सुकून अपने संदेश बोलकर सुनाएगा।', 'Ab Sukoon apne message bolkar sunayega.');
+}
+
+export function choiceNotSaved(lang: Lang): string {
+  return pick(
+    lang,
+    'Your choice was not saved. Please try again.',
+    'आपकी पसंद सेव नहीं हुई। फिर से कोशिश करें।',
+    'Aapki pasand save nahi hui. Phir se koshish karein.',
+  );
+}
+
+export function noEmailApp(lang: Lang, address: string): string {
+  return pick(
+    lang,
+    `No email app found. Write to ${address}.`,
+    `ईमेल ऐप नहीं मिला। ${address} पर लिखें।`,
+    `Email app nahi mila. ${address} par likhein.`,
+  );
+}
+
+/** On a page or notice where something went wrong: a way to help that does not need the chat. */
+export function inAnEmergency(lang: Lang): string {
+  return pick(lang, 'In an emergency, call 112', 'इमरजेंसी हो तो 112 पर कॉल करें', 'Emergency ho toh 112 par call karein');
+}
+
+/** Under an unfinished check-in from days ago, because its answers may no longer be true. */
+export function resumeIsOld(lang: Lang): string {
+  return pick(
+    lang,
+    'This was a while ago. If things have changed, start again.',
+    'यह कुछ दिन पुरानी है। हाल बदल गया हो तो नए सिरे से शुरू करें।',
+    'Yeh kuch din purani hai. Haal badal gaya ho toh naye sire se shuru karein.',
+  );
+}
+
+// The Care chat tab.
+
+export function whoIsUnwell(lang: Lang): string {
+  return pick(lang, 'Who is unwell?', 'किसकी तबीयत ठीक नहीं है?', 'Kiski tabiyat theek nahi hai?');
+}
+
+export function tapAFace(lang: Lang): string {
+  return pick(lang, 'Tap a face to start talking.', 'बात शुरू करने के लिए चेहरे पर टैप करें।', 'Baat shuru karne ke liye chehre par tap karein.');
+}
+
+/** What a screen reader says a tap on a face does. */
+export function startsAChat(lang: Lang): string {
+  return pick(lang, 'Starts a care chat about them.', 'इनके बारे में बातचीत शुरू होगी।', 'Inke baare mein baatcheet shuru hogi.');
+}
+
+export function nobodyYet(lang: Lang): string {
+  return pick(lang, 'Nobody added yet', 'अभी कोई नहीं जोड़ा', 'Abhi koi nahi joda');
+}
+
+export function nobodyYetBody(lang: Lang): string {
+  return pick(
+    lang,
+    'Add the person you look after, and Sukoon can ask how they feel.',
+    'जिनका ध्यान रखते हैं, उन्हें जोड़ें। फिर सुकून उनका हाल पूछेगा।',
+    'Jinka dhyan rakhte hain, unhe jodein. Phir Sukoon unka haal poochhega.',
+  );
+}
+
+export function addSomeone(lang: Lang): string {
+  return pick(lang, 'Add a family member', 'सदस्य जोड़ें', 'Sadasya jodein');
+}
+
+export function familyDidNotOpen(lang: Lang): string {
+  return pick(lang, 'Your family list could not open.', 'परिवार की सूची नहीं खुल पाई।', 'Parivaar ki list nahi khul payi.');
+}
+
+export function addPrescription(lang: Lang): string {
+  return pick(lang, 'Add a prescription', 'पर्ची जोड़ें', 'Parchi jodein');
+}
+
+export function addPrescriptionHint(lang: Lang): string {
+  return pick(lang, 'From a past doctor visit', 'डॉक्टर को पहले दिखाया हो, उसकी पर्ची', 'Doctor ko pehle dikhaya ho, uski parchi');
 }

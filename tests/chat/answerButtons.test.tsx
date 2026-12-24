@@ -32,10 +32,10 @@ async function advance(ms: number) {
 
 const OPTIONS = ['None of these', 'Yes · one of these', 'Not sure'];
 
-function renderButtons(onPick = jest.fn(), disabled = false) {
+function renderButtons(onPick = jest.fn(), picked: string | null = null, options = OPTIONS) {
   return render(
     <ThemeProvider>
-      <AnswerButtons options={OPTIONS} disabled={disabled} onPick={onPick} />
+      <AnswerButtons options={options} picked={picked} onPick={onPick} />
     </ThemeProvider>,
   );
 }
@@ -53,7 +53,7 @@ describe('AnswerButtons', () => {
   it('has one big button for each option, in order', async () => {
     await renderButtons();
 
-    expect(screen.getAllByRole('button').map((b) => b.props.accessibilityLabel)).toEqual(OPTIONS);
+    expect(screen.getAllByRole('button').map((b) => b.props.accessibilityLabel)).toEqual(['None of these', 'Yes, one of these', 'Not sure']);
     for (const button of screen.getAllByRole('button')) {
       expect(StyleSheet.flatten(button.props.style).minHeight).toBeGreaterThanOrEqual(tokens.touch);
     }
@@ -63,7 +63,7 @@ describe('AnswerButtons', () => {
     const onPick = jest.fn();
     await renderButtons(onPick);
 
-    await fireEvent.press(screen.getByRole('button', { name: 'Yes · one of these' }));
+    await fireEvent.press(screen.getByRole('button', { name: 'Yes, one of these' }));
 
     expect(onPick).toHaveBeenCalledTimes(1);
     expect(onPick).toHaveBeenCalledWith('Yes · one of these');
@@ -71,7 +71,7 @@ describe('AnswerButtons', () => {
 
   it('cannot be tapped while an answer is being sent', async () => {
     const onPick = jest.fn();
-    await renderButtons(onPick, true);
+    await renderButtons(onPick, 'Not sure');
 
     await fireEvent.press(screen.getByRole('button', { name: 'None of these' }));
 

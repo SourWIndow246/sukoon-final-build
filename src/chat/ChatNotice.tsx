@@ -1,14 +1,19 @@
 import { StyleSheet } from 'react-native';
 
-import { AI_CARRY_ON, AI_RESTING } from '../ai/aiCopy';
+import { aiCarryOn, aiResting } from '../ai/aiCopy';
+import type { Lang } from '../domain/types';
 import { tokens } from '../theme/tokens';
 import { Button } from '../ui/Button';
 import { Card } from '../ui/Card';
+import { PracticeIcon, RetryIcon } from '../ui/icons';
 import { Text } from '../ui/Text';
+import { couldNotReply, couldNotSave, tryAgain } from './chatCopy';
+import { EmergencyLine } from './Emergency';
 import type { ChatError } from './useCareChat';
 
 type ChatNoticeProps = {
   error: ChatError;
+  lang: Lang;
   busy: boolean;
   onRetry: () => void;
   /** At the daily limit, or when the smart chat could not reply: start a practice check-in instead. */
@@ -17,24 +22,30 @@ type ChatNoticeProps = {
   canCarryOn: boolean;
 };
 
-/** A plain line when something went wrong in the chat, never the raw error. */
-export function ChatNotice({ error, busy, onRetry, onCarryOn, canCarryOn }: ChatNoticeProps) {
+/**
+ * What went wrong in plain words, never the raw error, and every way on: try again, the practice chat,
+ * and 112 for someone who cannot wait.
+ */
+export function ChatNotice({ error, lang, busy, onRetry, onCarryOn, canCarryOn }: ChatNoticeProps) {
+  const words =
+    error === 'save' ? couldNotSave(lang) : error === 'limit' ? aiResting(lang) : couldNotReply(lang, canCarryOn);
+
   return (
-    <Card tone="raised" style={styles.notice} testID="chat-notice">
-      {error === 'save' ? (
-        <Text accessibilityLiveRegion="polite">We couldn't save that. Please try again.</Text>
-      ) : error === 'limit' ? (
-        <>
-          <Text accessibilityLiveRegion="polite">{AI_RESTING}</Text>
-          <Button label={AI_CARRY_ON} variant="secondary" loading={busy} onPress={onCarryOn} />
-        </>
-      ) : (
-        <>
-          <Text accessibilityLiveRegion="polite">Sukoon couldn't reply just now.</Text>
-          <Button label="Try again" variant="secondary" loading={busy} onPress={onRetry} />
-          {canCarryOn ? <Button label={AI_CARRY_ON} variant="secondary" disabled={busy} onPress={onCarryOn} /> : null}
-        </>
-      )}
+    <Card style={styles.notice} testID="chat-notice">
+      <Text accessibilityLiveRegion="polite">{words}</Text>
+      {error === 'reply' ? (
+        <Button label={tryAgain(lang)} icon={RetryIcon} loading={busy} onPress={onRetry} />
+      ) : null}
+      {error === 'limit' || (error === 'reply' && canCarryOn) ? (
+        <Button
+          label={aiCarryOn(lang)}
+          icon={PracticeIcon}
+          variant={error === 'limit' ? 'primary' : 'secondary'}
+          disabled={busy}
+          onPress={onCarryOn}
+        />
+      ) : null}
+      <EmergencyLine lang={lang} />
     </Card>
   );
 }

@@ -2,14 +2,17 @@
 
 import { fireEvent, render, screen } from '@testing-library/react-native';
 
-import { AI_CARRY_ON, AI_RESTING } from '../../src/ai/aiCopy';
+import { aiCarryOn, aiResting } from '../../src/ai/aiCopy';
 import { ChatNotice } from '../../src/chat/ChatNotice';
 import { ThemeProvider } from '../../src/theme/ThemeProvider';
+
+const AI_CARRY_ON = aiCarryOn('English');
+const AI_RESTING = aiResting('English');
 
 function notice(props: Partial<React.ComponentProps<typeof ChatNotice>>) {
   return (
     <ThemeProvider>
-      <ChatNotice error="reply" busy={false} onRetry={jest.fn()} onCarryOn={jest.fn()} canCarryOn={false} {...props} />
+      <ChatNotice error="reply" lang="English" busy={false} onRetry={jest.fn()} onCarryOn={jest.fn()} canCarryOn={false} {...props} />
     </ThemeProvider>
   );
 }
