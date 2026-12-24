@@ -224,6 +224,29 @@ export async function deleteCheckin(db: Db, id: string): Promise<void> {
   });
 }
 
+/** SQL: the check-in was opened and left before the person said anything. It has no result either. */
+const NOTHING_SAID =
+  "ended_at IS NULL AND NOT EXISTS (SELECT 1 FROM messages WHERE messages.checkin_id = checkins.id AND messages.role = 'user')";
+
+/**
+ * Remove this check-in if the person said nothing in it: for a chat that was only opened and closed.
+ * One with a word of theirs in it, or with a result, is never removed.
+ */
+export async function deleteIfNothingSaid(db: Db, id: string): Promise<void> {
+  await db.tx(async () => {
+    await db.run(`DELETE FROM checkins WHERE id = ? AND ${NOTHING_SAID}`, [id]);
+    await db.run('DELETE FROM messages WHERE checkin_id = ? AND NOT EXISTS (SELECT 1 FROM checkins WHERE id = ?)', [id, id]);
+  });
+}
+
+/** The same for every check-in with nothing said, left behind when the app was closed. Not while a chat is open. */
+export async function deleteNothingSaid(db: Db): Promise<void> {
+  await db.tx(async () => {
+    await db.run(`DELETE FROM messages WHERE checkin_id IN (SELECT id FROM checkins WHERE ${NOTHING_SAID})`);
+    await db.run(`DELETE FROM checkins WHERE ${NOTHING_SAID}`);
+  });
+}
+
 /** The messages of a check-in, in the order they were sent. */
 export async function messagesFor(db: Db, checkinId: string): Promise<CheckinMessage[]> {
   // rowid is insertion order, so messages stamped with the same instant keep their order.
@@ -234,35 +257,66 @@ export async function messagesFor(db: Db, checkinId: string): Promise<CheckinMes
   return rows.map(toMessage);
 }
 
-/** Check-ins, newest first by start time, optionally only one member's and/or one light. */
-export async function listCheckins(
-  db: Db,
-  filter?: { memberId?: string; light?: Light },
-): Promise<Checkin[]> {
-  const where: string[] = [];
+export type CheckinFilter = { memberId?: string; light?: Light };
+
+/** Where one page of check-ins ended, for asking for the next. Only pageCheckins makes one. */
+export type CheckinCursor = { startedAt: string; row: number };
+
+/** Newest first by start time, without the ones in which nothing was said. */
+async function checkinRows(db: Db, filter: CheckinFilter, limit?: number, after?: CheckinCursor) {
+  const where = [`NOT (${NOTHING_SAID})`];
   const args: unknown[] = [];
-  if (filter?.memberId !== undefined) {
+  if (filter.memberId !== undefined) {
     where.push('member_id = ?');
     args.push(filter.memberId);
   }
-  if (filter?.light !== undefined) {
+  if (filter.light !== undefined) {
     where.push('light = ?');
     args.push(filter.light);
   }
-  const clause = where.length > 0 ? `WHERE ${where.join(' AND ')}` : '';
-  const rows = await db.all<CheckinRow>(
-    `SELECT * FROM checkins ${clause} ORDER BY started_at DESC, rowid DESC`,
+  if (after !== undefined) {
+    where.push('(started_at < ? OR (started_at = ? AND rowid < ?))');
+    args.push(after.startedAt, after.startedAt, after.row);
+  }
+  if (limit !== undefined) args.push(limit);
+  return db.all<CheckinRow & { row_number: number }>(
+    `SELECT *, rowid AS row_number FROM checkins WHERE ${where.join(' AND ')}
+     ORDER BY started_at DESC, rowid DESC${limit === undefined ? '' : ' LIMIT ?'}`,
     args,
   );
-  return rows.map(toCheckin);
 }
 
-/** The member's newest check-in that has no result yet, so a closed chat can be resumed. */
+/**
+ * Check-ins, newest first by start time, optionally only one member's and/or one light, and only the
+ * newest `limit`. One that was opened with nothing said in it is not a check-in anyone made, so it is
+ * left out everywhere: Home, the person's page, History and the doctor's PDF.
+ */
+export async function listCheckins(db: Db, filter: CheckinFilter & { limit?: number } = {}): Promise<Checkin[]> {
+  return (await checkinRows(db, filter, filter.limit)).map(toCheckin);
+}
+
+/**
+ * One page of the same list, for History. Pass the last page's `next` as `after` for the page below
+ * it; `next` is null when there is no more. New check-ins and deleted ones do not shift the pages.
+ */
+export async function pageCheckins(
+  db: Db,
+  { limit, after, ...filter }: CheckinFilter & { limit: number; after?: CheckinCursor },
+): Promise<{ checkins: Checkin[]; next: CheckinCursor | null }> {
+  // One more than asked for tells whether there is another page.
+  const rows = await checkinRows(db, filter, limit + 1, after);
+  const page = rows.slice(0, limit);
+  const last = page[page.length - 1];
+  const next = rows.length > limit && last !== undefined ? { startedAt: last.started_at, row: last.row_number } : null;
+  return { checkins: page.map(toCheckin), next };
+}
+
+/** The member's newest check-in that has no result yet, even with nothing said, so a closed chat can be resumed or replaced. */
 export async function unfinishedFor(db: Db, memberId: string): Promise<Checkin | null> {
   const row = await db.first<CheckinRow>(
     `SELECT * FROM checkins
      WHERE member_id = ? AND ended_at IS NULL
-     ORDER BY started_at DESC, rowid DESC`,
+     ORDER BY started_at DESC, rowid DESC LIMIT 1`,
     [memberId],
   );
   return row ? toCheckin(row) : null;
@@ -276,7 +330,7 @@ export async function lastFinishedFor(
   const row = await db.first<{ ended_at: string; light: Light; complaint: string }>(
     `SELECT ended_at, light, complaint FROM checkins
      WHERE member_id = ? AND ended_at IS NOT NULL
-     ORDER BY ended_at DESC, rowid DESC`,
+     ORDER BY ended_at DESC, rowid DESC LIMIT 1`,
     [memberId],
   );
   return row ? { endedAt: row.ended_at, light: row.light, complaint: row.complaint } : null;
