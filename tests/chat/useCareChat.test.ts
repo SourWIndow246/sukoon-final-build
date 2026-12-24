@@ -1738,6 +1738,7 @@ describe('carrying on in practice', () => {
   it('brings the first words along and asks the next question', async () => {
     await allowAi();
     await setSetting(db, 'language', 'English');
+    lookup.mockResolvedValueOnce(HOT);
     const smart = fakeEngine();
     smart.reply.mockRejectedValue(new Error('offline'));
     const { result } = await openChat(smart, new PracticeEngine());
@@ -1756,6 +1757,9 @@ describe('carrying on in practice', () => {
     expect(await savedTexts(result.current.checkinId)).toEqual(result.current.messages.map((m) => [m.role, m.text]));
     expect((await getCheckin(db, result.current.checkinId as string))?.complaint).toBe('feeling low');
     expect(await getCheckin(db, smartId)).toMatchObject({ endedAt: null });
+    // It began in the same weather, so a hot day still counts and nothing is looked up again.
+    expect((await getCheckin(db, result.current.checkinId as string))?.weather).toEqual(HOT);
+    expect(lookup).toHaveBeenCalledTimes(1);
   });
 });
 

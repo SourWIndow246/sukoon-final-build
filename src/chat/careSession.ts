@@ -5,7 +5,6 @@
 import { randomUUID } from 'expo-crypto';
 
 import { answeredCount } from '../../supabase/functions/_shared/careChat';
-import { AI_EXPECTED } from '../ai/AiEngine';
 import {
   addMessage,
   deleteCheckin,
@@ -30,7 +29,7 @@ import { detectLanguage } from '../domain/language';
 import { QUESTION_COUNT } from '../domain/questions';
 import type { Lang, Member } from '../domain/types';
 import { hasSelfHarmWords, hasUrgentWords } from '../domain/urgent';
-import type { CareContext, CareEngine, EngineTurn } from '../engine/CareEngine';
+import { AI_EXPECTED, type CareContext, type CareEngine, type EngineTurn } from '../engine/CareEngine';
 import type { Weather } from '../weather/weather';
 import type { EngineKind } from './engineChoice';
 

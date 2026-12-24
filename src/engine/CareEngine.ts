@@ -4,6 +4,9 @@
 import type { Lang, Light, Member, TriageSuggestion } from '../domain/types';
 import type { Weather } from '../weather/weather';
 
+/** How many questions the progress line expects of a smart chat. The AI decides when to stop; this is only a guide. */
+export const AI_EXPECTED = 8;
+
 /** The person's most recent finished check-in, used to make the opening line time-aware. */
 export type LastCheckin = {
   /** ISO 8601 timestamp of when that check-in ended. */

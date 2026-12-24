@@ -691,11 +691,14 @@ export function useCareChat(
         if (member === null || (!resting && !replyFailed)) return;
         await beginAndShow(runId, task, async () => {
           const startLanguage = await readStartLanguage(db);
-          const weather = await weatherSoon();
+          // The weather this began in, or a full lookup: nothing can bring it in later, since the
+          // person's words are already in the new check-in. An emergency can be typed meanwhile.
+          const began = openId === null ? null : await getCheckin(db, openId);
+          const weather = began?.weather ?? (await currentWeather(db));
           return carryOnInPractice(db, member, openId, makeEngineRef.current('practice'), startLanguage, weather);
         });
       }, undefined),
-    [beginAndShow, db, exclusive, weatherSoon],
+    [beginAndShow, db, exclusive],
   );
 
   const undoLast = useCallback(

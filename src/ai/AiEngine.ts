@@ -23,12 +23,11 @@ import { conversationLanguage, detectLanguage } from '../domain/language';
 import type { Lang, Light, Member, TriageSuggestion } from '../domain/types';
 import { hasSelfHarmWords, hasUrgentWords } from '../domain/urgent';
 import type { Weather } from '../weather/weather';
-import type { CareContext, CareEngine, EngineTurn } from '../engine/CareEngine';
+import { AI_EXPECTED, type CareContext, type CareEngine, type EngineTurn } from '../engine/CareEngine';
 import { sendCareChat } from './careChatClient';
 import { makeNameFilter, type NameFilter } from './nameFilter';
 
-/** How many questions the progress line expects. The AI decides when to stop; this is only a guide. */
-export const AI_EXPECTED = 8;
+export { AI_EXPECTED };
 
 type Message = ChatRequest['transcript'][number];
 
