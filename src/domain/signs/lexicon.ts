@@ -183,7 +183,7 @@ function endOf(phrase: { parts: readonly Part[]; negative: boolean }, words: rea
 
 // ---- Denials -------------------------------------------------------------------------------------
 
-const NO_BEFORE = foldAll('no not without never isnt wasnt arent werent didnt doesnt dont hasnt havent hadnt nor neither deny denies denied na bina न ना बिना');
+const NO_BEFORE = foldAll('no not nobody without never isnt wasnt arent werent didnt doesnt dont hasnt havent hadnt nor neither deny denies denied na bina न ना बिना');
 /** Words that may stand between a no and what it denies: "no sign of any swelling". */
 const BETWEEN_NO = foldAll(
   'any a an the more been being having have had has get got getting feel feeling felt see seen sign signs of symptom symptoms such kind other very much too that really even ' +

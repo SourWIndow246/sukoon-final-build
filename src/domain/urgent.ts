@@ -331,8 +331,8 @@ const NAMED_NAHI = new RegExp(String.raw`(?:${HEART_ATTACK}|\blakwa\b|\bstroke\b
 /** "हार्ट अटैक नहीं है", "लकवा नहीं" (Hindi) */
 const NAMED_NAHI_HI = new RegExp(`(?:हार्ट अटैक|दिल का दौरा|लकवा) ${NAHIN_HI}`, 'g');
 /** Words that put a heart attack in the past: "2 years ago", "2 saal pehle", "last year", "history of". */
-const LONG_AGO = /\b(?:saal|sal|mahine|mahina|hafte|hafta|years?|months?|weeks?) (?:pehle|pahle|ago|back)\b|\blast (?:year|month|week)\b|\bpichh?le (?:saal|sal|mahine|hafte)\b|\bhistory\b/;
-const OLD_EVENTS = new RegExp(String.raw`${HEART_ATTACK}|\bsnake ?bite\b|\b(?:seizure|convulsion|fit)s?\b`, 'g');
+const LONG_AGO = /\b(?:saal|sal|mahine|mahina|hafte|hafta|years?|months?|weeks?) (?:pehle|pahle|ago|back)\b|\blast (?:year|month|week)\b|\bpichh?le (?:saal|sal|mahine|hafte)\b|\bhistory\b|\bbachpan\b|\bchildhood\b|साल पहले|बचपन/;
+const OLD_EVENTS = new RegExp(String.raw`${HEART_ATTACK}|\bsnake ?bite\b|\bsa+n?p ne ka+t|सा[ँं]?प ने काट|\b(?:seizure|convulsion|fit)s?\b`, 'g');
 
 /**
  * Takes a heart attack, a snake bite or a fit out of any clause that dates it in the past ("he had a

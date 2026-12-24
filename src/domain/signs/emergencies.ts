@@ -58,7 +58,8 @@ const RULES: Record<string, Rule> = {
   'chest pain that is severe, crushing, spreading or sweaty': (said) => {
     if (said.near('CHEST', 'CRUSHING', 8)) return true;
     if (!said.near('CHEST', 'PAIN')) return false;
-    return said.has('SPREADS', 'SWEAT', 'UNBEARABLE', 'BREATHLESS', 'BREATH_TROUBLE') || (said.near('CHEST', 'SEVERE', 4) && said.near('SEVERE', 'PAIN', 1));
+    if (said.has('SPREADS', 'SWEAT', 'UNBEARABLE', 'BREATHLESS', 'BREATH_TROUBLE')) return true;
+    return said.near('CHEST', 'SEVERE', 4) && said.near('SEVERE', 'PAIN', 1);
   },
 
   'severe trouble breathing': (said, person) => {
@@ -157,14 +158,14 @@ const RULES: Record<string, Rule> = {
   },
 
   'a large, deep or dangerous burn': (said, { age }) => {
-    const spilled = said.near('HOT_LIQUID', 'SPILLED');
+    const spilled = said.near(['HOT_LIQUID', 'CORROSIVE'], 'SPILLED');
     const burnt = said.has('BURN') || (said.has('DEEP_BURN') && said.has('FIRE', 'HOT_LIQUID'));
     if (!burnt && !spilled && !(said.has('ON_FIRE') && said.has('LIMB', 'TRUNK', 'FACE'))) return false;
     // Under two, any burn or scald; in anyone, a burn on the face or neck, a big one, or a deep one.
     if (age !== undefined && age < 2) return true;
     if (said.has('DEEP_BURN')) return true;
     if (said.has('SMALL')) return false;
-    const burning = ['BURN', 'HOT_LIQUID', 'SPILLED', 'ON_FIRE'] as const;
+    const burning = ['BURN', 'HOT_LIQUID', 'CORROSIVE', 'SPILLED', 'ON_FIRE'] as const;
     // "hot tea burnt my tongue" is not a burnt face
     const drinkingBurn = said.has('MOUTH_FROM_FOOD', 'HOT_DRINK') && !spilled && !said.has('FIRE');
     if (said.near(['FACE', 'NECK', 'EYES'], burning, 8) && !drinkingBurn) return true;

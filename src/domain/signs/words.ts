@@ -163,21 +163,22 @@ const LISTS = {
     muh se ~ gir*,
     लार ~ गिर*|टपक*|बह*, मुँह से ~ गिर*`,
   SPEECH: `
-    slur*, talk*|speak* like ~ drunk*, speech|voice|words ~ not|isnt ~ clear|coming|right,
-    speech ~ unclear|garbled|gone|strange|funny|thick|affected, unclear speech, mumbl*, cant ~ speak|talk,
-    not ~ speaking ~ properly|clearly,
+    zubaan|jeebh|jubaan ~ bhari, slur*, talk*|speak* like ~ drunk*,
+    speech|voice|words ~ not|isnt ~ clear|coming|right, speech ~ unclear|garbled|gone|strange|funny|thick|affected,
+    unclear speech, mumbl*, cant ~ speak|talk, not ~ speaking ~ properly|clearly,
     zubaan|zaban|jeebh|awaz|awaaz|boli|bol ~ ladkh*|ladk*|larkh*|latpat*|atak*|lad_khad*|saaf_nahi|samajh_nahi,
     bolne me ~ dikkat|takleef|pareshani, bol nahi, bol ~ nahi pa|paa|sak*, saaf nahi bol, awaz|awaaz nahi nikal,
     tutla*, totla*, haklane,
-    जुबान|जीभ|आवाज|बोली|बोल ~ लड़ख*|अटक*|साफ_नहीं|समझ_नहीं, बोलने में ~ दिक्कत|तकलीफ|परेशानी, बोल नहीं,
-    बोल ~ नहीं पा|सक*, साफ नहीं बोल, आवाज नहीं निकल, तुतला*`,
+    जुबान|जीभ ~ भारी, जुबान|जीभ|आवाज|बोली|बोल ~ लड़ख*|अटक*|साफ_नहीं|समझ_नहीं, बोलने में ~ दिक्कत|तकलीफ|परेशानी,
+    बोल नहीं, बोल ~ नहीं पा|सक*, साफ नहीं बोल, आवाज नहीं निकल, तुतला*`,
   LIMP_LIMB: `
-    numb*, paraly*, lifeless, dead, no strength|power|feeling, weak*, cant ~ lift|move|raise|hold|grip|feel|use,
-    not ~ moving|working|lifting, doesnt move|work, stopped working|moving, lost ~ strength|power|feeling|use,
-    sunn ho|pad*|hai|lag*|rah|sa, bejaan, bejan, kaam ~ nahi|band, uth|utha|uthaa ~ nahi, hil|hila ~ nahi,
-    pakad ~ nahi, taakat|takat|jaan ~ nahi, kamzor*, kamjor*, dheela pad*,
-    सुन्न, बेजान, काम ~ नहीं|बंद, उठ|उठा ~ नहीं, हिल|हिला ~ नहीं, पकड़ ~ नहीं, ताकत|जान ~ नहीं, ढीला|ढीली पड़*,
-    कमज़ोर*, कमजोर*`,
+    dropping ~ things|everything, cheeze|cheezein|cheezen|saman ~ gir*|chhoot*, numb*, paraly*, lifeless, dead,
+    no strength|power|feeling, weak*, cant ~ lift|move|raise|hold|grip|feel|use, not ~ moving|working|lifting,
+    doesnt move|work, stopped working|moving, lost ~ strength|power|feeling|use, sunn ho|pad*|hai|lag*|rah|sa,
+    bejaan, bejan, kaam ~ nahi|band, uth|utha|uthaa ~ nahi, hil|hila ~ nahi, pakad ~ nahi, taakat|takat|jaan ~ nahi,
+    kamzor*, kamjor*, dheela pad*,
+    चीजें ~ गिर*|छूट*, सुन्न, बेजान, काम ~ नहीं|बंद, उठ|उठा ~ नहीं, हिल|हिला ~ नहीं, पकड़ ~ नहीं, ताकत|जान ~ नहीं,
+    ढीला|ढीली पड़*, कमज़ोर*, कमजोर*`,
   HALF_BODY: `
     arm|hand ~ leg|foot, leg ~ arm|hand, one|left|right|half side ~ body, one|left|right side, half ~ body,
     haath|hath ~ pair|per|paer, pair ~ haath|hath, aadha|aadhe|adha sharir|badan|body, ek taraf|side ka|ke|ki,
@@ -189,15 +190,16 @@ const LISTS = {
 
   // ---- Awake, asleep, confused -----------------------------------------------------------------------
   WONT_WAKE: `
-    besudh, besud, achet, not|wont|cant|isnt|doesnt ~ wake|waking|woken|wakeup, hard|difficult to wake,
+    aankh|ankh|aankhe|aankhen|aankhein|ankhe ~ nahi khul*, besudh, besud, achet,
+    not|wont|cant|isnt|doesnt ~ wake|waking|woken|wakeup, hard|difficult to wake,
     not|isnt|wont|doesnt ~ respond*|react*, no response|reaction, unrespons*, unconscious*, not conscious,
     lost conscious*, loss of consciousness, black* out, senseless, not ~ opening ~ eyes, wont open ~ eyes,
     uth|utha hi nahi, uth nahi rah, nahi uth rah, jaag|jag|jaga ~ nahi, nahi jaag|jag, hosh ~ nahi, behosh*,
     koi ~ harkat|jawab|jawaab|response nahi, harkat ~ nahi, jawab|jawaab ~ nahi de,
     aankh|ankh|aankhe|aankhen|aankhein|ankhe hi nahi khol*, aankh|ankh|aankhe|aankhen|aankhein|ankhe nahi khol*,
     aankhe|aankhen|aankhein|ankhe bhi nahi khol*, response nahi,
-    बेसुध, अचेत, उठ ही नहीं, नहीं उठ रहा, उठ नहीं रहा, जाग|जग|जगा ~ नहीं, होश ~ नहीं, बेहोश*, कोई ~ हरकत|जवाब नहीं,
-    हरकत ~ नहीं, जवाब ~ नहीं दे, आँख|आँखें ~ नहीं खोल*`,
+    आँख|आँखें ~ नहीं खुल*, बेसुध, अचेत, उठ ही नहीं, नहीं उठ रहा, उठ नहीं रहा, जाग|जग|जगा ~ नहीं, होश ~ नहीं, बेहोश*,
+    कोई ~ हरकत|जवाब नहीं, हरकत ~ नहीं, जवाब ~ नहीं दे, आँख|आँखें ~ नहीं खोल*`,
   NOT_REPLYING: `
     sun nahi rah|sak*|pa, not|isnt|doesnt|wont ~ answer*|reply*|getting_up|get_up|moving|move, hears|hear nothing,
     doesnt|not|cant hear*, but nothing, kuch ~ nahi bol, jawab nahi,
@@ -301,10 +303,11 @@ const LISTS = {
     बहता|बहे|बह|रिसता|रिस ~ जा, फिर भी, लगातार`,
   STOPPED: `stopped, ruk ga, band ho ga, रुक गया, बंद हो गया`,
   POURING: `
-    hi khoon, pour*, gush*, spurt*, squirt*, spray* out, stream*, heav*, profuse*, lots, lot of, too much, so much,
-    like ~ tap|water, soak*, drench*, pool of, puddle, full of, covered in|with, flowing ~ lot|fast, everywhere,
-    bahut, zyada, dhaar, dhar, nal ki tarah, bheeg*, bhig*, bhar ga, lathpath, tar ba tar, farsh, poora ~ laal|lal,
-    ही खून, बहुत, ज्यादा, धार, नल की तरह, भीग*, भर गया, लथपथ, तर बतर, फर्श`,
+    fawwar*, favvar*, fuhar*, hi khoon, pour*, gush*, spurt*, squirt*, spray* out, stream*, heav*, profuse*, lots,
+    lot of, too much, so much, like ~ tap|water, soak*, drench*, pool of, puddle, full of, covered in|with,
+    flowing ~ lot|fast, everywhere, bahut, zyada, dhaar, dhar, nal ki tarah, bheeg*, bhig*, bhar ga, lathpath,
+    tar ba tar, farsh, poora ~ laal|lal,
+    फव्वार*, ही खून, बहुत, ज्यादा, धार, नल की तरह, भीग*, भर गया, लथपथ, तर बतर, फर्श`,
   PADS_SOAKED: `
     pad|pads|cloth*|bed|sheet* ~ soak*|full|drench*|change*, soak* ~ pad|pads|clothes|bed, pad pe|par pad,
     pad ~ bheeg*|bhig*|bhar*|badal*, kapde ~ bheeg*|bhig*,
@@ -346,10 +349,10 @@ const LISTS = {
     kitnashak, keede|kide|keeda|kira|chuhe|chuha|machhar|macchar|cockroach ~ maar*|mar*|dawa|dawai,
     khet|kheti|fasal|khad|khaad ~ dawa|dawai|spray|wali, toilet|bathroom|latrine|farsh ~ saaf ~ wala|wali|liquid,
     zeher*, zahar*, zehar*, jehar*, jahar*,
-    कपड़े धोने, नेल पॉलिश*, शैम्पू, ज़हर*, फिनाइल, फिनायल, फेनाइल, हार्पिक, एसिड, तेज़ाब, ब्लीच, तारपीन, केरोसिन,
-    पेट्रोल, डीजल, मिट्टी का तेल, कीटनाशक, कीड़े|कीड़ा|चूहे|चूहा|मच्छर ~ मार*|दवा|दवाई,
-    फसल|खेत|खेती ~ दवा|दवाई|स्प्रे|वाली, टॉयलेट|बाथरूम|फर्श ~ साफ ~ वाला|वाली, सल्फास, धतूरा, सैनिटाइजर, बैटरी,
-    यूरिया, खाद ~ खा`,
+    डिटर्जेंट, डेटॉल, थिनर, सर्फ, कॉलिन, नेफ्थलीन, कपड़े धोने, नेल पॉलिश*, शैम्पू, ज़हर*, फिनाइल, फिनायल, फेनाइल,
+    हार्पिक, एसिड, तेज़ाब, ब्लीच, तारपीन, केरोसिन, पेट्रोल, डीजल, मिट्टी का तेल, कीटनाशक,
+    कीड़े|कीड़ा|चूहे|चूहा|मच्छर ~ मार*|दवा|दवाई, फसल|खेत|खेती ~ दवा|दवाई|स्प्रे|वाली,
+    टॉयलेट|बाथरूम|फर्श ~ साफ ~ वाला|वाली, सल्फास, धतूरा, सैनिटाइजर, बैटरी, यूरिया, खाद ~ खा`,
   SWALLOWED: `
     drank, drunk, drink, drinking, swallow*, ate, eaten, eat, eating, consum*, gulp*, sipp*, lick*, had some|a|the,
     took, taken, put ~ mouth, in ~ mouth, pi|pee|kha|nigal|gatak|chaat|chat li|liya|lee|ga|le|daala|dala|daali|dali,
@@ -481,7 +484,7 @@ const LISTS = {
     choos|chus|chusne|choosne ~ nahi,
     पी ~ नहीं पा|जा|सक*, नहीं पी पा|जा|सक*, पी ही नहीं, निगल ~ नहीं, नहीं निगल*, चूस|चूसने ~ नहीं`,
   REFUSES_FEED: `
-    na ~ doodh|dudh|paani pi|pee,
+    not ~ fed, stanpan nahi, doodh|dudh ~ nahi ~ khinch*|kheench*|choos*, na ~ doodh|dudh|paani pi|pee,
     not|isnt|wont|doesnt|didnt|hasnt|never ~ feed*|fed|suck*|latch*|breastfe*|nurs*|drink*|drank|taking ~ milk|feed*|bottle,
     not|isnt|wont|doesnt|hasnt|didnt ~ drink*|drank|feed*|suck*|latch*|breastfeed*|breastfed|nursing,
     not|isnt|wont|doesnt|hasnt|didnt ~ take|taking|taken|had ~ milk|feed*|bottle|breast,
@@ -490,8 +493,8 @@ const LISTS = {
     doodh|dudh|stan|bottle|feed|paani|pani ~ nahi ~ pi|pee|piya|le|pakad*|leta|leti|peeta|peeti|pita|piti|chhu*,
     doodh|dudh|stan ~ hi nahi, doodh|dudh|paani|pani|stan nahi ~ rah, doodh|dudh ~ chhod*|band, doodh peena band,
     kuch ~ nahi piya|pi|pee, nahi pi|pee|le rah ~ doodh|dudh|pani|paani,
-    न ~ दूध|पानी पी, दूध|स्तन|बोतल|पानी ~ नहीं ~ पी|पिया|ले|पकड़*|लेता|लेती|पीता|पीती, दूध ~ छोड़*|बंद,
-    कुछ ~ नहीं पिया|पी`,
+    स्तनपान नहीं, दूध ~ नहीं ~ खींच*|चूस*, न ~ दूध|पानी पी,
+    दूध|स्तन|बोतल|पानी ~ नहीं ~ पी|पिया|ले|पकड़*|लेता|लेती|पीता|पीती, दूध ~ छोड़*|बंद, कुछ ~ नहीं पिया|पी`,
   DRINK_WATER: `water, paani, pani, anything, kuch, all, पानी, कुछ`,
   VOMITS_ALL: `
     vomit*|throw*|threw ~ everything|all|whatever, everything ~ vomit*|out, cant keep ~ down, nothing stays,
@@ -536,6 +539,9 @@ const LISTS = {
     garam|gharam|khaulta|khaulti|khaulte|khaula|ubalta|ubalti|ubalte|ubla|ubli ~ paani|pani|tel|doodh|dudh|chai|dal|daal|sabzi|sabji|coffee|ghee|khana|chawal,
     bhaap, bhap, tea|chai|coffee cup, cup ~ tea|coffee|chai,
     गरम|खौलता|खौलती|खौलते|उबलता|उबलती|उबलते ~ पानी|तेल|दूध|चाय|दाल|सब्जी|घी|कॉफी, भाप`,
+  CORROSIVE: `
+    acid, tezaab, tejab, tezab, bleach, caustic, harpic, chemical, chuna,
+    एसिड, तेज़ाब, ब्लीच, हार्पिक, केमिकल, चूना`,
   SPILLED: `
     fell, fallen, spill*, pour*, splash*, splatter*, pulled, tipped, dropp*, came on,
     over ~ himself|herself|her|him|me|my|his, gir*, chhalak*, chhit*, palat*, ulat*, daal|dal li|diya, uper, upar,
@@ -576,10 +582,11 @@ const LISTS = {
 
   // ---- Self-harm ---------------------------------------------------------------------------------------
   SELF_HARM: `
-    no point|reason|use ~ living, not see|find ~ point|reason ~ living, nothing to live for,
-    killing|kill himself|herself|myself, to end it, goodbye|suicide|death note|letter, rope ~ locked|door,
-    duniya chhod*, blade ~ haath|hath|kalai, kaat ~ jaan boojh*|bujh*, jaan boojh*|bujh* ~ kaat|goli*,
-    zinda|jinda nahi rah*|reh*, marne ki ~ koshish|baat|soch*, kood*|kud* ~ chhat|building, chhat ~ kood*|kud*,
+    nas|kalai ~ kaatne|kaatna|kaatli, ab|jab main nahi rahung*|rahoong*, no point|reason|use ~ living,
+    not see|find ~ point|reason ~ living, nothing to live for, killing|kill himself|herself|myself, to end it,
+    goodbye|suicide|death note|letter, rope ~ locked|door, duniya chhod*, blade ~ haath|hath|kalai,
+    kaat ~ jaan boojh*|bujh*, jaan boojh*|bujh* ~ kaat|goli*, zinda|jinda nahi rah*|reh*,
+    marne ki ~ koshish|baat|soch*, kood*|kud* ~ chhat|building, chhat ~ kood*|kud*,
     cut*|slit*|slash*|slic* ~ wrist*|vein*|veins, cutting himself|herself|myself|themselves,
     harm* himself|herself|myself|themselves|themself, hurting himself|herself|myself,
     want*|try*|tried|going|plan* ~ hurt|harm|hang|kill|cut himself|herself|myself,
@@ -598,11 +605,12 @@ const LISTS = {
     marna hai|chah*, marne ja, jaan de|dena|dene|dedu*|dunga|dungi, apni jaan ~ de*|le*, jaan lene,
     sab khatam|khatm kar, sab kuch khatam|khatm kar, jeena|jina|jeene ~ nahi, nahi jeena|jina, nahi jee|ji sak*,
     zindagi ~ khatam|khatm|tang|thak*|nahi, alvida, kood ~ jau*|jaunga|jaungi|jaan, train ke aage|neeche|niche,
-    जिंदा नहीं रह*, दुनिया छोड़*, मरने की ~ कोशिश|बात|सोच*, कूद* ~ छत, छत ~ कूद*, जानबूझ* ~ काट*, काट* ~ जानबूझ*,
-    ब्लेड ~ हाथ|कलाई, नस|नसें|कलाई ~ काट ली|लिया|ले|रहा|दी, फाँसी, फांसी, फंदा, फंदे, पंखे से ~ लटक*, लटकने की,
-    खुद|अपने|आप को ~ खत्म|मार|नुकसान|घायल|चोट|जला|काट, मर जाऊँगा|जाऊँगी|जाऊंगा|जाऊंगी|जाऊँ|जाना, मरना है|चाह*,
-    मरने जा, जान दे|देने|देना|दूँगा|दूँगी, अपनी जान ~ दे*|ले*, सब खत्म कर, सब कुछ खत्म कर, जीना|जीने ~ नहीं,
-    नहीं जीना, नहीं जी सक*, जिंदगी ~ खत्म|तंग|नहीं, अलविदा, ट्रेन के आगे|नीचे`,
+    नस|कलाई ~ काटने|काटना, अब|जब मैं नहीं रहूँगा|रहूँगी, जिंदा नहीं रह*, दुनिया छोड़*, मरने की ~ कोशिश|बात|सोच*,
+    कूद* ~ छत, छत ~ कूद*, जानबूझ* ~ काट*, काट* ~ जानबूझ*, ब्लेड ~ हाथ|कलाई, नस|नसें|कलाई ~ काट ली|लिया|ले|रहा|दी,
+    फाँसी, फांसी, फंदा, फंदे, पंखे से ~ लटक*, लटकने की, खुद|अपने|आप को ~ खत्म|मार|नुकसान|घायल|चोट|जला|काट,
+    मर जाऊँगा|जाऊँगी|जाऊंगा|जाऊंगी|जाऊँ|जाना, मरना है|चाह*, मरने जा, जान दे|देने|देना|दूँगा|दूँगी,
+    अपनी जान ~ दे*|ले*, सब खत्म कर, सब कुछ खत्म कर, जीना|जीने ~ नहीं, नहीं जीना, नहीं जी सक*, जिंदगी ~ खत्म|तंग|नहीं,
+    अलविदा, ट्रेन के आगे|नीचे`,
 
   // ---- Words that ask for a closer look -----------------------------------------------------------------
   DEATH_TALK: `

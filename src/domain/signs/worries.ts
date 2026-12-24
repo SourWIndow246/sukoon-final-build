@@ -33,7 +33,7 @@ export function worriesIn(text: string, person: Person = {}): boolean {
   if (said.has('ALLERGY') && said.has('FACE', 'LIPS_TONGUE') && said.has('SWOLLEN')) return true;
   if (said.near('VOMIT', 'RED_DARK', 4)) return true;
   if (said.near('BITING_ANIMAL', 'BITE', 5) || said.near('STING_ANIMAL', 'BITE', 5)) return true;
-  if ((said.has('BURN') || said.near('HOT_LIQUID', 'SPILLED')) && !small) return true;
+  if ((said.has('BURN') || said.near(['HOT_LIQUID', 'CORROSIVE'], 'SPILLED')) && !small) return true;
   if (said.has('PREGNANT') && said.has('HEADACHE', 'FEVERISH', 'SWOLLEN_LIMBS', 'PAIN', 'FELL')) return true;
   if (said.has('SHAKING') && said.has('FEVERISH', 'BODY', 'LIMB')) return true;
   if (said.has('ODD_BEHAVIOUR', 'VERY_SLEEPY') && said.has('SUDDEN', 'ILL', 'HEAD_HIT', 'FEVERISH', 'VOMIT', 'DIARRHOEA', 'REFUSES_FEED')) return true;
