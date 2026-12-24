@@ -61,7 +61,8 @@ export default function Home() {
     if (data === null) {
       return (
         <>
-          <HomeTop title={whoToday(lang)} />
+          {/* No question yet: on the first day there is nobody to ask about. */}
+          <HomeTop />
           {error ? (
             <View style={styles.close}>
               <Text accessibilityLiveRegion="polite">{homeDidNotOpen(lang)}</Text>
@@ -74,7 +75,8 @@ export default function Home() {
     if (data.nobodyYet) {
       return (
         <>
-          <HomeTop title={firstDayTitle(lang)} play />
+          {/* Its own key, so the lantern is a new one and lights up, not the one from while this was read. */}
+          <HomeTop key="first-day" title={firstDayTitle(lang)} play />
           <FirstLeaf onAdd={goAdd} />
           <Text>{firstDayBody(lang)}</Text>
           <Button label={addFirst(lang)} icon={AddPersonIcon} size="large" onPress={goAdd} />

@@ -50,8 +50,9 @@ type FamilyBranchProps = {
 /** The family as leaves on one branch, from edge to edge. One tap on a face starts a care chat about them. */
 export function FamilyBranch({ people, recentIds, lang, onOpen, onEveryone, onAdd }: FamilyBranchProps) {
   const { width } = useWindowDimensions();
+  const { fontScale } = useTheme();
   const room = width - 2 * tokens.space[3];
-  const places = placesOnBranch(room, people);
+  const places = placesOnBranch(room, people, fontScale);
   const { members, last } = onBranch(people, recentIds, places);
   const place = room / places;
   const size = Math.min(BIGGEST, place - APART);

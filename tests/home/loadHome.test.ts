@@ -38,7 +38,32 @@ describe('how many fit', () => {
   });
 
   it('is fewer when a name has a long word, so it is not broken in two', () => {
-    expect(placesOnBranch(328, family('Raghu', 'Chandrakant'))).toBe(4);
+    expect(placesOnBranch(328, family('Raghu', 'Chandrakant'))).toBe(3);
+  });
+
+  // How wide each name really is, in the app's own Mukta SemiBold at 17 px, and 4 dp of space beside it.
+  it.each([
+    ['Mummy', 60.7],
+    ['Lakshmi', 60.6],
+    ['Sushma', 58],
+    ['Mohammed', 88.3],
+    ['Savitri', 47.8],
+  ])('gives %s room on one line, at every text size that still has the branch', (name, wide) => {
+    for (const room of [288, 328, 379]) {
+      for (const fontScale of [1, 1.15, 1.25]) {
+        const places = placesOnBranch(room, family('Raghu', name), fontScale);
+        expect(room / places).toBeGreaterThanOrEqual(wide * fontScale + 4);
+      }
+    }
+  });
+
+  it('counts how wide the letters are and not only how many, so a slim name costs nobody their place', () => {
+    expect(placesOnBranch(328, family('Raghu', 'Savitri'))).toBe(5);
+    expect(placesOnBranch(328, family('Raghu', 'Mummy'))).toBe(4);
+  });
+
+  it('does not count the vowel signs of Hindi as letters', () => {
+    expect(placesOnBranch(328, family('सुनीता', 'मुन्नी'))).toBe(5);
   });
 
   it('is never fewer than two, nor so many that a tablet has tiny ones', () => {

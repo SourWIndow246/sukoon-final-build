@@ -17,6 +17,21 @@ import { layoutIn, renderScreens, tabRoutes } from './harness';
 
 jest.mock('../../src/db/DbProvider', () => jest.requireActual('./currentDb').dbProviderMock);
 
+/** Whether each lantern was told to come on, at the moment it was first drawn. */
+const mockLanternsMounted: boolean[] = [];
+jest.mock('../../src/ui/art', () => {
+  const art = jest.requireActual('../../src/ui/art');
+  const { useState } = jest.requireActual('react');
+  const { LogoLantern } = art;
+  return {
+    ...art,
+    LogoLantern: (props: { size: number; play?: boolean; cord?: number }) => {
+      useState(() => mockLanternsMounted.push(props.play === true));
+      return <LogoLantern {...props} />;
+    },
+  };
+});
+
 let db: OpenDb;
 
 const HIDDEN = { includeHiddenElements: true } as const;
@@ -163,6 +178,27 @@ describe('Home: who is unwell', () => {
     expect(screen.queryByRole('button', { name: 'Dada' })).not.toBeOnTheScreen();
   });
 
+  it('never invites anyone to finish a care chat about someone who has died, and keeps their results', async () => {
+    await addFamily('Papa', 'Dada');
+    for (const days of [2, 3]) await checkin('papa', days, 'Cough', 'green');
+    const result = await checkin('dada', 4, 'Fever', 'yellow');
+    // More of them than Home reads at once.
+    for (let n = 0; n < 6; n += 1) {
+      const deps = { newId: ids(`left${n}`), now: () => daysAgo(0) };
+      await addMessage(db, await startCheckin(db, 'dada', false, deps), { role: 'user', text: 'Hello' }, deps);
+    }
+    await saveMember(db, member({ id: 'dada', name: 'Dada', passedAway: true }));
+    await renderHome();
+
+    const rows = await screen.findAllByTestId('recent-checkin');
+
+    expect(rows).toHaveLength(3); // the list still fills
+    expect(screen.queryByText('Not finished')).not.toBeOnTheScreen();
+    expect(screen.queryByRole('button', { name: 'See all check-ins' })).not.toBeOnTheScreen();
+    await fireEvent.press(rows[2]);
+    expect(await screen.findByText(`Result for ${result} from history`)).toBeOnTheScreen();
+  });
+
   it('asks for someone to look after when everyone saved has died', async () => {
     await saveMember(db, member({ id: 'dada', name: 'Dada', passedAway: true }));
     await renderHome();
@@ -174,6 +210,26 @@ describe('Home: who is unwell', () => {
 });
 
 describe('Home: the first day', () => {
+  it('asks nothing until it knows who is there, then the lantern comes on', async () => {
+    let answer!: () => void;
+    const waiting = new Promise<void>((resolve) => (answer = resolve));
+    const all = db.all.bind(db);
+    jest.spyOn(db, 'all').mockImplementation(async (...args: Parameters<OpenDb['all']>) => {
+      await waiting;
+      return all(...args) as never;
+    });
+    await renderHome();
+
+    expect(screen.queryByText('Who is not feeling well today?')).not.toBeOnTheScreen();
+    expect(screen.getByTestId('logo-lantern', HIDDEN)).toBeOnTheScreen();
+    mockLanternsMounted.length = 0;
+
+    await act(async () => answer());
+
+    expect(await screen.findByRole('header', { name: 'Every family tree starts with one leaf' })).toBeOnTheScreen();
+    expect(mockLanternsMounted).toEqual([true]); // a new one, so its light starts from dark
+  });
+
   it('welcomes them warmly and has one thing to do', async () => {
     await renderHome();
 
