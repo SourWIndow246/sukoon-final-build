@@ -14,7 +14,7 @@ import { PressableScale } from '../ui/PressableScale';
 import { Text } from '../ui/Text';
 import { useReduceMotion } from '../ui/useReduceMotion';
 import { banyanLayout, describe, relativesOf, visibleNodes, type Box, type TreeLayout } from './banyan';
-import { fitScale, focusOn, lookAt, minScale, opening, readable, seen, wholeTree, type Insets, type Size } from './camera';
+import { fitScale, focusOn, lookAt, minScale, NEARLY, opening, READABLE, readable, seen, wholeTree, type Insets, type Size } from './camera';
 import { boxOfDrawn } from './drawn';
 import { aboutLine, healthSentences, sentencesFor, treePeople, type Traced } from './facts';
 import { Hill } from './Hill';
@@ -125,7 +125,7 @@ export function TreeCanvas({
     const middle = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
     const nearest = [...layout.nodes].sort((a, b) => Math.hypot(a.x - middle.x, a.y - middle.y) - Math.hypot(b.x - middle.x, b.y - middle.y))[0];
     const at = faceOf(layout, size.faceY, nearest?.id) ?? middle;
-    return fitScale(box, view, insets) >= least ? wholeTree(box, view, insets) : lookAt(at, least, box, view, insets);
+    return fitScale(box, view, insets) >= Math.min(least, NEARLY) ? wholeTree(box, view, insets) : lookAt(at, least, box, view, insets);
   };
 
   const camera = useTreeCamera({ content, box: whole, area, insets, start });
@@ -182,7 +182,8 @@ export function TreeCanvas({
       wasFocused.current = false;
       const window = seen(at, view);
       const middle = { x: window.x + window.width / 2, y: window.y + window.height / 2 };
-      flyTo((v) => lookAt(middle, at.scale, whole, v, insets));
+      const close = at.scale > READABLE + 0.01;
+      flyTo((v) => (!close && fitScale(whole, v, insets) >= NEARLY ? wholeTree(whole, v, insets) : lookAt(middle, at.scale, whole, v, insets)));
     }
     // Only a new choice moves it, or the sheet coming and going; a new layout must not.
     // eslint-disable-next-line react-hooks/exhaustive-deps

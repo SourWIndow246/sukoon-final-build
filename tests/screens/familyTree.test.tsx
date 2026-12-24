@@ -270,6 +270,27 @@ describe('under a finger', () => {
     expect(Math.abs((whereIs('dada').x + whereIs('dadi').x) / 2 - 180)).toBeLessThan(5);
   });
 
+  it('is a little smaller rather than cut off, when the family nearly fits', async () => {
+    await open();
+    // The lowest window in which everybody still stands clear of the switch at the size names are read.
+    const heightAt = (scale: number) => ((whereIs('dada').top - whereIs('me').top) / place().scale + 180) * scale + 64 + 24;
+    await windowIs(heightAt(0.84));
+    await wait(700);
+    const whole = () => {
+      expect(whereIs('me').top).toBeGreaterThanOrEqual(56);
+      expect(place().scale).toBeGreaterThanOrEqual(0.79);
+      expect(place().scale).toBeLessThan(0.9);
+    };
+    whole();
+    await fireEvent.press(screen.getByTestId('tree-person-dada'));
+    await wait(700);
+    await fireEvent.press(screen.getByRole('button', { name: 'Close' }));
+    await wait(700);
+    await fireEvent.press(screen.getByRole('button', { name: 'Show everyone' }));
+    await wait(700);
+    whole();
+  });
+
   it('shows everybody a condition marks, not just some of them, when they fit', async () => {
     await open();
     await fireEvent.press(screen.getByRole('button', { name: 'Diabetes' }));

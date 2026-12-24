@@ -15,6 +15,8 @@ export type Insets = { top: number; bottom: number; side: number };
 export const MAX_SCALE = 2;
 /** Names are easy to read from here: 17 sp at a scale of 1. */
 export const READABLE = 0.9;
+/** A family that nearly fits is shown whole down to here, a little smaller rather than cut off. */
+export const NEARLY = 0.8;
 /** In a very low window names may be this small, so that a whole person fits. Only large text needs it. */
 const LEAST_READABLE = 0.75;
 /** What a double tap zooms to. */
@@ -150,7 +152,7 @@ export function wholeTree(box: Box, view: Size, inset: Insets): Camera {
  * can be read. When everybody fits at a size that can be read, everybody is there.
  */
 export function opening(person: { x: number; y: number }, near: Box, box: Box, view: Size, inset: Insets, least = READABLE): Camera {
-  if (fitScale(box, view, inset) >= least) return wholeTree(box, view, inset);
+  if (fitScale(box, view, inset) >= Math.min(least, NEARLY)) return wholeTree(box, view, inset);
   return lookAt(person, clamp(fitScale(near, view, inset), least, 1), box, view, inset);
 }
 
