@@ -30,6 +30,7 @@ import {
   passwordMismatch,
   passwordShort,
   passwordWarning,
+  photosNotInside,
   restoreBackup,
   restoreConfirm,
   restored,
@@ -48,7 +49,7 @@ import {
 } from '../backup/backupCopy';
 import { BackupError, openBackup, readEnvelope, sealBackup } from '../backup/envelope';
 import { passwordProblem } from '../backup/password';
-import { backupContents, restoreSnapshot, takeSnapshot, type BackupContents } from '../backup/snapshot';
+import { backupContents, photosLeftOut, restoreSnapshot, takeSnapshot, type BackupContents } from '../backup/snapshot';
 import { useAccountId, useDb } from '../db/DbProvider';
 import { getSetting } from '../db/settings';
 import type { Lang } from '../domain/types';
@@ -68,10 +69,16 @@ import { Section } from './Section';
 /** What the open sheet is doing. */
 type Step =
   | { kind: 'make' }
-  /** The locked file was handed to the phone; only the person knows whether it was kept. */
-  | { kind: 'saved'; uri: string; failed: boolean }
-  | { kind: 'unlock'; text: string }
-  | { kind: 'confirm'; snapshot: unknown; contents: BackupContents };
+  /**
+   * The locked file was handed to the phone; only the person knows whether it was kept. `opened` once the
+   * phone has shown its list of places, even if a later try `failed`.
+   */
+  | { kind: 'saved'; file: LockedFile; opened: boolean; failed: boolean }
+  | { kind: 'unlock' }
+  | { kind: 'confirm'; contents: BackupContents };
+
+/** A backup that was made, and how many prescription photos could not go into it. */
+type LockedFile = { uri: string; photosLeftOut: number };
 
 /** What went wrong, and which box it is about: it is said right under that one. */
 type Problem = { at: 'password' | 'again' | 'sheet'; text: string };
@@ -106,6 +113,9 @@ export function BackupSection({ onRestored }: { onRestored: () => void }) {
   const [word, setWord] = useState('');
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<Problem | null>(null);
+  // The picked file's text, then everything that was inside it: tens of megabytes of health records, so
+  // it is let go as soon as the sheet closes, and `step` keeps only what the sheet shows.
+  const held = useRef<unknown>(null);
   // A second press before the phone has opened its file picker would be refused as an error.
   const picking = useRef(false);
 
@@ -124,6 +134,7 @@ export function BackupSection({ onRestored }: { onRestored: () => void }) {
     // The password is not needed again, and nothing should hold it.
     setPassword('');
     setAgain('');
+    held.current = null;
     if (step.kind === 'saved') toast.show(notKeptToast(lang));
   }
 
@@ -133,12 +144,12 @@ export function BackupSection({ onRestored }: { onRestored: () => void }) {
   };
 
   /** Hand the locked file to the phone. The sheet stays, so whatever happens is said in it. */
-  async function share(uri: string) {
+  async function share(file: LockedFile, openedBefore: boolean) {
     try {
-      await Sharing.shareAsync(uri, { mimeType: 'application/octet-stream', dialogTitle: makeBackup(lang) });
-      setStep({ kind: 'saved', uri, failed: false });
+      await Sharing.shareAsync(file.uri, { mimeType: 'application/octet-stream', dialogTitle: makeBackup(lang) });
+      setStep({ kind: 'saved', file, opened: true, failed: false });
     } catch {
-      setStep({ kind: 'saved', uri, failed: true });
+      setStep({ kind: 'saved', file, opened: openedBefore, failed: true });
     }
   }
 
@@ -157,14 +168,15 @@ export function BackupSection({ onRestored }: { onRestored: () => void }) {
   function make() {
     const wrong = passwordProblem(password);
     if (wrong !== null) return setProblem({ at: 'password', text: (wrong === 'short' ? passwordShort : passwordEasy)(lang) });
-    if (password !== again) return setProblem({ at: 'again', text: passwordMismatch(lang) });
+    if (password.normalize('NFC') !== again.normalize('NFC')) return setProblem({ at: 'again', text: passwordMismatch(lang) });
     void working(
       async () => {
-        const sealed = await sealBackup(JSON.stringify(await takeSnapshot(db, accountId)), password, { random: getRandomBytes });
+        const snapshot = await takeSnapshot(db, accountId);
+        const sealed = await sealBackup(JSON.stringify(snapshot), password, { random: getRandomBytes });
         const file = new File(Paths.cache, backupFileName(new Date()));
         if (file.exists) file.delete();
         await file.write(sealed);
-        await share(file.uri);
+        await share({ uri: file.uri, photosLeftOut: photosLeftOut(snapshot) }, false);
       },
       () => backupFailed(lang),
     );
@@ -179,7 +191,8 @@ export function BackupSection({ onRestored }: { onRestored: () => void }) {
       if (uri === undefined) return;
       const text = await new File(uri).text();
       readEnvelope(text); // a file that is no backup is said to be one before a password is asked for
-      open({ kind: 'unlock', text });
+      open({ kind: 'unlock' });
+      held.current = text;
     } catch (error) {
       toast.show(problemText(error, lang, fileNotRead(lang)), 'error');
     } finally {
@@ -187,14 +200,16 @@ export function BackupSection({ onRestored }: { onRestored: () => void }) {
     }
   }
 
-  const unlock = (text: string) =>
+  const unlock = () =>
     working(
       async () => {
-        const snapshot: unknown = JSON.parse(await openBackup(text, password));
+        if (typeof held.current !== 'string') return; // the sheet is on its way out
+        const snapshot: unknown = JSON.parse(await openBackup(held.current, password));
         const contents = await backupContents(db, snapshot);
         setWord('');
         setPassword('');
-        setStep({ kind: 'confirm', snapshot, contents });
+        held.current = snapshot;
+        setStep({ kind: 'confirm', contents });
       },
       (error) => problemText(error, lang, fileNotRead(lang)),
     );
@@ -213,10 +228,12 @@ export function BackupSection({ onRestored }: { onRestored: () => void }) {
     return isLang(savedLang) ? savedLang : lang;
   }
 
-  const restore = (snapshot: unknown) =>
+  const restore = () =>
     working(
       async () => {
-        await restoreSnapshot(db, accountId, snapshot);
+        if (held.current === null) return; // the sheet is on its way out
+        await restoreSnapshot(db, accountId, held.current);
+        held.current = null;
         const now = await showRestored();
         setVisible(false);
         toast.show(restored(now), 'success');
@@ -225,7 +242,7 @@ export function BackupSection({ onRestored }: { onRestored: () => void }) {
     );
 
   const restoring = step.kind === 'unlock' || step.kind === 'confirm';
-  const title = step.kind === 'saved' ? (step.failed ? notSavedTitle : savedTitle)(lang) : restoring ? restoreBackup(lang) : makeBackup(lang);
+  const title = step.kind === 'saved' ? (step.opened ? savedTitle : notSavedTitle)(lang) : restoring ? restoreBackup(lang) : makeBackup(lang);
   const said = (at: Problem['at']) => (problem?.at === at ? <Notice text={problem.text} /> : null);
   const cancelButton = <Button label={cancel(lang)} variant="ghost" disabled={busy} onPress={close} />;
 
@@ -254,8 +271,10 @@ export function BackupSection({ onRestored }: { onRestored: () => void }) {
           ) : null}
           {step.kind === 'saved' ? (
             <>
-              {step.failed ? <Notice text={shareFailed(lang)} /> : <Text>{savedBody(lang)}</Text>}
-              {step.failed ? null : (
+              {step.opened ? <Text>{savedBody(lang)}</Text> : null}
+              {step.file.photosLeftOut > 0 ? <Notice text={photosNotInside(step.file.photosLeftOut, lang)} /> : null}
+              {step.failed ? <Notice text={shareFailed(lang)} /> : null}
+              {step.opened ? (
                 <Button
                   label={savedYes(lang)}
                   disabled={busy}
@@ -266,12 +285,12 @@ export function BackupSection({ onRestored }: { onRestored: () => void }) {
                     toast.show(keptToast(lang), 'success');
                   }}
                 />
-              )}
+              ) : null}
               <Button
                 label={shareAgain(lang)}
-                variant={step.failed ? 'primary' : 'secondary'}
+                variant={step.opened ? 'secondary' : 'primary'}
                 loading={busy}
-                onPress={() => void working(() => share(step.uri), () => shareFailed(lang))}
+                onPress={() => void working(() => share(step.file, step.opened), () => shareFailed(lang))}
               />
             </>
           ) : null}
@@ -282,13 +301,14 @@ export function BackupSection({ onRestored }: { onRestored: () => void }) {
               <ShowPassword shown={shown} onToggle={() => setShown(!shown)} />
               {said('sheet')}
               {busy ? <Text accessibilityLiveRegion="polite">{opening(lang)}</Text> : null}
-              <Button label={openBackupLabel(lang)} loading={busy} disabled={password === ''} onPress={() => void unlock(step.text)} />
+              <Button label={openBackupLabel(lang)} loading={busy} disabled={password === ''} onPress={() => void unlock()} />
               {cancelButton}
             </>
           ) : null}
           {step.kind === 'confirm' ? (
             <>
               <Text variant="label">{whatIsInside(step.contents, lang)}</Text>
+              {step.contents.photosLeftOut > 0 ? <Notice text={photosNotInside(step.contents.photosLeftOut, lang)} /> : null}
               <Text>{restoreQuestion(lang)}</Text>
               {step.contents.ai ? <Text>{restoreTurnsAiOn(lang)}</Text> : null}
               <Text variant="label">{restoreTypeWord(lang)}</Text>
@@ -305,7 +325,7 @@ export function BackupSection({ onRestored }: { onRestored: () => void }) {
                 variant="danger"
                 loading={busy}
                 disabled={!isRestoreWord(word)}
-                onPress={() => void restore(step.snapshot)}
+                onPress={() => void restore()}
               />
               {cancelButton}
             </>

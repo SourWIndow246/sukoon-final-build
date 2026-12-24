@@ -1,5 +1,6 @@
 // The words Settings says itself, in one place, each in the app's language.
 
+import { AuthProblem, authProblemText } from '../auth/authCopy';
 import { DISCLAIMER } from '../auth/consent';
 import type { Lang } from '../domain/types';
 import { say } from '../i18n/say';
@@ -143,30 +144,9 @@ export const deleteTypeWord = (lang: Lang) =>
   say(lang, 'Type DELETE to confirm', 'पक्का करने के लिए “हटाएँ” लिखें', 'Pakka karne ke liye HATAO likhein');
 export const deleteConfirm = (lang: Lang) => say(lang, 'Delete everything', 'सब कुछ हटाएँ', 'Sab kuch hatayein');
 export const keepAccount = (lang: Lang) => say(lang, 'Keep my account', 'खाता रहने दें', 'Account rehne dein');
-const deleteFailed = (lang: Lang) =>
-  say(
-    lang,
-    "Couldn't delete your account. Please try again.",
-    'खाता नहीं हटा। फिर से कोशिश करें।',
-    'Account nahi hata. Phir se koshish karein.',
-  );
-const deleteNoSignal = (lang: Lang) =>
-  say(
-    lang,
-    "Couldn't reach the server. Check your internet and try again.",
-    'सर्वर से बात नहीं हो पाई। इंटरनेट देखकर फिर से कोशिश करें।',
-    'Server se baat nahi ho payi. Internet dekhkar phir se koshish karein.',
-  );
-const deleteSignInAgain = (lang: Lang) =>
-  say(
-    lang,
-    'Please log out and sign in again, then delete your account.',
-    'लॉग आउट करके फिर से साइन इन करें, फिर खाता हटाएँ।',
-    'Log out karke phir se sign in karein, phir account hatayein.',
-  );
 
-/** Why the account was not deleted. The session says it in English; anything else it may say is the plain failure. */
+/** Why the account was not deleted, in the words logging in uses. Anything else that went wrong is the plain failure. */
 export function deleteProblem(error: unknown, lang: Lang): string {
-  const said = error instanceof Error ? error.message : '';
-  return [deleteNoSignal, deleteSignInAgain].find((words) => words('English') === said)?.(lang) ?? deleteFailed(lang);
+  const known = error instanceof AuthProblem && (error.code === 'noSignal' || error.code === 'logInAgain');
+  return authProblemText(known ? error.code : 'deleteFailed', lang);
 }

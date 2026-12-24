@@ -10,6 +10,7 @@ import * as copy from '../../src/backup/backupCopy';
 import { sealBackup } from '../../src/backup/envelope';
 import type { OpenDb } from '../../src/db/Db';
 import { listMembers, saveMember } from '../../src/db/members';
+import { addPrescription } from '../../src/db/prescriptions';
 import { getSetting, setSetting } from '../../src/db/settings';
 import type { Lang } from '../../src/domain/types';
 import { loadSample, removeSample, smartChat } from '../../src/settings/settingsCopy';
@@ -170,6 +171,49 @@ describe('Settings: making a backup', () => {
     expect(screen.queryByRole('button', { name: w('savedYes') })).toBeNull();
 
     await press(w('shareAgain'));
+    expect(await screen.findByText(w('savedTitle'))).toBeOnTheScreen();
+  });
+
+  it('keeps asking about a file it did hand over when a second try could not open', async () => {
+    await openSettings();
+    await makeBackup(GOOD);
+    share.mockRejectedValueOnce(new Error('no app'));
+
+    await press(w('shareAgain'));
+
+    expect(await screen.findByText(w('shareFailed'))).toBeOnTheScreen();
+    // The first one may well be saved, so nothing says there is no backup.
+    expect(screen.getByText(w('savedTitle'))).toBeOnTheScreen();
+    expect(screen.queryByText(w('notSavedTitle'))).toBeNull();
+    await press(w('savedYes'));
+    expect(await screen.findByText(w('keptToast'))).toBeOnTheScreen();
+  });
+
+  it('says when a prescription photo could not be read, after making it and before bringing it back', async () => {
+    await saveMember(db, member({ id: 'papa', name: 'Mohanlal' }));
+    const gone = { memberId: 'papa', visitDate: '2026-10-01', doctor: '', medicines: [], notes: '', photoPath: 'file:///data/document/prescriptions/user-1/gone.jpg' };
+    await addPrescription(db, gone, { newId: () => 'rx', now: () => '2026-11-01T10:00:00.000Z' });
+    await openSettings();
+
+    const text = await makeBackup(GOOD);
+    expect(screen.getByText(copy.photosNotInside(1, 'English'))).toBeOnTheScreen();
+    await press(w('savedYes'));
+
+    putFile(text);
+    await press(w('restoreBackup'));
+    await screen.findByText(w('unlockHelp'));
+    await type(w('password'), GOOD);
+    await press(w('openBackupLabel'));
+    expect(await screen.findByText('This backup has 1 person, 0 check-ins and 1 prescription.')).toBeOnTheScreen();
+    expect(screen.getByText(copy.photosNotInside(1, 'English'))).toBeOnTheScreen();
+  });
+
+  it('takes the same Hindi password from two keyboards as the same', async () => {
+    await openSettings();
+    await press(w('makeBackup'));
+    await type(w('password'), 'नीम चाय खि\u095cकी');
+    await type(w('passwordAgain'), 'नीम चाय खि\u0921\u093cकी');
+    await press(w('lockAndShare'));
     expect(await screen.findByText(w('savedTitle'))).toBeOnTheScreen();
   });
 

@@ -6,6 +6,7 @@
 import { Dimensions, Linking } from 'react-native';
 import { act, fireEvent, screen, waitFor } from '@testing-library/react-native';
 
+import { AuthProblem } from '../../src/auth/authCopy';
 import { DISCLAIMER } from '../../src/auth/consent';
 import { readStartLanguage } from '../../src/chat/careSession';
 import type { OpenDb } from '../../src/db/Db';
@@ -286,7 +287,7 @@ describe('Settings: Your account', () => {
   });
 
   it('shows why it could not delete, and keeps the sheet open to try again', async () => {
-    mockDeleteAccount.mockRejectedValue(new Error("Couldn't reach the server. Check your internet and try again."));
+    mockDeleteAccount.mockRejectedValue(new AuthProblem('noSignal'));
     await openDeleteSheet();
     await fireEvent.changeText(screen.getByLabelText('Type DELETE to confirm'), 'DELETE');
 

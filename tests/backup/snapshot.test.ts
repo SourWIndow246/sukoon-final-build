@@ -7,7 +7,7 @@ import { getMember, listMembers, saveMember } from '../../src/db/members';
 import { migrate } from '../../src/db/migrations';
 import { addPrescription, listPrescriptions } from '../../src/db/prescriptions';
 import { getSetting, setSetting } from '../../src/db/settings';
-import { backupContents, restoreSnapshot, takeSnapshot } from '../../src/backup/snapshot';
+import { backupContents, photosLeftOut, restoreSnapshot, takeSnapshot } from '../../src/backup/snapshot';
 import { photoUri, sealPhoto, sealedPhoto } from '../../src/prescriptions/photos';
 import { dayOf } from '../../src/domain/age';
 import { member, suggestion } from '../db/fixtures';
@@ -75,6 +75,22 @@ describe('takeSnapshot', () => {
     expect(keys).not.toContain('aiRestDay');
     expect(keys).not.toContain('reportFiles');
   });
+
+  it('can say how many prescription photos it could not read, here and once the file is opened', async () => {
+    await seedFamily(db);
+    expect(photosLeftOut(await takeSnapshot(db, OLD_PHONE))).toBe(0);
+
+    files.delete(OLD_PHOTO); // the photo is gone from the phone
+    const missing = 'file:///data/document/prescriptions/old/rx-2.jpg';
+    files.add(missing);
+    contents.set(missing, ''); // there, and nothing in it
+    await addPrescription(db, { memberId: 'papa', visitDate: '2026-10-02', doctor: '', medicines: [], notes: '', photoPath: missing }, deps());
+    await addPrescription(db, { memberId: 'papa', visitDate: '2026-10-03', doctor: '', medicines: [], notes: '', photoPath: null }, deps());
+
+    const snapshot = await takeSnapshot(db, OLD_PHONE);
+    expect(photosLeftOut(snapshot)).toBe(2);
+    expect(await backupContents(db, JSON.parse(JSON.stringify(snapshot)))).toMatchObject({ prescriptions: 3, photos: 0, photosLeftOut: 2 });
+  });
 });
 
 describe('restoreSnapshot', () => {
@@ -118,7 +134,7 @@ describe('restoreSnapshot', () => {
 
   it('says what is in it first, the choice about the AI too, and writes nothing', async () => {
     const snapshot = await snapshotFromOldPhone();
-    await expect(backupContents(db, snapshot)).resolves.toEqual({ people: 3, checkins: 1, ai: false });
+    await expect(backupContents(db, snapshot)).resolves.toEqual({ people: 3, checkins: 1, prescriptions: 1, photos: 1, photosLeftOut: 0, ai: false });
     snapshot.tables.settings.push({ key: 'rxReading', value: 'on' });
     await expect(backupContents(db, snapshot)).resolves.toMatchObject({ ai: true });
     await expect(backupContents(db, { app: 'sukoon' })).rejects.toMatchObject({ reason: 'damaged' });

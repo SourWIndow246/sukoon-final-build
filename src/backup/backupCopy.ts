@@ -37,9 +37,9 @@ export const passwordShort = (lang: Lang) => say(lang, 'Use at least 8 letters.'
 export const passwordEasy = (lang: Lang) =>
   say(
     lang,
-    'This one is easy to guess: a common word, or only numbers. Try three or four words together.',
-    'इसका अंदाज़ा लगाना आसान है: आम शब्द है, या सिर्फ़ नंबर। तीन-चार शब्द साथ में लिखकर देखें।',
-    'Iska andaza lagana aasaan hai: aam shabd hai, ya sirf number. Teen-chaar shabd saath mein likhkar dekhein.',
+    'This one is easy to guess: a common word, only numbers, or keys in a row. Try three or four words together.',
+    'इसका अंदाज़ा लगाना आसान है: आम शब्द है, सिर्फ़ नंबर हैं, या एक के बाद एक बटन। तीन-चार शब्द साथ में लिखकर देखें।',
+    'Iska andaza lagana aasaan hai: aam shabd hai, sirf number hain, ya ek ke baad ek button. Teen-chaar shabd saath mein likhkar dekhein.',
   );
 export const passwordMismatch = (lang: Lang) =>
   say(lang, 'The two passwords are not the same.', 'दोनों पासवर्ड एक जैसे नहीं हैं।', 'Dono password ek jaise nahi hain.');
@@ -51,7 +51,7 @@ export const backupFailed = (lang: Lang) =>
 
 // Android does not tell an app what became of a file it shared, so the person is asked.
 export const savedTitle = (lang: Lang) => say(lang, 'Did you save the file?', 'क्या फ़ाइल सेव हो गई?', 'Kya file save ho gayi?');
-/** The heading instead when the file could not even be handed over. */
+/** The heading instead when the file has never been handed over. */
 export const notSavedTitle = (lang: Lang) => say(lang, 'There is no backup yet', 'अभी बैकअप नहीं है', 'Abhi backup nahi hai');
 export const savedBody = (lang: Lang) =>
   say(
@@ -123,15 +123,44 @@ export const fileNotRead = (lang: Lang) =>
     'File padhi nahi ja saki. Use phir se chunein.',
   );
 
-/** "This backup has 5 people and 12 check-ins." Which one it is, before it replaces anything. */
-export function whatIsInside({ people, checkins }: BackupContents, lang: Lang): string {
+/** "5 people, 12 check-ins and 3 prescriptions" */
+const listed = (parts: string[], and: string) => `${parts.slice(0, -1).join(', ')} ${and} ${parts[parts.length - 1]}`;
+
+/**
+ * "This backup has 5 people, 12 check-ins, 3 prescriptions and 2 photos." Which one it is, before it
+ * replaces anything. Prescriptions and photos are named only when there are some.
+ */
+export function whatIsInside({ people, checkins, prescriptions, photos }: BackupContents, lang: Lang): string {
+  const counted = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
+  const parts = [
+    counted(people, say(lang, 'person', 'व्यक्ति', 'vyakti'), say(lang, 'people', 'लोग', 'log')),
+    counted(checkins, say(lang, 'check-in', 'बातचीत', 'baatcheet'), say(lang, 'check-ins', 'बातचीत', 'baatcheet')),
+  ];
+  if (prescriptions > 0) parts.push(counted(prescriptions, say(lang, 'prescription', 'पर्ची', 'parchi'), say(lang, 'prescriptions', 'पर्चियाँ', 'parchiyan')));
+  if (photos > 0) parts.push(counted(photos, say(lang, 'photo', 'फ़ोटो', 'photo'), say(lang, 'photos', 'फ़ोटो', 'photo')));
+  const ones = [people, checkins, prescriptions, photos].every((n) => n <= 1) && people === 1 && checkins === 1;
   return say(
     lang,
-    `This backup has ${people} ${people === 1 ? 'person' : 'people'} and ${checkins} ${checkins === 1 ? 'check-in' : 'check-ins'}.`,
-    `इस बैकअप में ${people} लोग और ${checkins} बातचीत हैं।`,
-    `Is backup mein ${people} log aur ${checkins} baatcheet hain.`,
+    `This backup has ${listed(parts, 'and')}.`,
+    `इस बैकअप में ${listed(parts, 'और')} ${ones ? 'है' : 'हैं'}।`,
+    `Is backup mein ${listed(parts, 'aur')} ${ones ? 'hai' : 'hain'}.`,
   );
 }
+/** Said when the backup is made and again before it is brought back: the gap is never a surprise later. */
+export const photosNotInside = (n: number, lang: Lang) =>
+  n === 1
+    ? say(
+        lang,
+        '1 prescription photo could not be read, so it is not in this backup.',
+        '1 पर्ची की फ़ोटो पढ़ी नहीं जा सकी, इसलिए वह इस बैकअप में नहीं है।',
+        '1 parchi ki photo padhi nahi ja saki, isliye woh is backup mein nahi hai.',
+      )
+    : say(
+        lang,
+        `${n} prescription photos could not be read, so they are not in this backup.`,
+        `${n} पर्चियों की फ़ोटो पढ़ी नहीं जा सकीं, इसलिए वे इस बैकअप में नहीं हैं।`,
+        `${n} parchiyon ki photo padhi nahi ja saki, isliye woh is backup mein nahi hain.`,
+      );
 export const restoreQuestion = (lang: Lang) =>
   say(
     lang,

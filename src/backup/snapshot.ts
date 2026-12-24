@@ -75,18 +75,21 @@ export async function takeSnapshot(db: Db, userId: string): Promise<Snapshot> {
     if (!PHOTO_NAME.test(name)) continue;
     try {
       const sealed = await sealedPhoto(db, path);
-      if (sealed !== null) {
-        photos[name] = sealed;
-      } else {
-        const file = new File(path); // not sealed yet
-        if (file.exists) photos[name] = await file.base64();
-      }
+      const file = sealed === null ? new File(path) : null; // not sealed yet
+      const data = file?.exists ? await file.base64() : sealed;
+      if (data) photos[name] = data;
     } catch {
-      // A photo that cannot be read is left out; its prescription still comes back, without it.
+      // A photo that cannot be read is left out; its prescription still comes back, without it, and
+      // `photosLeftOut` counts it so the person is told.
     }
     row.photo_path = `${folder}/${name}`;
   }
   return { app: 'sukoon', schema: await schemaVersion(db), tables, photos };
+}
+
+/** How many prescriptions in a snapshot had a photo that is not in it, because it could not be read. */
+export function photosLeftOut({ tables, photos }: Snapshot): number {
+  return tables.prescriptions.filter(({ photo_path: path }) => typeof path === 'string' && !photos[fileName(path)]).length;
 }
 
 const isRow = (value: unknown): value is Row => typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -147,16 +150,24 @@ async function checked(db: Db, value: unknown): Promise<Snapshot> {
 export type BackupContents = {
   people: number;
   checkins: number;
+  prescriptions: number;
+  photos: number;
+  /** Prescriptions whose photo could not be read when the backup was made. */
+  photosLeftOut: number;
   /** It brings back a "yes" to sending things to the AI, for the chat or for prescription photos. */
   ai: boolean;
 };
 
 /** What is in an opened backup, checked the way restoring checks it. Throws the same BackupErrors, and writes nothing. */
 export async function backupContents(db: Db, value: unknown): Promise<BackupContents> {
-  const { members, checkins, settings } = (await checked(db, value)).tables;
+  const snapshot = await checked(db, value);
+  const { members, checkins, prescriptions, settings } = snapshot.tables;
   return {
     people: members.length,
     checkins: checkins.length,
+    prescriptions: prescriptions.length,
+    photos: Object.keys(snapshot.photos).length,
+    photosLeftOut: photosLeftOut(snapshot),
     ai: settings.some(({ key, value: saved }) => (key === 'aiChat' || key === 'rxReading') && saved === 'on'),
   };
 }

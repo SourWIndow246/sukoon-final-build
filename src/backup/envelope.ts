@@ -193,6 +193,12 @@ async function nativeKey(password: string, salt: Uint8Array, iterations: number)
 const scriptKey = (password: string, salt: Uint8Array, iterations: number) =>
   pbkdf2Async(sha256, utf8Bytes(password), salt, { c: iterations, dkLen: KEY_BYTES });
 
+/**
+ * One spelling for text that looks the same. Some keyboards write ड़ as one character and some as two, and
+ * a backup is usually opened on another phone than the one that made it.
+ */
+const oneSpelling = (password: string) => password.normalize('NFC');
+
 export type SealOptions = {
   /** `n` random bytes; the app passes the phone's secure random source. */
   random: (n: number) => Uint8Array;
@@ -205,10 +211,11 @@ export async function sealBackup(json: string, password: string, options: SealOp
   const salt = options.random(SALT_BYTES);
   const nonce = options.random(NONCE_BYTES);
   let iterations = options.iterations ?? STRONG_ITERATIONS;
-  let key = await nativeKey(password, salt, iterations);
+  const secret = oneSpelling(password);
+  let key = await nativeKey(secret, salt, iterations);
   if (key === null) {
     iterations = options.iterations ?? BACKUP_ITERATIONS;
-    key = await scriptKey(password, salt, iterations);
+    key = await scriptKey(secret, salt, iterations);
   }
   const data = gcm(key, nonce).encrypt(utf8Bytes(json));
   const envelope: Envelope = {
@@ -255,13 +262,19 @@ export function readEnvelope(text: string): Envelope {
 export async function openBackup(text: string, password: string): Promise<string> {
   const { iterations, salt: saltText, nonce, data } = readEnvelope(text);
   const salt = fromBase64(saltText);
-  const key = (await nativeKey(password, salt, iterations)) ?? (await scriptKey(password, salt, iterations));
-  let plain: Uint8Array;
-  try {
-    plain = gcm(key, fromBase64(nonce)).decrypt(fromBase64(data));
-  } catch {
-    // GCM cannot tell a wrong password from a changed file; the password is by far the likelier.
-    throw new BackupError('password');
+  const nonceBytes = fromBase64(nonce);
+  const sealed = fromBase64(data);
+  // Older Sukoons locked the file with the password exactly as it was typed.
+  for (const secret of new Set([oneSpelling(password), password])) {
+    const key = (await nativeKey(secret, salt, iterations)) ?? (await scriptKey(secret, salt, iterations));
+    let plain: Uint8Array;
+    try {
+      plain = gcm(key, nonceBytes).decrypt(sealed);
+    } catch {
+      continue;
+    }
+    return utf8Text(plain);
   }
-  return utf8Text(plain);
+  // GCM cannot tell a wrong password from a changed file; the password is by far the likelier.
+  throw new BackupError('password');
 }

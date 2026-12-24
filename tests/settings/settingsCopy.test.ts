@@ -2,6 +2,7 @@
 // Hinglish in Roman letters, and the same numbers in each. The word people are asked to type is one
 // that is accepted.
 
+import { AuthProblem, authProblemText } from '../../src/auth/authCopy';
 import * as backupCopy from '../../src/backup/backupCopy';
 import type { Lang } from '../../src/domain/types';
 import { isDeleteWord } from '../../src/history/DeleteCheckinSheet';
@@ -15,13 +16,17 @@ type Say = (lang: Lang) => string;
 const byLang = (file: Record<string, unknown>, skip: string[]) =>
   Object.entries(file).filter((entry): entry is [string, Say] => typeof entry[1] === 'function' && !skip.includes(entry[0]));
 
+const INSIDE = { people: 0, checkins: 0, prescriptions: 0, photos: 0, photosLeftOut: 0, ai: false };
+
 const COPY: [string, Say][] = [
   ...byLang(settingsCopy, ['lookName', 'onOff', 'deleteProblem']),
-  ...byLang(backupCopy, ['whatIsInside', 'isRestoreWord', 'backupFileName']),
+  ...byLang(backupCopy, ['whatIsInside', 'photosNotInside', 'isRestoreWord', 'backupFileName']),
   ...(['dark', 'light', 'system'] as const).map((mode): [string, Say] => [`look: ${mode}`, (lang) => settingsCopy.lookName(mode, lang)]),
   ['on', (lang) => settingsCopy.onOff(true, lang)],
   ['off', (lang) => settingsCopy.onOff(false, lang)],
-  ['whatIsInside', (lang) => backupCopy.whatIsInside({ people: 5, checkins: 12, ai: false }, lang)],
+  ['whatIsInside', (lang) => backupCopy.whatIsInside({ ...INSIDE, people: 5, checkins: 12, prescriptions: 3, photos: 2 }, lang)],
+  ['photosNotInside: 1', (lang) => backupCopy.photosNotInside(1, lang)],
+  ['photosNotInside: 4', (lang) => backupCopy.photosNotInside(4, lang)],
   ['deleteProblem', (lang) => settingsCopy.deleteProblem(new Error('anything'), lang)],
 ];
 
@@ -51,14 +56,24 @@ it('does not take one word for the other, or an empty box', () => {
   for (const wrong of ['', ' ', 'DELETE', 'हटाएँ', 'RESTOR']) expect(backupCopy.isRestoreWord(wrong)).toBe(false);
 });
 
-it('counts one person as one', () => {
-  expect(backupCopy.whatIsInside({ people: 1, checkins: 1, ai: false }, 'English')).toBe('This backup has 1 person and 1 check-in.');
+it.each([
+  ['English', 'This backup has 1 person and 1 check-in.', 'This backup has 1 person, 1 check-in, 1 prescription and 1 photo.', 'This backup has 5 people, 12 check-ins, 3 prescriptions and 2 photos.'],
+  ['Hindi', 'इस बैकअप में 1 व्यक्ति और 1 बातचीत है।', 'इस बैकअप में 1 व्यक्ति, 1 बातचीत, 1 पर्ची और 1 फ़ोटो है।', 'इस बैकअप में 5 लोग, 12 बातचीत, 3 पर्चियाँ और 2 फ़ोटो हैं।'],
+  ['Hinglish', 'Is backup mein 1 vyakti aur 1 baatcheet hai.', 'Is backup mein 1 vyakti, 1 baatcheet, 1 parchi aur 1 photo hai.', 'Is backup mein 5 log, 12 baatcheet, 3 parchiyan aur 2 photo hain.'],
+] as const)('counts one as one and many as many in %s', (lang, few, ones, many) => {
+  expect(backupCopy.whatIsInside({ ...INSIDE, people: 1, checkins: 1 }, lang)).toBe(few);
+  expect(backupCopy.whatIsInside({ ...INSIDE, people: 1, checkins: 1, prescriptions: 1, photos: 1 }, lang)).toBe(ones);
+  expect(backupCopy.whatIsInside({ ...INSIDE, people: 5, checkins: 12, prescriptions: 3, photos: 2 }, lang)).toBe(many);
 });
 
-it("says the session's own reasons for not deleting in the app's language", () => {
-  const signal = new Error("Couldn't reach the server. Check your internet and try again.");
-  expect(settingsCopy.deleteProblem(signal, 'Hindi')).toMatch(/इंटरनेट/);
-  expect(settingsCopy.deleteProblem(signal, 'English')).toBe(signal.message);
-  expect(settingsCopy.deleteProblem(new Error('Please log out and sign in again, then delete your account.'), 'Hinglish')).toMatch(/sign in/);
-  expect(settingsCopy.deleteProblem('boom', 'English')).toMatch(/Please try again/);
+it("says why an account was not deleted in the words logging in uses, and nothing else's words", () => {
+  for (const lang of ['English', 'Hindi', 'Hinglish'] as const) {
+    for (const code of ['noSignal', 'logInAgain', 'deleteFailed'] as const) {
+      expect(settingsCopy.deleteProblem(new AuthProblem(code), lang)).toBe(authProblemText(code, lang));
+    }
+    // Neither the server's words nor a problem about logging in says anything about deleting.
+    for (const other of ['boom', new Error('SMTP exploded'), new AuthProblem('wrongCode')]) {
+      expect(settingsCopy.deleteProblem(other, lang)).toBe(authProblemText('deleteFailed', lang));
+    }
+  }
 });

@@ -2,6 +2,10 @@
 // The backup file's lock: AES-256-GCM with a key made from the person's password (PBKDF2-SHA256).
 // What goes in comes out only with the same password, and any change to the file is caught.
 
+import { gcm } from '@noble/ciphers/aes.js';
+import { pbkdf2 } from '@noble/hashes/pbkdf2.js';
+import { sha256 } from '@noble/hashes/sha2.js';
+
 import { BackupError, fromBase64, openBackup, readEnvelope, sealBackup, toBase64, utf8Bytes, utf8Text, BACKUP_ITERATIONS } from '../../src/backup/envelope';
 
 // A fixed "random" source, so a test can repeat a file exactly. Iterations are lowered for speed;
@@ -61,6 +65,28 @@ describe('the backup lock', () => {
   it('still opens a backup locked long ago with a password that would be refused today', async () => {
     const file = await sealBackup('{"old":true}', '12345678', FAST);
     await expect(openBackup(file, '12345678')).resolves.toBe('{"old":true}');
+  });
+
+  // खिड़की on two keyboards: ड़ as one character, or as ड and a dot. They look the same.
+  const ONE = 'नीम चाय खि\u095cकी';
+  const TWO = 'नीम चाय खि\u0921\u093cकी';
+
+  it.each([
+    [ONE, TWO],
+    [TWO, ONE],
+  ])('opens with the same Hindi password from another keyboard', async (made, typed) => {
+    expect(made).not.toBe(typed);
+    const file = await sealBackup('{}', made, FAST);
+    await expect(openBackup(file, typed)).resolves.toBe('{}');
+  });
+
+  it('still opens an older file, locked with the password exactly as it was typed', async () => {
+    const envelope = JSON.parse(await sealBackup('{}', 'x', FAST));
+    const unb64 = (text: string) => new Uint8Array(Buffer.from(text, 'base64'));
+    const key = pbkdf2(sha256, utf8Bytes(ONE), unb64(envelope.salt), { c: 1000, dkLen: 32 });
+    const old = JSON.stringify({ ...envelope, data: toBase64(gcm(key, unb64(envelope.nonce)).encrypt(utf8Bytes('{"old":1}'))) });
+    await expect(openBackup(old, ONE)).resolves.toBe('{"old":1}');
+    await expect(openBackup(old, 'नीम')).rejects.toMatchObject({ reason: 'password' });
   });
 
   it("keeps Hindi, Hinglish and emoji exactly, without the engine's text decoder", async () => {
