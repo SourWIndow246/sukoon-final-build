@@ -1,6 +1,6 @@
 # What the shared parts give a screen builder
 
-State of `reimagine` on 24 December 2026, after the join. The spec is
+State of `reimagine` on 24 December 2026, with every screen built and joined. The spec is
 `docs/superpowers/specs/2026-12-24-sukoon-banyan-redesign-design.md`; when the two disagree, the spec wins.
 Nothing here has run on a phone yet.
 
@@ -20,8 +20,9 @@ Nothing here has run on a phone yet.
 - Settings must not write the `language` setting itself. `useSetLang()` does it.
 - Stored words (relation, gender, conditions, allergies) stay English in the database. Only labels are translated.
 - Do not translate the date in `prescriptionLine`: `src/ai/nameFilter.ts` finds the doctor's name by that sentence.
-- `SAVE_FAILED` in `settingsCopy.ts` is English only. `lookNotSaved(lang)` in `src/theme/themeCopy.ts` says the same in three.
-- The old capital constants (`MISSING`, `MIC_DENIED`, `AI_RESTING`…) are English. Use the functions, then delete them.
+- One thing has one name. `tests/i18n/sameWords.test.ts` fails when the same English is said two ways in Hindi or Hinglish, or the
+  same Hindi sentence two ways in English. Before writing a new line, look for the one that is there.
+- "बातचीत" / "baatcheet" is both a care chat and a saved check-in, never "जाँच". Save is "सेव करें", Cancel is "रहने दें".
 
 **Look**
 - Use `largeText` and `fontScale` from `useTheme()`, never the raw font scale with 1.3 (a phone sends 1.29999995).
@@ -44,18 +45,19 @@ Nothing here has run on a phone yet.
   first (`lateEnough` in `tests/screens/careChat.test.tsx`).
 - `waitFor(async () => …)` breaks the tests after it ("overlapping act"). Wait for something on the screen, then check the database.
 - Faces and lamps are hidden from screen readers: find them with `{ includeHiddenElements: true }`. IDs: `leaf-avatar`,
-  `face-avatar`, `lamp-<light>`, `lamp-<light>-on` (only when lit), `lantern-lines`.
+  `lamp-<light>`, `lamp-<light>-on` (only when lit), `lantern-lines`.
 - `listCheckins` leaves out chats with nothing said. Seed a user message, or read with `unfinishedFor`.
 
 ## Theme: `src/theme`
 
-- `useTheme()` → `{ c, t, icon, mode, preference, setMode, restoreMode, easyReading, setEasyReading, restoreEasyReading, largeText, fontScale }`
+- `useTheme()` → `{ c, t, icon, mode, preference, chosen, setMode, restoreMode, easyReading, setEasyReading, restoreEasyReading, largeText, fontScale }`
 - `c`: `bg surface raised plate hero onHero line outline text textMuted accent primary onPrimary glow foliage1..3 bark barkShade
   leafChild leafAdult leafElder kin onKin kinBand lantern green yellow red danger onDanger`
 - `t`: `h1 h2 body bodyStrong caption tab`, `family { regular semibold bold heading headingBold }`. `icon`: `small 20, medium 24, tab 28, large 32`.
 - `leafCorner('button' | 'input' | 'card' | 'chip' | 'sheet')`, `bubbleCorner(mine)`
 - `tokens.motion`: `press 140, fast 150, base 220, slow 400, tab 340, stagger 45, loop 1200, pressScale, pressScaleSmall`, springs `arrive settle sheet`
 - `tokens.space`, `touch` (48), `radius`, `border { hair strong }`, `opacity { disabled hidden scrim tint }`
+- `chosen` goes up when a person picks a look or a text size, not when a saved one is read back. `ThemeVeil` fades the change; it is mounted already.
 - `useSaveAppearance()` → `(mode) => Promise<boolean>`: saves, changes and says when it could not.
 
 ## Kit: `src/ui`
@@ -69,23 +71,21 @@ Nothing here has run on a phone yet.
 | `Chip` | `label selected? onPress? icon? tone? ('primary' 'kin') disabled? testID?`. Ticks by itself; without `onPress` it is a label. |
 | `Bubble` | `role text instant? unfold? style? testID?`. `instant` for restored messages, `unfold` for a reply that replaces `TypingDots`. |
 | `TypingDots` | `label testID?` |
-| `ProgressLine` | `answered expected label?` |
 | `Screen` | `children scroll? title? edges? backdrop? testID?`. `backdrop` is silent and dropped with large text. |
 | `Sheet` | `visible onClose title? closeLabel? dismissable? testID? children`. Draws its own heading and Close: pass `title` and remove the heading inside. `dismissable={!busy}` while working. |
 | `ToastProvider`, `useToast()` | `show(text, kind? 'info' 'success' 'error', { stays?, closeLabel? }?)`, `hide()` |
 | `FaceTile` | `member index onPress onLongPress? hint?`. Two lines, words in the app's language, "In our memory". |
-| `AddTile` | `label caption index onPress` |
-| `FaceAvatar` | `face size label?`: a leaf in a square box. New code uses `LeafAvatar`. |
-| `TagInput` | `value onChange suggestions label? placeholder? addLabel? removeLabel? onDraftChange?`. Use `onDraftChange` to save a word typed but not added. |
+| `TagInput` | `value onChange suggestions label? placeholder? addLabel? removeLabel? onDraftChange? initialDraft? labelOf?`. Use `onDraftChange` to save a word typed but not added, `initialDraft` to put it back, and `labelOf` to show a label over the stored word. |
 | `TabBar`, `tabLabels(lang)` | mounted already |
 | `KeyboardAware`, `useKeyboardOpen()` | `children style? testID?` |
 | `ListeningRing` | `size` |
 | `Rise` | `index afterMs? style? testID? children` |
 | `Wordmark` | `style? centered? markStyle? still? color?` |
 | `useFocusLoad(load, deps)` | `{ data, error, loading, reload }`: reads again each time the screen comes back |
+| `useOpenOnce()` | `once(() => router.push(…))`: the second tap of a double tap does nothing. For everything that opens or leaves a screen, never for Call 112. |
 | `useReduceMotion()` | boolean |
 | `haptics` | `tick() snap() success() failure() warning()`. `warning` only for a red result. |
-| `motion` | `EASE_OUT EASE_IN_OUT DECIDED project(velocity) rubberBand(over, size) useSpringTo useTimingTo usePulse usePressScale(disabled, to?) useRiseIn(index, afterMs?) useShake useLoop useDrawIn` |
+| `motion` | `EASE_OUT EASE_IN_OUT DECIDED project(velocity) rubberBand(over, size) useSpringTo useTimingTo usePressScale(disabled, to?) useRiseIn(index, afterMs?) useShake useLoop useDrawIn` |
 | `faces` | `FACES` (24), `faceLabel(face, lang?)`, `defaultFace(age, gender?)`, `ageGroupOf(age)`, `faceIndex(face)` |
 
 ## Icons: `src/ui/icons`
@@ -100,7 +100,7 @@ EditIcon SunIcon MoonIcon WeatherIcon SendIcon BackIcon ForwardIcon CheckIcon Pl
 LogoutIcon WarningIcon RetryIcon FlagIcon LanguageIcon TextSizeIcon SearchIcon FitIcon ZoomInIcon ZoomOutIcon FindMeIcon
 PartnerIcon ParentIcon ChildIcon SiblingIcon ListIcon TreeIcon ClockIcon BagIcon InfoIcon VaccineIcon ShareIcon
 
-Privacy policy: `LockIcon`. No file may import `lucide-react-native` once the screens are done; 27 still do.
+Privacy policy: `LockIcon`. These are the only icons: `lucide-react-native` is no longer installed.
 
 ## Art: `src/ui/art`
 
@@ -147,6 +147,7 @@ allergies medicines vaccines familyFlags parentIds parentKinds partnerIds create
 
 **`db/members`**
 - `listMembers(db, now?)`, `getMember(db, id, now?)`, `saveMember(db, member, now?)`, `removeMember(db, id)` → photo paths for `deletePhotos`
+- `saveParentOf(db, childId, parent, kind)`: a new parent and the link to their child, both or neither. The person form uses it.
 - `linkPartners(db, a, b)`, `unlinkPartners(db, a, b)`, `linkParent(db, childId, parentId, kind?)`, `removeParentLink(db, childId, parentId)`
 - The link functions throw plain English meant for developers. Catch them and show your own words.
 - `saveMember` makes the partner list exactly `partnerIds`, and does not refuse someone who is both parent and partner: use the two pickers below.
@@ -160,8 +161,8 @@ allergies medicines vaccines familyFlags parentIds parentKinds partnerIds create
 `editPrescription(db, id, input)` and `removePrescription(db, id)` from `src/prescriptions/photos.ts`; they look after the photo. The form's
 clean-up on leaving must not delete a photo that a saved prescription owns.
 
-**`db/settings`**: `getSetting(db, key)`, `setSetting(db, key, value)`. Keys: `selfId appearance language easyReading weather aiChat aiRestDay readAloud
-rxReading voiceNoticeShown reportFiles plus`.
+**`db/settings`**: `getSetting(db, key)`, `setSetting(db, key, value)`. Keys: `selfId treeSeen appearance language easyReading weather aiChat aiRestDay readAloud
+rxReading rxDraft voiceNoticeShown reportFiles plus`.
 
 **`domain/family`**
 - `livingMembers(members)`: for anything about being unwell. Already used by the Care chat tab and the new-prescription picker.
@@ -189,18 +190,19 @@ rxReading voiceNoticeShown reportFiles plus`.
 | `kind` | `'ai'`, `'practice'` or null |
 | `options`, `answered`, `expected` | the buttons, and the progress |
 | `result`, `checkinId` | `checkinId` changes after `undoLast`: read it each time |
-| `busy`, `error` | `error`: `save reply limit` or null |
+| `busy`, `error` | `error`: `save reply limit undo` or null |
 | `resumable` | `{ complaint, startedAt }` while `resume` |
 | `unsaved` | a red is on the screen but not saved |
-| `send(text)`, `pick(option)` | true once the words are saved and shown. Use `pick` for buttons: it ignores a double tap. |
+| `send(text)`, `pick(option)`, `canPick()` | true once the words are saved and shown. Use `pick` for buttons: it ignores a double tap. Ask `canPick` at the tap, before anything lights up or buzzes. |
 | `canUndo`, `undoLast()` | practice only |
 | `retry() continueLast() startFresh() startNew() carryOnPractice()` | |
 
-What the screen still has to do:
+What the screen does with it:
 1. While `loading`: draw the header from `member`, Back and the typing dots.
 2. `unsaved`: show `notSavedYet(lang)` with a button calling `retry()`. `startNew()` may stay on the red if it still cannot be saved. That is intended.
 3. `canUndo`: a button `changeLastAnswer(lang)` calling `undoLast()`.
-4. `readonly`: the messages, `readOnlyNote(lang)` and a button calling `startNew()`, with no composer.
+4. `readonly`: the messages, `readOnlyNote(lang)` and a button calling `startNew()`, with no composer. About someone who has died it is
+   `readOnlyInMemory(lang, name)` and no button: `openCheckin` never begins or carries on a chat about them.
 5. Pass `?checkin=<id>` from History and the result through `app/chat/[memberId].tsx` as the third argument.
 6. `result.light === 'red'`: a fixed Call 112 footer.
 
@@ -232,30 +234,48 @@ Drawing it:
 
 Limits: birth order gives way to fewer crossings. Rarely, in very big families, two limbs lie together for a short way.
 
-## Audit findings still open, by screen
+## Where one screen hands over to the next
 
-The checked fix for each is in the audit report of that name. Findings not listed are done in the shared parts.
+`tests/screens/joins.test.tsx` goes from the tree into the form and back, from a person's page into the tree, and from every list of
+check-ins into its chat or result, with the real screens and nothing standing in. The other links are tested on their own screens.
 
-| Screen | Open |
+| From | To |
 |---|---|
-| First screen, sign-in | words-2 (ask the language first), words-24, words-35 (check the text boxes), access-8 (use `<Text>`, not `t.h1`), access-20 and layout-7 (must scroll), layout-32, bugs-20, icons-22 and icons-24 (`Wordmark still color`) |
-| Home | layout-5, bugs-16, access-25, icons-13, icons-21, icons-22, motion-28, motion-30 (`limit`), words-7, words-8 |
-| Family | access-12 (one column with large text), access-18, layout-17, layout-18, layout-25, icons-8, tree-19, tree-22, motion-26, words-8, words-20 |
-| Tree | tree-1 and tree-2 (draw the new layout), tree-5, 6, 7, 8, 9, 15, 16, 21, 23, access-7, icons-4, layout-26, motion-9, motion-10, words-16 |
-| Person page | access-4, bugs-5 (edit and delete a prescription), bugs-23, icons-14, icons-21, layout-9, layout-19, layout-20, motion-21, motion-30, words-13, words-14, tree-12 (no new check-in for someone who has died) |
-| Person form | bugs-4 and layout-4 (`onDraftChange`), bugs-13, layout-8, 21 (months and birth date), 22, 23, icons-5 (`defaultFace`), tree-3 (partners), tree-12, 13, 14, 17, 20, motion-22, motion-24, words-10, 11, 15 |
-| Care chat tab | access-12 (one column with large text), words-8 |
-| Chat | access-1, layout-1 and motion-3 (fixed Call 112), access-2 and layout-3, access-3, 16, 17, 24, bugs-8 (undo button), bugs-11, bugs-19, layout-6 and motion-15 (the loading view), layout-29 (voice note in the thread), layout-33, icons-2, 9, 13, motion-12, 13, 27, words-4 (the question in the app's language), words-6, words-34 |
-| Result | access-5 and layout-2 (Call 112 first), access-13 (failed dial stays), bugs-12, layout-16, layout-31, layout-33, icons-11, 14, 18, words-27, 29, 36. |
-| History | access-18, bugs-11 and layout-15 (`?checkin=`), bugs-23, layout-11, 12, 13 and motion-8 (`pageCheckins`), layout-17, layout-18, motion-24, 25, 26, words-17, 18, 27 |
-| Prescriptions | access-14, layout-30 and motion-11 (zoom), access-15, bugs-5, bugs-13, bugs-14, layout-9, layout-22, icons-10, icons-11, motion-23, motion-31, words-25, words-34 |
-| Settings | bugs-9, bugs-10 (look, text size and the AI switch after a restore: `restoreMode`, `restoreEasyReading`; the language is done), layout-28, icons-11, 12, 14, motion-28, privacy-7, words-19, 21, 22, 23 |
-| Every screen | words-1 (its own copy), 28, 30, 31 (`ageText`), bugs-7 (double tap opens two), layout-10 (long names in full), motion-17 (`PressableScale`), icons-7, icons-25, lucide icons out |
-| App shell, build, server | motion-19 (forms and pages open differently), privacy-5 (recent-apps picture), bugs-21 (slow log out with no signal), privacy-3 (preview signing key), privacy-4 (AI allowance), motion-14 (keyboard: check on a phone) |
-| For the owner | privacy-9 (app lock), bubble corners (built as drawn, the spec says leaf), the new AI consent text and the same change to the public privacy page, words-33 (a native reader for Hindi and Hinglish), depression and anxiety as family history |
+| The tree's sheet, "Add a relative" | `/member/edit?relativeOf=<id>&link=parent\|partner\|sibling\|child`: the form opens with the links made |
+| The tree's sheet | `/member/<id>`, `/member/edit?id=<id>` |
+| A person's page | `/family-tree?focus=<id>&trace=<condition>`, `/member/edit?id=<id>&step=health`, `/(tabs)/history?memberId=<id>&at=<now>` |
+| A check-in on Home, in History or on a person's page | finished: `/result/<id>?from=history`; not finished: `/chat/<memberId>?checkin=<id>` |
+| The chat's finished card | `/result/<id>`, so the lantern may play |
+| A result page with no result | `/chat/<memberId>?checkin=<id>` |
+
+## Audit findings still open
+
+The other findings in the eight audit reports are done, by the reports of whoever built each part; they were not all checked again
+one by one at the join. Done means built and tested in Jest: nothing in this redesign has run on a phone or emulator yet.
+
+| Finding | What is left | Why |
+|---|---|---|
+| motion-14 (keyboard over the composer) | Look at it on a phone | The keyboard does not exist in the tests |
+| motion-23 (prescription thumbnails) | A small stored picture for each row | It needs a database migration. Rows load no photo at all now, and say "With a photo" |
+| motion-26, the family list | A removed row goes without a fade | A toast says who was removed; History closes the gap smoothly |
+| layout-13 (long History) | Day headings that stay at the top, and a search box | Built by day along the vine, in pages of 30 |
+| tree-13, no parent recorded | Brothers and sisters are joined only through a parent | The data has no link between siblings. The sheet says to add a parent first |
+| tree-22, "keep opening on People" | Nothing | The spec makes the tree the default. The list is the default with large text or a screen reader |
+| icons-13, access-24 (icons with no word) | The theme button and the chat's speaker have no word beside them | The checker and the owner asked for small icons. Both have a spoken name, and the speaker says what it did |
+| privacy-3 (preview signing key) | A package name and a private key for previews | The owner's action, and not before the exhibition of 4 to 13 January |
+| privacy-4 (AI allowance) | A limit on refunded replies | Server side, not part of this redesign |
+| privacy-5 (recent-apps picture) | Build it and look | `modules/sukoon-private-recents` has never been compiled |
+| privacy-9 (app lock) | Decide | For the owner |
+| words-33 (natural Hindi and Hinglish) | A native reader, for every line and first of all the disclaimer | Only a person can say |
+
+For the owner as well: bubble corners (built as drawn, the spec says leaf), the new AI consent text and the same change to the public
+privacy page, depression and anxiety as family history, and sharing the PDF straight from the result (it reverses an earlier ruling).
 
 Also open:
-- Age is still required for someone who has died.
-- `relationLabel` has no Pardadi, Chacha, Chachi or cousin.
 - `loadResult` works out an old result's language from what was said and the app's language now. Saving it on the check-in would be exact.
 - The launcher icon pictures keep their old green (#0B5D4B); the adaptive background and splash use the new ones.
+- A red that cannot be saved is tried again when the person leaves the chat. If that fails too, it is lost.
+- A backup an older Sukoon locked with a Hindi password holding a one-character ड़ or ढ़ does not open from a keyboard that types two.
+- One word longer than about 92 dp can still break under a leaf on Home at 320 dp.
+- `.maestro/demo-path.yaml` was brought in line by reading the screens and has not been run.
+- Only tests use `linkPartners`, `unlinkPartners`, `linkParent`, `removeParentLink`, `restartCheckin`, `ancestorFlags` and `familyLayers` now.
