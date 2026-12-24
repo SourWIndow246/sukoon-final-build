@@ -16,6 +16,7 @@ import { RouteGuard } from '../src/auth/RouteGuard';
 import { SessionProvider, useSession } from '../src/auth/SessionProvider';
 import { DbProvider } from '../src/db/DbProvider';
 import { takeFreshStart } from '../src/db/open';
+import { LanguageProvider, LanguageSync } from '../src/i18n';
 import { PhotoSweep } from '../src/prescriptions/PhotoSweep';
 import { SIGN_OUT } from '../src/settings/settingsCopy';
 import { ThemeProvider, useTheme } from '../src/theme/ThemeProvider';
@@ -58,6 +59,8 @@ function AccountDb({ children }: { children: ReactNode }) {
     <DbProvider userId={userId}>
       {/* Brings back this account's saved Dark / Light / Phone choice once its database is open. */}
       {userId !== null && <ThemeSync />}
+      {/* The same for the app's language, and saves a new choice in the account. */}
+      {userId !== null && <LanguageSync />}
       {userId !== null && <FreshStartNotice userId={userId} />}
       {/* Deletes prescription photos left behind in this account's folder. */}
       {userId !== null && <PhotoSweep />}
@@ -105,13 +108,15 @@ export default function RootLayout() {
   return (
     // Lets KeyboardAware and the sheets follow the keyboard frame by frame.
     <KeyboardProvider>
-      <ThemeProvider>
-        <ToastProvider>
-          <SessionProvider>
-            <ThemedRoot />
-          </SessionProvider>
-        </ToastProvider>
-      </ThemeProvider>
+      <LanguageProvider>
+        <ThemeProvider>
+          <ToastProvider>
+            <SessionProvider>
+              <ThemedRoot />
+            </SessionProvider>
+          </ToastProvider>
+        </ThemeProvider>
+      </LanguageProvider>
     </KeyboardProvider>
   );
 }
@@ -148,7 +153,8 @@ function StartupProblem({ retry }: { retry: () => Promise<void> }) {
 /**
  * Shown in place of the whole app when something below the root layout throws while drawing, such
  * as the account's database failing to open (DbProvider throws for exactly this). It replaces the
- * layout and so its providers, which is why it brings its own theme and session.
+ * layout and so its providers, which is why it brings its own language, theme and
+ * session.
  */
 export function ErrorBoundary({ retry }: ErrorBoundaryProps) {
   useEffect(() => {
@@ -156,11 +162,13 @@ export function ErrorBoundary({ retry }: ErrorBoundaryProps) {
   }, []);
 
   return (
-    <ThemeProvider>
-      <SessionProvider>
-        <StartupProblem retry={retry} />
-      </SessionProvider>
-    </ThemeProvider>
+    <LanguageProvider>
+      <ThemeProvider>
+        <SessionProvider>
+          <StartupProblem retry={retry} />
+        </SessionProvider>
+      </ThemeProvider>
+    </LanguageProvider>
   );
 }
 
