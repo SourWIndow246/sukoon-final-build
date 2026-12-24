@@ -479,7 +479,10 @@ export function useCareChat(
         else {
           // The last try on leaving has gone by already, so this is one more.
           await persistReply(db, openId, turn, lostFrom(here, before)).catch(() => false);
-          redAfterLeaving.current?.(openId);
+          // Records that cannot be read at all are closed: the person has logged out, and whoever has the
+          // phone now must not be shown this.
+          const theirs = await getCheckin(db, openId).then(() => true, () => false);
+          if (theirs) redAfterLeaving.current?.(openId);
         }
         return;
       }

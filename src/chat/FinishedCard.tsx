@@ -60,13 +60,6 @@ export function FinishedCard({ result, lang, busy, unsaved, onOpenResult, onStar
   return (
     <Arrive red={red}>
       <Card style={styles.card}>
-        {/* First in the card: it has to be read before the person leaves. */}
-        {unsaved ? (
-          <View style={styles.unsaved} testID="not-saved">
-            <Text accessibilityLiveRegion="polite">{notSavedYet(lang)}</Text>
-            <Button label={tryAgain(lang)} icon={RetryIcon} variant="ghost" loading={busy} onPress={onSaveAgain} />
-          </View>
-        ) : null}
         <View style={styles.word}>
           <LightBadge light={result.light} size={icon.large} />
           <Text variant="label" style={styles.name}>
@@ -79,6 +72,13 @@ export function FinishedCard({ result, lang, busy, unsaved, onOpenResult, onStar
           </Text>
         )}
         {red ? <NearestButton lang={lang} /> : null}
+        {/* After what to do now, which always comes first on red. */}
+        {unsaved ? (
+          <View style={styles.unsaved} testID="not-saved">
+            <Text accessibilityLiveRegion="polite">{notSavedYet(lang)}</Text>
+            <Button label={tryAgain(lang)} icon={RetryIcon} variant="ghost" loading={busy} onPress={onSaveAgain} />
+          </View>
+        ) : null}
         {/* The full result is read from the phone, so there is no way to it before it is saved there. */}
         {unsaved ? null : (
           <Button

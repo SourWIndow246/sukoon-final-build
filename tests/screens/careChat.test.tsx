@@ -1049,6 +1049,18 @@ describe('Care chat: a red that must not slip away', () => {
     expect(await screen.findByText(`Result stand-in for ${id}`)).toBeOnTheScreen();
   });
 
+  it('stays quiet when the account the red belongs to has been closed: someone else may be signed in', async () => {
+    const answer = await smartChatWaiting();
+    const closed = async () => Promise.reject(new Error('The database is closed'));
+    const calls = [jest.spyOn(db, 'run'), jest.spyOn(db, 'all'), jest.spyOn(db, 'first'), jest.spyOn(db, 'tx')];
+    for (const call of calls) call.mockImplementation(closed as never);
+    await answer('red');
+    for (const call of calls) call.mockRestore();
+
+    expect(screen.queryByText(/Result stand-in/)).toBeNull();
+    expect(screen).toHavePathname('/family');
+  });
+
   it('interrupts nothing for a calm reply that arrives after the person has left', async () => {
     mockSend.mockReset();
     const answer = await smartChatWaiting();
@@ -1073,7 +1085,7 @@ describe('Care chat: a red that must not slip away', () => {
     expect(await allCheckins()).toHaveLength(2);
   });
 
-  it('says what leaving would cost, above everything else in the card, and saves when the app is put away', async () => {
+  it('says what leaving would cost, after what to do first, and saves when the app is put away', async () => {
     const listeners: ((state: string) => void)[] = [];
     jest.spyOn(AppState, 'addEventListener').mockImplementation((_type, listener) => {
       listeners.push(listener as (state: string) => void);
@@ -1089,7 +1101,7 @@ describe('Care chat: a red that must not slip away', () => {
 
     await screen.findByText('This result is not saved on the phone yet. If you leave this chat now, it may be lost.');
     const tree = JSON.stringify(screen.toJSON());
-    expect(tree.indexOf('"testID":"not-saved"')).toBeLessThan(tree.indexOf('"testID":"red-nearest"'));
+    expect(tree.indexOf('"testID":"not-saved"')).toBeGreaterThan(tree.indexOf('"testID":"red-nearest"'));
 
     run.mockRestore();
     await act(async () => {
