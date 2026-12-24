@@ -63,7 +63,7 @@ export function FinishedCard({ result, lang, busy, unsaved, onOpenResult, onStar
         {/* First in the card: it has to be read before the person leaves. */}
         {unsaved ? (
           <View style={styles.unsaved} testID="not-saved">
-            <Text accessibilityLiveRegion="assertive">{notSavedYet(lang)}</Text>
+            <Text accessibilityLiveRegion="polite">{notSavedYet(lang)}</Text>
             <Button label={tryAgain(lang)} icon={RetryIcon} variant="ghost" loading={busy} onPress={onSaveAgain} />
           </View>
         ) : null}
