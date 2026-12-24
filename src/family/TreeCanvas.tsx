@@ -33,6 +33,8 @@ const DOUBLE_TAP_MS = 280;
 const DOUBLE_TAP_APART = tokens.touch;
 /** Small as it is, a person can be tapped from this far off, in dp. */
 const REACH = 40;
+/** People a condition marks are brought into sight together down to this size of the tree. */
+const LEAST_TOGETHER = 0.5;
 /** How dark the wood of everyone else goes. */
 const DIM_WOOD = 0.35;
 /** The words over people who are not linked stay readable down to this size of the tree. */
@@ -47,6 +49,8 @@ type TreeCanvasProps = {
   openAt?: string | null;
   /** The person being looked at. A new object each time they are chosen, so choosing them again goes back to them. */
   focus: { id: string } | null;
+  /** Their sheet is over the lower part of the window. */
+  sheetOpen: boolean;
   traced: Traced | null;
   /** Grow from the roots on the way in. */
   grow: boolean;
@@ -97,7 +101,7 @@ const markOf = (traced: Traced | null, id: string): Mark | undefined =>
  * wood is drawn in squares and only what is near exists, so a family of any size moves the same.
  */
 export function TreeCanvas({
-  members, selfId, openAt, focus, traced, grow, lang, words, insets, onPerson, onEmpty, onNoSelf,
+  members, selfId, openAt, focus, sheetOpen, traced, grow, lang, words, insets, onPerson, onEmpty, onNoSelf,
 }: TreeCanvasProps) {
   const { c } = useTheme();
   const { width: screenWidth } = useWindowDimensions();
@@ -164,28 +168,45 @@ export function TreeCanvas({
   }, [bright, quiet, timingTo]);
   const quietStyle = useAnimatedStyle(() => ({ opacity: 1 - (1 - DIM_WOOD) * quiet.get() }));
 
-  // The tree goes to whoever is chosen, clear of the sheet that opens under them.
+  // The tree goes to whoever is chosen, clear of the sheet that opens under them. With no sheet, and when
+  // the sheet has gone or everyone is shown again, it lies with no more empty space than there has to be.
+  const wasFocused = useRef(false);
   useEffect(() => {
+    const at = now();
     const face = faceOf(layout, size.faceY, focusId);
-    if (!face) return;
-    const at = now().scale;
-    flyTo((v) => focusOn(face, Math.max(at, readable(layout.cell.height, v, insets)), content, v, insets.top, size.faceY));
-    // Only a new choice moves it; a new layout must not.
+    if (face) {
+      wasFocused.current = true;
+      const close = (v: Size) => Math.max(at.scale, readable(layout.cell.height, v, insets));
+      flyTo((v) => (sheetOpen ? focusOn(face, close(v), content, v, insets.top, size.faceY) : lookAt(face, close(v), whole, v, insets)));
+    } else if (wasFocused.current) {
+      wasFocused.current = false;
+      const window = seen(at, view);
+      const middle = { x: window.x + window.width / 2, y: window.y + window.height / 2 };
+      flyTo((v) => lookAt(middle, at.scale, whole, v, insets));
+    }
+    // Only a new choice moves it, or the sheet coming and going; a new layout must not.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [focus]);
+  }, [focus, sheetOpen]);
 
   // ---- a condition ----
   const sap = useMemo(() => (traced === null ? [] : sapOf(layout, traced.trace)), [layout, traced]);
   const condition = traced?.condition ?? null;
   useEffect(() => {
     if (traced === null) return;
-    // Bring the line into sight, unless some of the people it is about are there already.
+    // Bring the line into sight, unless the people it is about are there already: all of them when they
+    // fit together, else some.
     const all = new Set([...traced.has, ...traced.family]);
     const box = boxAround(layout, all);
     if (box === null) return;
-    const shows = (v: Size) => visibleNodes(layout, seen(rest(v), v), -layout.cell.width / 2).some((n) => all.has(n.id));
+    const shows = (v: Size) => {
+      const { y: from, height, ...across } = seen(rest(v), v);
+      const { scale: s } = rest(v);
+      const clear = { ...across, y: from + insets.top / s, height: height - (insets.top + insets.bottom) / s };
+      const there = visibleNodes(layout, clear, -layout.cell.width / 2).filter((n) => all.has(n.id)).length;
+      return there > 0 && (there === all.size || fitScale(box, v, insets) < LEAST_TOGETHER);
+    };
     const there = (v: Size) =>
-      lookAt({ x: box.x + box.width / 2, y: box.y + box.height / 2 }, Math.min(1, Math.max(0.5, fitScale(box, v, insets))), layout.bounds, v, insets);
+      lookAt({ x: box.x + box.width / 2, y: box.y + box.height / 2 }, Math.min(1, Math.max(LEAST_TOGETHER, fitScale(box, v, insets))), layout.bounds, v, insets);
     // The sentence about them makes the window smaller, which can hide someone who was just in it.
     if (shows(view)) aim((v) => (shows(v) ? rest(v) : there(v)));
     else flyTo(there);

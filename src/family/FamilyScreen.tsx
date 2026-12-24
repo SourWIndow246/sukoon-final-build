@@ -262,6 +262,7 @@ export function FamilyScreen({ inTabs = false }: { inTabs?: boolean }) {
               onPerson={openPerson}
               openAt={openAt}
               selfId={selfId}
+              sheetOpen={sheetOpen}
               traced={traced}
               words={words}
             />

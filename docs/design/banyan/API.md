@@ -134,7 +134,7 @@ Privacy policy: `LockIcon`. These are the only icons: `lucide-react-native` is n
 - Ready copy in three languages: `chat/chatCopy`, `ai/aiCopy`, `result/resultCopy`, `result/doctorCopy`, `voice/voiceCopy`, `theme/themeCopy`,
   `i18n/startupCopy`, and `languageTitle`, `languageHint` in `settings/settingsCopy`.
 
-Mounted once in `app/_layout.tsx`: KeyboardProvider, LanguageProvider, ThemeProvider, ToastProvider, SessionProvider, then the database with
+Mounted once in `app/_layout.tsx`: KeyboardProvider, LanguageProvider, ThemeProvider (starting in the look kept by KeepLook), KeepLook, ToastProvider, SessionProvider, then the database with
 ThemeSync, LanguageSync and the clean-up. The error page brings its own.
 
 ## Data: `src/db`, `src/domain`

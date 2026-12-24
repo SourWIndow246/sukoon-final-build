@@ -234,10 +234,59 @@ describe('under a finger', () => {
     expect(whereIs('dada').top).toBeGreaterThanOrEqual(0);
   });
 
-  it('goes to the person another page asked for, once the window is measured', async () => {
+  /** How much of the window is empty under the tree: the eldest stand at the foot, near the ground. */
+  const emptyUnder = (window: number) => window - whereIs('dada').top;
+
+  it.each([false, true])('comes to rest without empty space once the sheet has gone (reduce motion: %s)', async (reduced) => {
+    mockReduced = reduced;
+    await open();
+    await fireEvent.press(screen.getByTestId('tree-person-dada'));
+    await windowIs(454);
+    await wait(700);
+    const lifted = emptyUnder(454);
+    await fireEvent.press(screen.getByRole('button', { name: 'Close' }));
+    await wait(700);
+
+    expect(emptyUnder(454)).toBeLessThan(lifted - 60);
+    expect(emptyUnder(454)).toBeGreaterThan(100); // all of him is still in the window
+    expect(screen.getByText('Dada and relatives')).toBeOnTheScreen();
+  });
+
+  it('brings a small family back to the middle when everyone is shown again', async () => {
+    await open();
+    await fireEvent.press(screen.getByTestId('tree-person-dada'));
+    await windowIs(454);
+    await wait(700);
+    await fireEvent.press(screen.getByRole('button', { name: 'Close' }));
+    await wait(700);
+    await drag({ translationX: -120, translationY: 0 });
+    await wait(700);
+    expect(Math.abs((whereIs('dada').x + whereIs('dadi').x) / 2 - 180)).toBeGreaterThan(30); // moved aside
+    await wait(700);
+    await fireEvent.press(screen.getByRole('button', { name: 'Show everyone' }));
+    await windowIs(520);
+    await wait(700);
+
+    expect(Math.abs((whereIs('dada').x + whereIs('dadi').x) / 2 - 180)).toBeLessThan(5);
+  });
+
+  it('shows everybody a condition marks, not just some of them, when they fit', async () => {
+    await open();
+    await fireEvent.press(screen.getByRole('button', { name: 'Diabetes' }));
+    await windowIs(400);
+    await wait(700);
+    // Noted for Dada, and in the family of Papa and Asha, who stands at the very top.
+    for (const id of ['dada', 'papa', 'me']) {
+      expect(whereIs(id).top).toBeGreaterThanOrEqual(50); // under the Tree / List switch
+      expect(whereIs(id).top).toBeLessThan(400 - 60);
+    }
+  });
+
+  it('goes to the person another page asked for, once the window is measured, with no sheet to stand clear of', async () => {
     await open('/family-tree?focus=dada');
     await wait(600);
-    expect(whereIs('dada').top).toBeLessThan(520 * 0.3);
+    expect(whereIs('dada').top).toBeGreaterThan(520 * 0.3);
+    expect(whereIs('dada').top).toBeLessThan(520 - 100);
   });
 
   it('opens at a relative just added, not at the person they were added beside', async () => {
