@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { StyleSheet, View, useWindowDimensions } from 'react-native';
-import { useRouter } from 'expo-router';
+import { useFocusEffect, useRouter } from 'expo-router';
 import Animated, { LinearTransition } from 'react-native-reanimated';
 
 import { deleteCheckin } from '../db/checkins';
@@ -63,6 +63,9 @@ const FIRST_ROWS = 12;
 /** How the rows below a deleted one move up. */
 const CLOSE_UP = LinearTransition.duration(tokens.motion.base).easing(EASE_IN_OUT);
 
+/** By then they have, and the list has been read again. */
+const CLOSED_UP_MS = tokens.motion.base * 2;
+
 const keyOf = (entry: HistoryEntry) => entry.key;
 
 /**
@@ -88,8 +91,16 @@ export function HistoryScreen({ link }: HistoryScreenProps) {
   const [deletingId, setDeletingId] = useState<string | null>(null);
   const [deleting, setDeleting] = useState(false);
   const [deleteError, setDeleteError] = useState<string | null>(null);
-  // Rows move only to close the gap a deleted one leaves, never when a filter is chosen.
+  // Rows move only to close the gap a deleted one leaves, never when a filter is chosen or the list is read again.
   const [closingUp, setClosingUp] = useState(false);
+  // Off the list as soon as they are deleted, even if the list cannot be read again.
+  const [gone, setGone] = useState<readonly string[]>([]);
+  useEffect(() => {
+    if (gone.length === 0) return;
+    const settled = setTimeout(() => setClosingUp(false), CLOSED_UP_MS);
+    return () => clearTimeout(settled);
+  }, [gone]);
+  useFocusEffect(useCallback(() => () => setClosingUp(false), []));
 
   // The tab stays open between visits, so each new link has to move it to that person. It goes by the
   // link, not by the member id in it: a second link naming the same person must still bring the filter
@@ -98,10 +109,16 @@ export function HistoryScreen({ link }: HistoryScreenProps) {
 
   const { data, error, loading, reload, loadOlder, loadingOlder, olderFailed } = useHistory({ memberId, light });
 
-  const rows = useMemo(
-    () => (data === null ? [] : historyRows(data.items, data.readAt, lang, data.next === null)),
-    [data, lang],
-  );
+  // The chip answers the tap at once.
+  const chosen = data?.members.find((member) => member.id === memberId);
+  // The last read failed and what is held is for another choice: under this one those rows would be wrong.
+  const unread = error && data !== null && (data.selectedId !== (chosen?.id ?? null) || data.light !== (light ?? null));
+
+  const rows = useMemo(() => {
+    if (data === null || unread) return [];
+    const items = data.items.filter(({ checkin }) => !gone.includes(checkin.id));
+    return historyRows(items, data.readAt, lang, data.next === null);
+  }, [data, unread, gone, lang]);
 
   const choose = (person: string | undefined, colour: Light | undefined) => {
     setClosingUp(false);
@@ -130,16 +147,19 @@ export function HistoryScreen({ link }: HistoryScreenProps) {
     if (deletingId === null || deleting) return;
     setDeleting(true);
     setDeleteError(null);
+    // Before the row goes, so the ones below it already know how to move.
+    setClosingUp(true);
     try {
       await deleteCheckin(db, deletingId);
     } catch {
+      setClosingUp(false);
       setDeleteError(deleteFailed(lang));
       return;
     } finally {
       setDeleting(false);
     }
     setDeletingId(null);
-    setClosingUp(true);
+    setGone((ids) => [...ids, deletingId]);
     reload();
     toast.show(deletedToast(lang), 'success');
   }
@@ -169,28 +189,30 @@ export function HistoryScreen({ link }: HistoryScreenProps) {
     </Text>
   );
 
+  const failed = error ? (
+    <>
+      <Text accessibilityLiveRegion="polite">{historyFailed(lang)}</Text>
+      <Button label={tryAgain(lang)} variant="secondary" icon={RetryIcon} loading={loading} onPress={reload} />
+    </>
+  ) : null;
+
   if (data === null) {
     return (
       <Screen scroll edges={EDGES} backdrop={<Foliage variant="quiet" width={width} height={LEAVES} />}>
         <View style={styles.header}>
           {title}
-          {error ? (
-            <>
-              <Text accessibilityLiveRegion="polite">{historyFailed(lang)}</Text>
-              <Button label={tryAgain(lang)} variant="secondary" icon={RetryIcon} loading={loading} onPress={reload} />
-            </>
-          ) : null}
+          {failed}
         </View>
       </Screen>
     );
   }
 
   // The button names the person whose list is on the screen, never the one just tapped.
-  const selectedMember = data.members.find((member) => member.id === data.selectedId);
-  // The chip answers the tap at once.
-  const chosen = data.members.some((member) => member.id === memberId) ? (memberId ?? null) : null;
-  const narrowed = filterLine(selectedMember?.name ?? null, data.light === null ? null : lightLabel(data.light, lang), lang);
-  const empty = data.items.length === 0;
+  const selectedMember = unread ? undefined : data.members.find((member) => member.id === data.selectedId);
+  // The same goes for the line, unless there is no list: then it says what could not be read.
+  const about = unread ? { member: chosen, light: light ?? null } : { member: selectedMember, light: data.light };
+  const narrowed = filterLine(about.member?.name ?? null, about.light === null ? null : lightLabel(about.light, lang), lang);
+  const empty = rows.length === 0;
 
   async function exportReport() {
     if (!selectedMember || exportRunning.current) return;
@@ -209,9 +231,9 @@ export function HistoryScreen({ link }: HistoryScreenProps) {
     <View style={styles.header}>
       {title}
       {/* Nothing to choose from before there is anything at all. */}
-      {empty && narrowed === null ? null : (
+      {empty && narrowed === null && !error ? null : (
         <>
-          <MemberFilter members={data.members} selectedId={chosen} lang={lang} onSelect={(id) => choose(id ?? undefined, light)} />
+          <MemberFilter members={data.members} selectedId={chosen?.id ?? null} lang={lang} onSelect={(id) => choose(id ?? undefined, light)} />
           <ColourFilter light={light} lang={lang} onSelect={(next) => choose(memberId, next)} />
         </>
       )}
@@ -220,9 +242,10 @@ export function HistoryScreen({ link }: HistoryScreenProps) {
           <Text variant="label" accessibilityLiveRegion="polite" style={largeText ? null : styles.fill} testID="history-filter-line">
             {narrowed}
           </Text>
-          {empty ? null : <Button label={showAll(lang)} variant="ghost" onPress={clear} style={styles.clear} />}
+          {empty && !error ? null : <Button label={showAll(lang)} variant="ghost" onPress={clear} style={styles.clear} />}
         </View>
       )}
+      {failed}
       {selectedMember ? (
         <Button
           label={shareWithDoctor(lang)}
@@ -289,12 +312,13 @@ export function HistoryScreen({ link }: HistoryScreenProps) {
         renderItem={renderRow}
         keyExtractor={keyOf}
         ListHeaderComponent={header}
-        ListEmptyComponent={nothing}
+        // Nobody knows that there is nothing when it could not be read.
+        ListEmptyComponent={error ? undefined : nothing}
         ListFooterComponent={footer}
         initialNumToRender={FIRST_ROWS}
         maxToRenderPerBatch={FIRST_ROWS}
         windowSize={7}
-        onEndReached={olderFailed ? undefined : loadOlder}
+        onEndReached={olderFailed || unread ? undefined : loadOlder}
         onEndReachedThreshold={1}
         itemLayoutAnimation={closingUp && !reduced ? CLOSE_UP : undefined}
         keyboardShouldPersistTaps="handled"

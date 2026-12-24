@@ -15,6 +15,7 @@ import { saveMember } from '../../src/db/members';
 import { formatDate, formatTime } from '../../src/domain/dateText';
 import type { Light } from '../../src/domain/types';
 import { HISTORY_PAGE } from '../../src/history/loadHistory';
+import { tokens } from '../../src/theme/tokens';
 import { member, suggestion } from '../db/fixtures';
 import { makeReportFile, resetFiles } from '../export/fakeFileSystem';
 import { closeDb, freshDb } from './currentDb';
@@ -123,9 +124,9 @@ describe('History: the list', () => {
     await screen.findAllByTestId('history-row');
 
     expect(rowLabels()).toEqual([
-      `Papa, Watch closely, ${formatDate(dayAt(1))}, yesterday, AI check-in`,
-      `Dadi, Urgent, ${formatDate(dayAt(3))}, 3 days ago, AI check-in`,
-      `Papa, Care at home, ${formatDate(dayAt(20))}, 20 days ago, AI check-in`,
+      `Papa, Watch closely, ${formatDate(dayAt(1))}, ${formatTime(dayAt(1))}, yesterday, AI check-in`,
+      `Dadi, Urgent, ${formatDate(dayAt(3))}, ${formatTime(dayAt(3))}, 3 days ago, AI check-in`,
+      `Papa, Care at home, ${formatDate(dayAt(20))}, ${formatTime(dayAt(20))}, 20 days ago, AI check-in`,
     ]);
   });
 
@@ -142,6 +143,22 @@ describe('History: the list', () => {
     expect(within(row).getByTestId('leaf-avatar', HIDDEN)).toBeOnTheScreen();
     expect(within(row).getByTestId('light-badge-red', HIDDEN)).toBeOnTheScreen();
     expect(row.props.accessibilityLabel).toMatch(/^Dadi, Urgent, Her chest hurts, /);
+  });
+
+  it('says the time too, so two check-ins of one day do not sound the same', async () => {
+    const at = (hour: number) => new Date(2026, 10, 3, hour, 5);
+    for (const hour of [9, 17]) {
+      const deps = { newId: () => `c-${hour}`, now: () => at(hour).toISOString() };
+      await startCheckin(db, 'papa', false, deps);
+      await finishCheckin(db, `c-${hour}`, suggestion('green'), deps);
+    }
+    await openHistory();
+    await screen.findAllByTestId('history-row');
+
+    const [later, earlier] = rowLabels();
+    expect(later).toContain(formatTime(at(17)));
+    expect(earlier).toContain(formatTime(at(9)));
+    expect(later).not.toBe(earlier);
   });
 
   it('marks a practice check-in as practice, in words', async () => {
@@ -219,16 +236,55 @@ describe('History: small phones and large text', () => {
     Dimensions.set({ window: { ...untouched, ...change }, screen: { ...untouched, ...change } });
   afterEach(() => Dimensions.set({ window: untouched, screen: untouched }));
 
-  it('puts the lamp and its word under the rest of the row at 320 dp, and keeps the vine', async () => {
-    phone({ width: 320 });
+  it.each([
+    [320, 'under the words', true],
+    [420, 'in a column of its own', false],
+  ])('at %i dp puts the lamp and its word %s, and keeps the vine', async (width, _where, under) => {
+    phone({ width });
     await checkin('papa', 1, 'yellow');
     await openHistory();
 
     const row = (await screen.findAllByTestId('history-row'))[0];
-    const tree = JSON.stringify(row.children, ['children', 'props', 'testID']);
-    expect(tree).toContain('light-badge-yellow');
-    expect(within(row).getByText('Watch closely')).toBeOnTheScreen();
+    // Which of the row's own columns each thing is in.
+    const column = (node: ReturnType<typeof screen.getByText>) => {
+      let at = node;
+      while (at.parent !== null && at.parent !== row) at = at.parent;
+      return row.children.indexOf(at);
+    };
+    const words = column(within(row).getByText('Papa'));
+    const lamp = column(within(row).getByTestId('light-badge-yellow', HIDDEN));
+    expect(words).toBeGreaterThanOrEqual(0);
+    expect(column(within(row).getByText('Watch closely'))).toBe(lamp);
+    expect(lamp === words).toBe(under);
     expect(screen.getAllByTestId('vine', HIDDEN).length).toBeGreaterThan(0);
+  });
+
+  it('never cuts the words of a chip when text is large, and lets it be as wide as the page', async () => {
+    const name = 'Lakshmi Venkataraman Iyer Subramaniam Rao';
+    await saveMember(db, member({ id: 'papa', name, face: 2 }));
+    await checkin('papa', 1, 'red');
+    const openIn = async (fontScale: number) => {
+      phone({ width: 320, fontScale });
+      const view = await renderScreens({ ...routes, _layout: layoutIn('Hinglish') }, '/history');
+      await screen.findAllByTestId('history-row');
+      return view;
+    };
+    const chips = () =>
+      ['Turant madad ki zaroorat', name].map((label) => {
+        const chip = screen.getByRole('button', { name: label });
+        return { chip, words: within(chip).getByText(label) };
+      });
+
+    const view = await openIn(1);
+    for (const { words } of chips()) expect(words.props.numberOfLines).toBe(2);
+    await view.unmount();
+
+    await openIn(2);
+    for (const { chip, words } of chips()) {
+      expect(words.props.numberOfLines).toBeUndefined();
+      expect(words).toHaveStyle({ maxWidth: undefined, flexShrink: 1 });
+      expect(chip).toHaveStyle({ maxWidth: 320 - 2 * tokens.space[3] });
+    }
   });
 
   it('goes to one column without the vine or the branch when text is large, and loses no words', async () => {
@@ -413,7 +469,7 @@ describe('History: choosing a colour', () => {
     await screen.findAllByTestId('history-row');
 
     await fireEvent.press(screen.getByRole('button', { name: 'Watch closely' }));
-    expect(await screen.findByText('Nothing matches this choice')).toBeOnTheScreen();
+    expect(await screen.findByText('No check-ins like that')).toBeOnTheScreen();
 
     await fireEvent.press(screen.getByRole('button', { name: 'Urgent' }));
     await waitFor(() => expect(rowLabels()).toHaveLength(2));
@@ -433,9 +489,9 @@ describe('History: what the list is narrowed to', () => {
     expect(screen.queryByTestId('history-filter-line')).not.toBeOnTheScreen();
 
     await fireEvent.press(screen.getByRole('button', { name: 'Dadi' }));
-    await waitFor(() => expect(screen.getByTestId('history-filter-line')).toHaveTextContent('Only Dadi'));
+    await waitFor(() => expect(screen.getByTestId('history-filter-line')).toHaveTextContent('Showing check-ins for Dadi'));
     await fireEvent.press(screen.getByRole('button', { name: 'Urgent' }));
-    await waitFor(() => expect(screen.getByTestId('history-filter-line')).toHaveTextContent('Only Dadi: Urgent'));
+    await waitFor(() => expect(screen.getByTestId('history-filter-line')).toHaveTextContent('Showing check-ins for Dadi with the result “Urgent”'));
 
     await fireEvent.press(screen.getByRole('button', { name: 'Show all' }));
     await waitFor(() => expect(rowLabels()).toHaveLength(2));
@@ -450,8 +506,8 @@ describe('History: what the list is narrowed to', () => {
 
     await fireEvent.press(screen.getByRole('button', { name: 'Urgent' }));
 
-    expect(await screen.findByText('Nothing matches this choice')).toBeOnTheScreen();
-    expect(screen.getByTestId('history-filter-line')).toHaveTextContent('Only Papa: Urgent');
+    expect(await screen.findByText('No check-ins like that')).toBeOnTheScreen();
+    expect(screen.getByTestId('history-filter-line')).toHaveTextContent('Showing check-ins for Papa with the result “Urgent”');
     expect(screen.queryByText('No check-ins yet.')).not.toBeOnTheScreen();
     await fireEvent.press(screen.getByRole('button', { name: 'Show all' }));
     await waitFor(() => expect(rowLabels()).toHaveLength(2));
@@ -580,6 +636,76 @@ describe('History: reading again on return', () => {
     await fireEvent.press(screen.getByRole('button', { name: 'Try again' }));
     await waitFor(() => expect(rowLabels()).toHaveLength(1));
     expect(screen.queryByText('Your check-ins could not be loaded.')).not.toBeOnTheScreen();
+  });
+});
+
+describe('History: a read that fails once there is a list', () => {
+  const FAILED = 'Your check-ins could not be loaded.';
+  beforeEach(async () => {
+    await checkin('papa', 1, 'green');
+    await checkin('dadi', 2, 'red');
+  });
+
+  it('never leaves the old rows under a new choice, and reads that choice on Try again', async () => {
+    await openHistory('/history?memberId=papa');
+    await screen.findAllByTestId('history-row');
+    const broken = jest.spyOn(db, 'all').mockRejectedValue(new Error('disk error'));
+
+    await fireEvent.press(screen.getByRole('button', { name: 'Everyone' }));
+    await fireEvent.press(screen.getByRole('button', { name: 'Urgent' }));
+
+    expect(await screen.findByText(FAILED)).toBeOnTheScreen();
+    expect(screen.getByRole('button', { name: 'Urgent' })).toBeSelected();
+    expect(rowLabels()).toEqual([]);
+    expect(screen.getByTestId('history-filter-line')).toHaveTextContent('Showing check-ins with the result “Urgent”');
+    expect(screen.queryByText('No check-ins like that')).not.toBeOnTheScreen();
+    expect(screen.queryByRole('button', { name: 'Share with your doctor' })).not.toBeOnTheScreen();
+
+    broken.mockRestore();
+    await fireEvent.press(screen.getByRole('button', { name: 'Try again' }));
+
+    await waitFor(() => expect(rowLabels()).toHaveLength(1));
+    expect(rowLabels()[0]).toMatch(/^Dadi, Urgent/);
+    expect(screen.queryByText(FAILED)).not.toBeOnTheScreen();
+  });
+
+  it('keeps the list and says so when only reading it again failed', async () => {
+    await openHistory();
+    await screen.findAllByTestId('history-row');
+    jest.spyOn(db, 'all').mockRejectedValue(new Error('disk error'));
+
+    await fireEvent.press(screen.getByRole('tab', { name: 'Family' }));
+    await fireEvent.press(screen.getByRole('tab', { name: 'History' }));
+
+    expect(await screen.findByText(FAILED)).toBeOnTheScreen();
+    expect(rowLabels()).toHaveLength(2);
+  });
+
+  it('takes a deleted check-in off the list even when the list cannot be read again', async () => {
+    await openHistory();
+    await fireEvent((await screen.findAllByTestId('history-row'))[0], 'longPress');
+    await fireEvent.changeText(screen.getByLabelText('Type DELETE to confirm'), 'DELETE');
+    jest.spyOn(db, 'all').mockRejectedValue(new Error('disk error'));
+
+    await fireEvent.press(screen.getByRole('button', { name: 'Delete' }));
+
+    expect(await screen.findByText(FAILED)).toBeOnTheScreen();
+    expect(rowLabels()).toHaveLength(1);
+    expect(rowLabels()[0]).toMatch(/^Dadi/);
+  });
+
+  it('moves the rows only to close the gap of a deleted one, and then holds them still again', async () => {
+    const moving = () => screen.getByTestId('history-list').props.itemLayoutAnimation !== undefined;
+    await openHistory();
+    await fireEvent((await screen.findAllByTestId('history-row'))[0], 'longPress');
+    await fireEvent.changeText(screen.getByLabelText('Type DELETE to confirm'), 'DELETE');
+    expect(moving()).toBe(false);
+
+    await fireEvent.press(screen.getByRole('button', { name: 'Delete' }));
+
+    await waitFor(() => expect(rowLabels()).toHaveLength(1));
+    expect(moving()).toBe(true);
+    await waitFor(() => expect(moving()).toBe(false));
   });
 });
 

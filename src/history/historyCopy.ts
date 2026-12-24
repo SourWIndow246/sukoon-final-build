@@ -13,13 +13,26 @@ export const everyone = (lang: Lang) => say(lang, 'Everyone', 'सब लोग'
 export const allLights = (lang: Lang) => say(lang, 'All', 'सब', 'Sab');
 export const showAll = (lang: Lang) => say(lang, 'Show all', 'सब दिखाएँ', 'Sab dikhayein');
 
-/** What the list is narrowed to, said in words above it. Null when it is not narrowed. */
+/** What the list is narrowed to, said in words above it: about the list, never about how someone is now. Null when it is not narrowed. */
 export function filterLine(name: string | null, light: string | null, lang: Lang): string | null {
   if (name !== null && light !== null) {
-    return say(lang, `Only ${name}: ${light}`, `सिर्फ़ ${name}: ${light}`, `Sirf ${name}: ${light}`);
+    return say(
+      lang,
+      `Showing check-ins for ${name} with the result “${light}”`,
+      `दिखा रहे हैं: ${name} की बातचीत, नतीजा “${light}”`,
+      `Dikha rahe hain: ${name} ki baatcheet, nateeja “${light}”`,
+    );
   }
-  const only = name ?? light;
-  return only === null ? null : say(lang, `Only ${only}`, `सिर्फ़ ${only}`, `Sirf ${only}`);
+  if (name !== null) {
+    return say(lang, `Showing check-ins for ${name}`, `दिखा रहे हैं: ${name} की बातचीत`, `Dikha rahe hain: ${name} ki baatcheet`);
+  }
+  if (light === null) return null;
+  return say(
+    lang,
+    `Showing check-ins with the result “${light}”`,
+    `दिखा रहे हैं: वे बातचीत जिनका नतीजा “${light}” था`,
+    `Dikha rahe hain: woh baatcheet jinka nateeja “${light}” tha`,
+  );
 }
 
 export const noneYet = (lang: Lang) => say(lang, 'No check-ins yet.', 'अभी कोई बातचीत नहीं हुई।', 'Abhi koi baatcheet nahi hui.');
@@ -28,7 +41,7 @@ export const noneYetHint = (lang: Lang) =>
 export const startChat = (lang: Lang) => say(lang, 'Start a care chat', 'बातचीत शुरू करें', 'Baatcheet shuru karein');
 
 export const nothingMatches = (lang: Lang) =>
-  say(lang, 'Nothing matches this choice', 'इस चुनाव में कुछ नहीं मिला', 'Is choice mein kuch nahi mila');
+  say(lang, 'No check-ins like that', 'ऐसी कोई बातचीत नहीं मिली', 'Aisi koi baatcheet nahi mili');
 export const nothingMatchesHint = (lang: Lang) =>
   say(lang, 'Your other check-ins are still here.', 'बाकी सारी बातचीत यहीं है।', 'Baaki saari baatcheet yahin hai.');
 

@@ -37,6 +37,14 @@ describe('History copy', () => {
     for (const lang of LANGS) expect(Object.values(lines(lang)).join(' ')).not.toMatch(/जाँच|jaanch/i);
   });
 
+  it('speaks of the list, not of how the person is now', () => {
+    expect(copy.filterLine('Papa', 'Urgent', 'English')).toBe('Showing check-ins for Papa with the result “Urgent”');
+    expect(copy.filterLine('पापा', 'तुरंत मदद की ज़रूरत', 'Hindi')).toBe('दिखा रहे हैं: पापा की बातचीत, नतीजा “तुरंत मदद की ज़रूरत”');
+    expect(copy.filterLine('Papa', null, 'Hinglish')).toBe('Dikha rahe hain: Papa ki baatcheet');
+    // चुनाव is an election to most readers.
+    expect(copy.nothingMatches('Hindi')).not.toContain('चुनाव');
+  });
+
   it('says nothing about a filter when there is none', () => {
     for (const lang of LANGS) expect(copy.filterLine(null, null, lang)).toBeNull();
   });

@@ -53,6 +53,7 @@ export const HistoryRow = memo(function HistoryRow({ item, now, lang, bend, last
     word,
     complaint,
     formatDate(started, lang),
+    formatTime(started),
     timeAgo(started, now, lang),
     kindSpoken(checkin.practice, lang),
     doctor,
