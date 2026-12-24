@@ -49,7 +49,7 @@ export function TreeList({ members, selfId, traced, lang, words, onPerson, heade
           <Text variant="title" accessibilityRole="header" style={styles.headingText}>{section.title}</Text>
         </View>
       )}
-      renderItem={({ item, index }) => (
+      renderItem={({ item, index, section }) => (
         <PersonRow
           member={item}
           about={aboutLine(item, item.id === selfId, lang)}
@@ -58,6 +58,7 @@ export function TreeList({ members, selfId, traced, lang, words, onPerson, heade
           mark={traced === null ? undefined : traced.has.has(item.id) ? 'has' : traced.family.has(item.id) ? 'family' : undefined}
           condition={traced === null ? '' : conditionLabel(traced.condition, lang)}
           first={index === 0}
+          last={index === section.data.length - 1}
           words={words}
           onPerson={onPerson}
         />
@@ -74,13 +75,14 @@ type PersonRowProps = {
   mark?: 'has' | 'family';
   condition: string;
   first: boolean;
+  last: boolean;
   words: TreeCopy;
   onPerson: (id: string) => void;
 };
 
 const FACE = tokens.touch + tokens.space[3];
 
-const PersonRow = memo(function PersonRow({ member, about, facts, isYou, mark, condition, first, words, onPerson }: PersonRowProps) {
+const PersonRow = memo(function PersonRow({ member, about, facts, isYou, mark, condition, first, last, words, onPerson }: PersonRowProps) {
   const { c, icon, largeText } = useTheme();
   const ring: LeafRing = mark ?? (isYou ? 'you' : 'none');
   const said = mark === undefined ? null : `${condition}: ${mark === 'has' ? words.hasIt : words.inFamily}`;
@@ -90,7 +92,12 @@ const PersonRow = memo(function PersonRow({ member, about, facts, isYou, mark, c
       accessibilityHint={words.personHint}
       accessibilityRole="button"
       onPress={() => onPerson(member.id)}
-      style={[styles.row, !first && { borderTopColor: c.line, borderTopWidth: tokens.border.hair }]}
+      style={[
+        styles.row,
+        { backgroundColor: c.surface },
+        first ? styles.first : { borderTopColor: c.line, borderTopWidth: tokens.border.hair },
+        last && styles.last,
+      ]}
       testID={`tree-row-${member.id}`}
     >
       <LeafAvatar face={member.face} age={member.age} size={FACE} ring={ring} />
@@ -119,9 +126,13 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: tokens.space[3],
     minHeight: tokens.touch,
-    marginHorizontal: tokens.space[3],
+    marginHorizontal: tokens.space[2],
+    paddingHorizontal: tokens.space[2],
     paddingVertical: tokens.space[2],
   },
+  // The people of one generation share one leaf-cornered panel.
+  first: { borderTopLeftRadius: tokens.leaf.card.big, borderTopRightRadius: tokens.leaf.card.small },
+  last: { borderBottomRightRadius: tokens.leaf.card.big, borderBottomLeftRadius: tokens.leaf.card.small },
   words: { flex: 1, gap: tokens.space[0] / 2 },
   tag: {
     alignSelf: 'flex-start',

@@ -1,5 +1,5 @@
 import { banyanLayout } from '../../src/family/banyan';
-import { linesFor, nodeSize, plateLine } from '../../src/family/size';
+import { linesFor, nameOnly, nodeSize, plateLine, wordWidth } from '../../src/family/size';
 import { tokens } from '../../src/theme/tokens';
 import { member } from '../db/fixtures';
 import { apart, overlaps } from './banyan/checks';
@@ -21,7 +21,26 @@ test('short names keep the tree close together; a long one gives everybody a sec
   expect(small.nameLines).toBe(1);
   expect(long.nameLines).toBe(2);
   expect(long.cellHeight - small.cellHeight).toBe(tokens.type.bodyStrong.lineHeight);
-  expect(long.cellWidth).toBe(small.cellWidth);
+});
+
+test('one long word makes every place wide enough for it, up to a point', () => {
+  const small = nodeSize(short, null, 'English', plain);
+  const size = (name: string) => nodeSize([...short, member({ id: 'c', name, relation: 'Nani' })], null, 'English', plain);
+  const { fontSize } = tokens.type.bodyStrong;
+  const long = size('Lakshmi Venkataraman');
+  expect(long.cellWidth).toBeGreaterThan(small.cellWidth);
+  expect(wordWidth('Lakshmi Venkataraman', fontSize)).toBeLessThanOrEqual(long.cellWidth);
+  expect(size('Savitri Devi').cellWidth).toBe(small.cellWidth);
+  expect(size('W'.repeat(40)).cellWidth).toBeLessThanOrEqual(small.cellWidth * 1.25);
+});
+
+test('a name on its own gets bigger, but never wider than its plate', () => {
+  const size = nodeSize([...short, member({ id: 'c', name: 'Lakshmi Venkataraman', relation: 'Nani' })], null, 'English', plain);
+  const { fontSize } = tokens.type.bodyStrong;
+  expect(nameOnly('Papa', size, fontSize)).toBe(1.25);
+  const long = nameOnly('Lakshmi Venkataraman', size, fontSize);
+  expect(long).toBeGreaterThanOrEqual(1);
+  expect(wordWidth('Lakshmi Venkataraman', fontSize) * long).toBeLessThanOrEqual(size.cellWidth);
 });
 
 test('places grow with the text, and stop growing', () => {

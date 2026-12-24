@@ -20,6 +20,10 @@ const PLATE_SIDE = 5;
 /** The most the places grow with the text. */
 const GROWS_TO = 1.7;
 const MOST_LINES = 2;
+/** How much wider the places get for a name with one very long word in it. */
+const WIDER = 1.25;
+/** With only a name to show, it can be bigger. */
+const NAME_ONLY = 1.25;
 
 export type NodeSize = TreeSize & {
   /** Width of the leaf the face is on. */
@@ -34,13 +38,29 @@ export type NodeSize = TreeSize & {
   fontLimit: number;
 };
 
+// About how wide a letter is, for a font size of 1. Hindi letters are wider, but fewer.
+const letterOf = (text: string, latin: number) => (/[ऀ-ॿ]/.test(text) ? 0.62 : latin);
+const NAME_LETTER = 0.54;
+const ABOUT_LETTER = 0.5;
+/** Vowel signs and joiners are drawn on the letter before them. */
+const lettersIn = (word: string) => word.replace(/[\u0900-\u0903\u093A-\u094F\u0962\u0963\u200C\u200D]/g, '').length;
+
+/** About how wide the longest word of a name is: a plate narrower than that would break the word. */
+export function wordWidth(name: string, fontSize: number): number {
+  return Math.max(0, ...name.trim().split(/\s+/).map(lettersIn)) * fontSize * letterOf(name, NAME_LETTER);
+}
+
+/** How much bigger a name can be when it is alone on its plate. */
+export function nameOnly(name: string, { cellWidth, fontLimit }: Pick<NodeSize, 'cellWidth' | 'fontLimit'>, fontSize: number): number {
+  return Math.min(NAME_ONLY, Math.max(1, (cellWidth - PLATE_SIDE * 2) / Math.max(1, wordWidth(name, fontSize * fontLimit))));
+}
+
 /** How many lines a text takes where `room` letters fit on one, breaking between words. */
 export function linesFor(text: string, room: number): number {
   let lines = 1;
   let used = 0;
   for (const word of text.trim().split(/\s+/)) {
-    // Vowel signs and joiners are drawn on the letter before them.
-    const length = word.replace(/[\u0900-\u0903\u093A-\u094F\u0962\u0963\u200C\u200D]/g, '').length;
+    const length = lettersIn(word);
     if (used > 0 && used + 1 + length > room) {
       lines++;
       used = 0;
@@ -70,15 +90,15 @@ export function nodeSize(
   const typeGrew = easyReading ? tokens.type.scale.extraLarge : 1;
   const k = Math.min(Math.max(1, fontScale) * typeGrew, GROWS_TO);
   const fontLimit = Math.max(1, k / typeGrew);
-  const cellWidth = Math.round(CELL * k);
+  const longest = Math.max(0, ...members.map((m) => wordWidth(m.name, t.bodyStrong.fontSize * fontLimit)));
+  const cellWidth = Math.round(Math.min(Math.max(CELL * k, longest + PLATE_SIDE * 2 + 1), CELL * k * WIDER));
   const leaf = Math.round(LEAF * k);
 
-  // About how wide a letter is, for a font size of 1. Hindi letters are wider, but fewer.
   const room = (fontSize: number, letter: number) => Math.floor((cellWidth - PLATE_SIDE * 2) / (fontSize * fontLimit * letter));
   const most = (texts: string[], fontSize: number, letter: number) =>
-    Math.min(MOST_LINES, Math.max(1, ...texts.map((text) => linesFor(text, room(fontSize, /[ऀ-ॿ]/.test(text) ? 0.62 : letter)))));
-  const nameLines = most(members.map((m) => m.name), t.bodyStrong.fontSize, 0.54);
-  const aboutLines = most(members.map((m) => plateLine(m, m.id === selfId, lang)), t.caption.fontSize, 0.5);
+    Math.min(MOST_LINES, Math.max(1, ...texts.map((text) => linesFor(text, room(fontSize, letterOf(text, letter))))));
+  const nameLines = most(members.map((m) => m.name), t.bodyStrong.fontSize, NAME_LETTER);
+  const aboutLines = most(members.map((m) => plateLine(m, m.id === selfId, lang)), t.caption.fontSize, ABOUT_LETTER);
 
   // Hindi, and big text, leave the line height to the font, which is a little taller.
   const airy = lang === 'Hindi' || fontScale > 1 ? 1.12 : 1;

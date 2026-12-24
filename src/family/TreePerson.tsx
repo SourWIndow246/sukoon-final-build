@@ -11,7 +11,7 @@ import { useTimingTo } from '../ui/motion';
 import { PressableScale } from '../ui/PressableScale';
 import { Text } from '../ui/Text';
 import type { Detail } from './banyan';
-import type { NodeSize } from './size';
+import { nameOnly, type NodeSize } from './size';
 import { Fine } from './TreeSquares';
 
 /** What the condition being shown has to do with this person. */
@@ -39,8 +39,6 @@ type TreePersonProps = {
 
 const DIM = 0.32;
 const BADGE = 26;
-/** With only a name to show, it can be bigger. */
-const NAME_ONLY = 1.25;
 
 /**
  * One person on the tree: their face on a leaf with their name under it. Pressed, it goes down like a
@@ -97,7 +95,7 @@ export const TreePerson = memo(function TreePerson({
               variant="label"
               maxFontSizeMultiplier={size.fontLimit}
               numberOfLines={detail === 'full' ? size.nameLines : 2}
-              style={[styles.centred, detail === 'name' && { fontSize: name.fontSize * NAME_ONLY, lineHeight: name.lineHeight }]}
+              style={[styles.centred, detail === 'name' && { fontSize: name.fontSize * nameOnly(member.name, size, name.fontSize), lineHeight: name.lineHeight }]}
             >
               {member.name}
             </Text>

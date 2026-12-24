@@ -71,7 +71,7 @@ export function FamilyScreen({ inTabs = false }: { inTabs?: boolean }) {
   const toast = useToast();
   const lang = useLang();
   const words = useMemo(() => treeCopy(lang), [lang]);
-  const { c, largeText } = useTheme();
+  const { c, largeText, easyReading } = useTheme();
   const { width } = useWindowDimensions();
   const params = useLocalSearchParams<{ focus?: string | string[]; trace?: string | string[] }>();
   const asked = one(params.focus);
@@ -175,8 +175,13 @@ export function FamilyScreen({ inTabs = false }: { inTabs?: boolean }) {
 
   // Room for what lies over the tree. The panel is below it, so only the switch and the buttons do.
   const insets = useMemo(
-    () => ({ top: tokens.touch + tokens.space[4], bottom: CONTROLS_ROOM + (hasPanel ? tokens.space[1] : tokens.space[4]), side: tokens.space[2] }),
-    [hasPanel],
+    () => {
+      const taller = easyReading ? tokens.space[1] : 0;
+      // The hill at the top of the panel comes up over the foot of the tree.
+      const foot = hasPanel ? HILL + tokens.space[0] : tokens.space[4];
+      return { top: tokens.touch + taller + tokens.space[4], bottom: CONTROLS_ROOM + taller + foot, side: tokens.space[2] };
+    },
+    [hasPanel, easyReading],
   );
 
   return (
@@ -209,7 +214,7 @@ export function FamilyScreen({ inTabs = false }: { inTabs?: boolean }) {
             <View style={styles.listTop}>
               {heading}
               <View style={styles.listSwitch}>{toggle}</View>
-              {conditionStrip}
+              {conditionStrip === null ? null : <View style={[styles.listPanel, { backgroundColor: c.surface }]}>{conditionStrip}</View>}
               {help === null || members.length === 1 ? null : <Text style={styles.help}>{help}</Text>}
             </View>
           }
@@ -387,6 +392,7 @@ const styles = StyleSheet.create({
   stage: { flex: 1 },
   overSwitch: { position: 'absolute', top: tokens.space[0], left: tokens.space[3] },
   listTop: { gap: tokens.space[2] },
+  listPanel: { marginHorizontal: tokens.space[2], paddingVertical: tokens.space[2], overflow: 'hidden', ...leafCorner('card') },
   listSwitch: { paddingHorizontal: tokens.space[3] },
   panel: { paddingTop: tokens.space[1], gap: tokens.space[2] },
   hill: { position: 'absolute', top: 1 - HILL, left: 0 },

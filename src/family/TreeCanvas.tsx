@@ -14,11 +14,11 @@ import { PressableScale } from '../ui/PressableScale';
 import { Text } from '../ui/Text';
 import { useReduceMotion } from '../ui/useReduceMotion';
 import { banyanLayout, describe, relativesOf, visibleNodes, type Box, type TreeLayout } from './banyan';
-import { fitScale, focusOn, lookAt, opening, READABLE, seen, wholeTree, type Insets, type Size } from './camera';
+import { fitScale, focusOn, lookAt, minScale, opening, READABLE, seen, wholeTree, type Insets, type Size } from './camera';
 import { boxOfDrawn } from './drawn';
 import { aboutLine, healthSentences, linkSentences, treePeople, type Traced } from './facts';
 import { nodeSize, plateLine } from './size';
-import { areaOf, leavesOf, MARGIN, sapOf, spanOf, woodOf, type LeafLook } from './treeArt';
+import { areaOf, groundOf, leavesOf, sapOf, spanOf, wholeOf, woodOf, type LeafLook } from './treeArt';
 import type { TreeCopy } from './treeCopy';
 import { TreePerson, type Mark } from './TreePerson';
 import { Rising, TreeSquares } from './TreeSquares';
@@ -34,8 +34,8 @@ const DOUBLE_TAP_APART = tokens.touch;
 const REACH = 40;
 /** How dark the wood of everyone else goes. */
 const DIM_WOOD = 0.35;
-/** The ground carries on this far past the picture, in tree units. */
-const BEYOND = 6000;
+/** The words over people who are not linked stay readable down to this size of the tree. */
+const SHELF_WORDS = 0.4;
 
 const AGE_TONE = { child: 'leafChild', adult: 'leafAdult', elder: 'leafElder' } as const;
 
@@ -66,7 +66,7 @@ function useTree(members: Member[], selfId: string | null, lang: Lang) {
     const people = treePeople(members);
     const size = nodeSize(members, selfId, lang, { t, fontScale, easyReading });
     const layout = banyanLayout(people, size, { rootId: selfId ?? undefined });
-    return { people, size, layout, area: areaOf(layout), wood: woodOf(layout, size.faceY), content: { width: layout.width, height: layout.height } };
+    return { people, size, layout, whole: wholeOf(layout), area: areaOf(layout), wood: woodOf(layout, size.faceY), ground: groundOf(layout), content: { width: layout.width, height: layout.height } };
   }, [members, selfId, lang, t, fontScale, easyReading]);
 }
 
@@ -101,7 +101,7 @@ export function TreeCanvas({
   const { c } = useTheme();
   const reduced = useReduceMotion();
   const focusId = focus?.id ?? null;
-  const { people, size, layout, area, wood, content } = useTree(members, selfId, lang);
+  const { people, size, layout, whole, area, wood, ground, content } = useTree(members, selfId, lang);
   const byId = useMemo(() => new Map(members.map((m) => [m.id, m])), [members]);
 
   /** You or the one asked for, with parents, partner, brothers, sisters and children round them if they fit. */
@@ -121,7 +121,7 @@ export function TreeCanvas({
     return fitScale(box, view, insets) >= READABLE ? wholeTree(box, view, insets) : lookAt(at, READABLE, box, view, insets);
   };
 
-  const camera = useTreeCamera({ content, box: layout.bounds, area, insets, start });
+  const camera = useTreeCamera({ content, box: whole, area, insets, start });
   const { x, y, scale, view, drawn, flyTo, now } = camera;
 
   // ---- growing ----
@@ -244,6 +244,10 @@ export function TreeCanvas({
     transform: [{ translateX: x.get() }, { translateY: y.get() }, { scale: scale.get() }],
   }));
 
+  // The ground carries on past the picture, as far as can be seen from the farthest away, and a pull more.
+  const beyond = (2 * Math.max(view.width, view.height)) / minScale(whole, view, insets);
+  const shelfWords = useAnimatedStyle(() => ({ transform: [{ scale: 1 / Math.min(Math.max(scale.get(), SHELF_WORDS), 1) }] }));
+
   const findMe = () => {
     const face = faceOf(layout, size.faceY, selfId);
     if (!face) onNoSelf();
@@ -260,23 +264,29 @@ export function TreeCanvas({
             style={[styles.tree, { width: Math.max(layout.width, 1), height: Math.max(layout.height, 1) }, place]}
             testID="tree"
           >
+            <View accessibilityElementsHidden importantForAccessibility="no-hide-descendants" pointerEvents="none" style={styles.layer}>
+              <View
+                style={{
+                  position: 'absolute', left: area.x - beyond, top: layout.height, width: area.width + beyond * 2, height: beyond, backgroundColor: c.foliage2,
+                }}
+              />
+              <TreeSquares pieces={ground} drawn={drawn} />
+            </View>
+            {/* As big as what is in it: Android cuts a see-through layer off at its own edges. */}
             <Animated.View
               accessibilityElementsHidden
               importantForAccessibility="no-hide-descendants"
               needsOffscreenAlphaCompositing={bright !== null}
               pointerEvents="none"
-              style={[styles.layer, quietStyle]}
+              style={[{ position: 'absolute', left: area.x, top: area.y, width: area.width, height: area.height }, quietStyle]}
               testID="tree-wood"
             >
-              <View
-                style={{
-                  position: 'absolute', left: area.x - BEYOND, top: layout.height, width: area.width + BEYOND * 2, height: BEYOND, backgroundColor: c.foliage2,
-                }}
-              />
-              <Rising area={area} line={grown}>
-                <TreeSquares pieces={wood} drawn={drawn} />
-              </Rising>
-              {leaves ? <TreeSquares pieces={leaves.all} drawn={drawn} /> : null}
+              <View style={{ position: 'absolute', left: -area.x, top: -area.y }}>
+                <Rising area={area} line={grown}>
+                  <TreeSquares pieces={wood} drawn={drawn} />
+                </Rising>
+                {leaves ? <TreeSquares pieces={leaves.all} drawn={drawn} /> : null}
+              </View>
             </Animated.View>
             <View accessibilityElementsHidden importantForAccessibility="no-hide-descendants" pointerEvents="none" style={styles.layer}>
               {brightWood ? <TreeSquares pieces={brightWood} drawn={drawn} /> : null}
@@ -311,9 +321,12 @@ export function TreeCanvas({
               );
             })}
             {layout.shelf ? (
-              <View pointerEvents="none" style={[styles.shelf, { left: layout.shelf.box.x, top: layout.height + tokens.space[1], width: Math.max(layout.shelf.box.width, 160) }]}>
-                <Text variant="label" maxFontSizeMultiplier={size.fontLimit}>{words.notLinked}</Text>
-              </View>
+              <Animated.View
+                pointerEvents="none"
+                style={[styles.shelf, { left: layout.shelf.box.x + layout.shelf.box.width - SHELF_ROOM, top: layout.height + tokens.space[1] }, shelfWords]}
+              >
+                <Text variant="label" maxFontSizeMultiplier={size.fontLimit} style={styles.shelfWords}>{words.notLinked}</Text>
+              </Animated.View>
             ) : null}
           </Animated.View>
           {selfId !== null && (drawn.level === 'leaf' || drawn.level === 'face') ? (
@@ -330,6 +343,9 @@ export function TreeCanvas({
     </View>
   );
 }
+
+/** Room for "Not linked yet", from the right edge of the branch it is about. */
+const SHELF_ROOM = 320;
 
 /** Room under the tree for the buttons, inside `insets.bottom`. */
 export const CONTROLS_ROOM = tokens.touch + tokens.space[2];
@@ -394,7 +410,9 @@ const styles = StyleSheet.create({
   window: { flex: 1, overflow: 'hidden' },
   tree: { position: 'absolute', left: 0, top: 0, transformOrigin: 'top left' },
   layer: { position: 'absolute', left: 0, top: 0 },
-  shelf: { position: 'absolute' },
+  // It gets bigger as the tree gets smaller, towards the family and never out of the window.
+  shelf: { position: 'absolute', width: SHELF_ROOM, transformOrigin: 'top right' },
+  shelfWords: { textAlign: 'right' },
   here: { position: 'absolute', left: 0, top: 0, width: 0, height: 0 },
   flag: {
     position: 'absolute',

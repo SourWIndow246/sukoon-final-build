@@ -32,6 +32,13 @@ export type Piece = {
   faint?: boolean;
 };
 
+/** A colour part of the way to another, as one solid colour: see-through paint would show where two squares lap. */
+export function mixed(colour: string, into: string, share: number): string {
+  const parts = (hex: string) => [1, 3, 5].map((at) => parseInt(hex.slice(at, at + 2), 16));
+  const [a, b] = [parts(colour), parts(into)];
+  return `#${a.map((n, i) => Math.round(n * share + b[i] * (1 - share)).toString(16).padStart(2, '0')).join('')}`;
+}
+
 /** Empty space round the family that belongs to the picture: hanging roots at the sides, ground below. */
 export const MARGIN = { side: 72, top: 24, ground: 56 };
 
@@ -42,6 +49,18 @@ export function areaOf(layout: Pick<TreeLayout, 'width' | 'height'>): Box {
     width: layout.width + MARGIN.side * 2,
     height: layout.height + MARGIN.top + MARGIN.ground,
   };
+}
+
+/** Up to this many times as wide as the family alone, the branch of people not linked yet is shown with it. */
+const WITH_SHELF = 1.6;
+
+/** What "the whole tree" shows: everybody, unless a long branch of unlinked people would make the family tiny. */
+export function wholeOf({ bounds, shelf }: Pick<TreeLayout, 'bounds' | 'shelf'>): Box {
+  if (shelf === null) return bounds;
+  const [x, y] = [Math.min(bounds.x, shelf.box.x), Math.min(bounds.y, shelf.box.y)];
+  const width = Math.max(bounds.x + bounds.width, shelf.box.x + shelf.box.width) - x;
+  const height = Math.max(bounds.y + bounds.height, shelf.box.y + shelf.box.height) - y;
+  return width <= bounds.width * WITH_SHELF ? { x, y, width, height } : bounds;
 }
 
 const touch = (a: Box, b: Box) => a.x < b.x + b.width && a.x + a.width > b.x && a.y < b.y + b.height && a.y + a.height > b.y;
@@ -101,7 +120,7 @@ export function woodOf(layout: TreeLayout, faceY: number, only?: { limbs: Readon
   const limbs = whole ? layout.limbs : layout.limbs.filter((l) => only.limbs.has(l.key));
   const couples = whole ? layout.couples : layout.couples.filter((c) => only.couples.has(c.key));
 
-  if (whole) pieces.push(ground(layout), ...hangingRoots(layout, k));
+  if (whole) pieces.push(...hangingRoots(layout, k));
 
   const gaps = whole ? crossing(layout) : new Set<string>();
   const families = [...new Set(limbs.map((l) => l.family))];
@@ -180,7 +199,7 @@ function hangingRoots(layout: TreeLayout, k: number): Piece[] {
 }
 
 /** The low rise the trunks stand on. Beyond the picture the screen carries on in the same colour. */
-function ground(layout: TreeLayout): Piece {
+export function groundOf(layout: TreeLayout): Piece[] {
   const { x: left, width } = areaOf(layout);
   const [right, y] = [left + width, layout.height];
   const waves = Math.max(1, Math.round(width / 420));
@@ -188,7 +207,7 @@ function ground(layout: TreeLayout): Piece {
   let d = `M${left} ${y}`;
   for (let i = 0; i < waves; i++) d += `c${step * 0.3} -9 ${step * 0.7} -9 ${step} 0`;
   d += `V${y + MARGIN.ground}H${left}Z`;
-  return { d, box: { x: left, y: y - 9, width: right - left, height: MARGIN.ground + 9 }, tone: 'foliage2' };
+  return [{ d, box: { x: left, y: y - 9, width: right - left, height: MARGIN.ground + 9 }, tone: 'foliage2' }];
 }
 
 /** The lit line of a condition: full where it is noted for the person, dots where it is in their family. */

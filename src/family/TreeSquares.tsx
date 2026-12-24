@@ -7,7 +7,7 @@ import { useTheme } from '../theme/ThemeProvider';
 import type { Palette } from '../theme/tokens';
 import type { Box } from './banyan';
 import { squaresOf, type Drawn, type Square } from './drawn';
-import { piecesIn, type Piece, type Tone } from './treeArt';
+import { mixed, piecesIn, type Piece } from './treeArt';
 
 /** An Svg is a picture of a fixed size. This draws it finer than its place, so it stays sharp when the tree is made bigger. */
 export function Fine({ width, height, raster, children }: { width: number; height: number; raster: number; children: (scale: number) => ReactNode }) {
@@ -19,7 +19,11 @@ export function Fine({ width, height, raster, children }: { width: number; heigh
 }
 
 const FAINT = 0.6;
-const colourOf = (tone: Tone, c: Palette) => (tone === 'gap' ? c.bg : c[tone]);
+const colourOf = ({ tone, faint }: Piece, c: Palette) => {
+  if (tone === 'gap') return c.bg;
+  // A groove is seen on the trunk, a hanging root in front of the page.
+  return faint ? mixed(c[tone], tone === 'barkShade' ? c.bark : c.bg, FAINT) : c[tone];
+};
 
 const OneSquare = memo(function OneSquare({ square, pieces, raster }: { square: Square; pieces: readonly Piece[]; raster: number }) {
   const { c } = useTheme();
@@ -40,9 +44,8 @@ const OneSquare = memo(function OneSquare({ square, pieces, raster }: { square: 
               <Path
                 key={i}
                 d={piece.d}
-                fill={piece.line === undefined ? colourOf(piece.tone, c) : 'none'}
-                opacity={piece.faint ? FAINT : undefined}
-                stroke={piece.line === undefined ? undefined : colourOf(piece.tone, c)}
+                fill={piece.line === undefined ? colourOf(piece, c) : 'none'}
+                stroke={piece.line === undefined ? undefined : colourOf(piece, c)}
                 strokeWidth={piece.line}
                 strokeLinecap="round"
                 strokeLinejoin="round"
