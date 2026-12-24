@@ -9,7 +9,7 @@ import { LeafAvatar, type LeafRing } from '../ui/art/LeafAvatar';
 import { ForwardIcon, KinIcon } from '../ui/icons';
 import { PressableScale } from '../ui/PressableScale';
 import { Text } from '../ui/Text';
-import { aboutLine, healthSentences, linkSentences, listSections, type Traced } from './facts';
+import { aboutLine, healthSentences, listSections, sentencesFor, type Traced } from './facts';
 import type { TreeCopy } from './treeCopy';
 
 type TreeListProps = {
@@ -29,10 +29,10 @@ type TreeListProps = {
 export function TreeList({ members, selfId, traced, lang, words, onPerson, header, foot }: TreeListProps) {
   const { c } = useTheme();
   const sections = useMemo(() => listSections(members, selfId, lang), [members, selfId, lang]);
-  const lines = useMemo(
-    () => new Map(members.map((m) => [m.id, [...linkSentences(m, members, lang), ...healthSentences(m, lang)].join('\n')])),
-    [members, lang],
-  );
+  const lines = useMemo(() => {
+    const links = sentencesFor(members, lang);
+    return new Map(members.map((m) => [m.id, [...links(m), ...healthSentences(m, lang)].join('\n')]));
+  }, [members, lang]);
 
   return (
     <SectionList

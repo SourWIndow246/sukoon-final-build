@@ -31,10 +31,21 @@ export type Relatives = {
 
 /** Parents, partners, brothers and sisters, and children, for a sentence about one person. */
 export function describe(people: readonly TreePerson[], id: string): Relations {
+  return describer(people)(id);
+}
+
+/** The same for one person after another, reading the family only once: for a sentence about everybody. */
+export function describer(people: readonly TreePerson[]): (id: string) => Relations {
   const links = readLinks(people);
+  const byId = new Map<string, TreePerson>();
+  for (const person of people) if (!byId.has(person.id)) byId.set(person.id, person);
+  return (id) => relationsOf(links, byId, id);
+}
+
+function relationsOf(links: Links, byId: ReadonlyMap<string, TreePerson>, id: string): Relations {
   const me = links.indexOf.get(id);
   if (me === undefined) return { parents: [], partners: [], siblings: [], children: [] };
-  const person = people.find((p) => p.id === id) as TreePerson;
+  const person = byId.get(id) as TreePerson;
   const name = (i: number) => links.ids[i];
   const mine = new Set([...links.birth[me], ...links.step[me]]);
   const order = [...new Set(person.parentIds)].map((p) => links.indexOf.get(p));

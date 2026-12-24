@@ -16,7 +16,7 @@ import { useReduceMotion } from '../ui/useReduceMotion';
 import { banyanLayout, describe, relativesOf, visibleNodes, type Box, type TreeLayout } from './banyan';
 import { fitScale, focusOn, lookAt, minScale, opening, readable, seen, wholeTree, type Insets, type Size } from './camera';
 import { boxOfDrawn } from './drawn';
-import { aboutLine, healthSentences, linkSentences, treePeople, type Traced } from './facts';
+import { aboutLine, healthSentences, sentencesFor, treePeople, type Traced } from './facts';
 import { Hill } from './Hill';
 import { nodeSize, plateLine } from './size';
 import { areaOf, groundOf, leavesOf, sapOf, spanOf, wholeOf, woodOf, type LeafLook } from './treeArt';
@@ -197,13 +197,10 @@ export function TreeCanvas({
     if (drawn.level === 'leaf') return [];
     return visibleNodes(layout, boxOfDrawn(drawn));
   }, [layout, drawn]);
-  const labels = useMemo(
-    () =>
-      new Map(
-        people.map((m) => [m.id, [m.name, aboutLine(m, m.id === selfId, lang), ...linkSentences(m, members, lang), ...healthSentences(m, lang)].join('. ')]),
-      ),
-    [people, members, selfId, lang],
-  );
+  const labels = useMemo(() => {
+    const links = sentencesFor(members, lang);
+    return new Map(people.map((m) => [m.id, [m.name, aboutLine(m, m.id === selfId, lang), ...links(m), ...healthSentences(m, lang)].join('. ')]));
+  }, [people, members, selfId, lang]);
   const leaves = useMemo(() => {
     if (drawn.level !== 'leaf') return null;
     const lookOf = (id: string): LeafLook => ({

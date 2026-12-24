@@ -5,9 +5,9 @@ import { bloodRelativeHistory, familyCondition, FAMILY_FLAGS, unlinkParent } fro
 import { ageText } from '../domain/dateText';
 import type { Lang, Member } from '../domain/types';
 import { conditionLabel, relationLabel } from '../i18n/labels';
-import { describe, trace, type Trace, type TreePerson } from './banyan';
+import { describer, trace, type Relations, type Trace, type TreePerson } from './banyan';
 import { connected, readFamily } from './banyan/family';
-import { treeCopy } from './treeCopy';
+import { treeCopy, type TreeCopy } from './treeCopy';
 
 const known = (raw: readonly string[]) => [...new Set(raw.map(familyCondition).filter((c): c is string => c !== null))];
 /** The family-history conditions this person has. */
@@ -74,9 +74,18 @@ export function aboutLine(m: Member, isYou: boolean, lang: Lang): string {
 
 /** Their links to other people, each as one short sentence. Only what the family has written down. */
 export function linkSentences(m: Member, members: readonly Member[], lang: Lang): string[] {
+  return sentencesFor(members, lang)(m);
+}
+
+/** linkSentences for one person after another: the tree and the list say it about everybody. */
+export function sentencesFor(members: readonly Member[], lang: Lang): (m: Member) => string[] {
   const words = treeCopy(lang);
-  const links = describe(members, m.id);
+  const described = describer(members);
   const nameOf = new Map(members.map((other) => [other.id, other.name]));
+  return (m) => sentencesAbout(m, described(m.id), nameOf, words);
+}
+
+function sentencesAbout(m: Member, links: Relations, nameOf: ReadonlyMap<string, string>, words: TreeCopy): string[] {
   const named = (ids: readonly string[]) => ids.map((id) => nameOf.get(id)).filter((name): name is string => name !== undefined);
   const byKind = (list: { id: string; kind: string }[], kind: string) => named(list.filter((l) => l.kind === kind).map((l) => l.id));
 
