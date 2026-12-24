@@ -6,8 +6,7 @@ import type { Lang, Member } from '../domain/types';
 import { conditionLabel, say, useLang } from '../i18n';
 import { useTheme } from '../theme/ThemeProvider';
 import { leafCorner, tokens } from '../theme/tokens';
-import { LeafAvatar, leafHeight } from './art/LeafAvatar';
-import { AddPersonIcon } from './icons';
+import { LeafAvatar } from './art/LeafAvatar';
 import { useRiseIn } from './motion';
 import { PressableScale } from './PressableScale';
 import { Text } from './Text';
@@ -22,7 +21,6 @@ type FrameProps = {
   testID: string;
   accessibilityLabel: string;
   accessibilityHint?: string;
-  dashed?: boolean;
   onPress: () => void;
   onLongPress?: () => void;
   /** Handed the size to draw at. */
@@ -40,7 +38,6 @@ function TileFrame({
   testID,
   accessibilityLabel,
   accessibilityHint,
-  dashed = false,
   onPress,
   onLongPress,
   picture,
@@ -60,9 +57,7 @@ function TileFrame({
         style={[
           styles.tile,
           largeText && styles.wide,
-          dashed
-            ? { backgroundColor: c.bg, borderColor: c.outline, borderStyle: 'dashed' }
-            : { backgroundColor: c.surface, borderColor: c.surface },
+          { backgroundColor: c.surface, borderColor: c.surface },
         ]}
       >
         {picture(largeText ? SIDE_PICTURE_SIZE : PICTURE_SIZE)}
@@ -147,36 +142,6 @@ function TileWords({ name, line }: { name: string; line: string }) {
   );
 }
 
-type AddTileProps = {
-  label: string;
-  /** What adding someone is for, or that there is no limit. */
-  caption: string;
-  index: number;
-  onPress: () => void;
-};
-
-/** The tile that adds the next family member. Dashed, so it reads as a place waiting to be filled. */
-export function AddTile({ label, caption, index, onPress }: AddTileProps) {
-  const { c, icon } = useTheme();
-
-  return (
-    <TileFrame
-      index={index}
-      testID="add-tile"
-      accessibilityLabel={`${label}, ${caption}`}
-      dashed
-      onPress={onPress}
-      picture={(size) => (
-        <View style={[styles.addPicture, { backgroundColor: c.raised, width: size, height: leafHeight(size) }]}>
-          <AddPersonIcon color={c.accent} size={icon.large} />
-        </View>
-      )}
-    >
-      <TileWords name={label} line={caption} />
-    </TileFrame>
-  );
-}
-
 const styles = StyleSheet.create({
   // Fills its cell in the grid, so tiles in a row are as tall as the tallest.
   slot: { flex: 1 },
@@ -193,5 +158,4 @@ const styles = StyleSheet.create({
   beneath: { alignSelf: 'stretch' },
   beside: { flex: 1 },
   centred: { textAlign: 'center' },
-  addPicture: { alignItems: 'center', justifyContent: 'center', ...leafCorner('card') },
 });

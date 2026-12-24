@@ -4,7 +4,7 @@
 import { StyleSheet } from 'react-native';
 import { render, screen } from '@testing-library/react-native';
 
-import { contrastRatio } from '../../src/domain/contrast';
+import { contrastRatio } from '../theme/contrast';
 import { FamilyHistoryBanner } from '../../src/member/dashboard/FamilyHistoryBanner';
 import { familyHistoryOf } from '../../src/member/dashboard/familyHistory';
 import { ThemeProvider, type ThemeMode } from '../../src/theme/ThemeProvider';

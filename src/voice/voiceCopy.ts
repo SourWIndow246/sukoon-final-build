@@ -64,7 +64,3 @@ export function voiceFailed(lang: Lang): string {
 export function openPhoneSettings(lang: Lang): string {
   return say(lang, 'Open phone settings', 'फ़ोन की सेटिंग खोलें', 'Phone ki setting kholein');
 }
-
-// The same words in English, for the screens that do not pass a language yet. They go once none does.
-export const VOICE = voiceTitle('English');
-export const VOICE_TYPING_NOTE = voiceTypingNote('English');

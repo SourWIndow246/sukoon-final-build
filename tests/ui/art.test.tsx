@@ -6,7 +6,7 @@ import { useEffect, type ReactNode } from 'react';
 import { act, fireEvent, render, screen } from '@testing-library/react-native';
 import { getAnimatedStyle } from 'react-native-reanimated';
 
-import { blendHex, contrastRatio } from '../../src/domain/contrast';
+import { blendHex, contrastRatio } from '../theme/contrast';
 import type { Light } from '../../src/domain/types';
 import { ThemeProvider, useTheme } from '../../src/theme/ThemeProvider';
 import { tokens } from '../../src/theme/tokens';

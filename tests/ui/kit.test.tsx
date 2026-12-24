@@ -11,14 +11,14 @@ import { performAndroidHapticsAsync } from 'expo-haptics';
 import { createGestureController } from 'react-native-gesture-handler/jest-utils';
 import { getAnimatedStyle } from 'react-native-reanimated';
 
-import { contrastRatio } from '../../src/domain/contrast';
+import { contrastRatio } from '../theme/contrast';
 import { LanguageProvider } from '../../src/i18n';
 import { ThemeProvider, type ThemeMode } from '../../src/theme/ThemeProvider';
 import { leafCorner, tokens } from '../../src/theme/tokens';
 import { Button } from '../../src/ui/Button';
 import { Card } from '../../src/ui/Card';
 import { Chip } from '../../src/ui/Chip';
-import { FaceAvatar } from '../../src/ui/FaceAvatar';
+import { LeafAvatar, leafHeight } from '../../src/ui/art/LeafAvatar';
 import { FACES, faceLabel } from '../../src/ui/faces';
 import { HomeIcon } from '../../src/ui/icons';
 import { project, rubberBand } from '../../src/ui/motion';
@@ -1386,7 +1386,7 @@ describe('TagInput', () => {
       </LanguageProvider>,
     );
     expect(screen.getByRole('button', { name: 'Jodein' })).toBeOnTheScreen();
-    expect(screen.getByRole('button', { name: 'Dhool hataein' })).toBeOnTheScreen();
+    expect(screen.getByRole('button', { name: 'Dhool hatayein' })).toBeOnTheScreen();
   });
 
   it('lays out the field and Add button at touch size', async () => {
@@ -1458,16 +1458,16 @@ describe('faces', () => {
   });
 
   it.each([40, 80, 120])('scales cleanly to %i dp', async (size) => {
-    await render(<FaceAvatar face={0} size={size} />);
-    const avatar = screen.getByTestId('face-avatar', { includeHiddenElements: true });
-    expect(avatar).toHaveStyle({ width: size, height: size });
+    await render(<LeafAvatar face={0} size={size} />);
+    const avatar = screen.getByTestId('leaf-avatar', { includeHiddenElements: true });
+    expect(avatar).toHaveStyle({ width: size, height: leafHeight(size) });
   });
 
   it('draws every face without needing a theme', async () => {
     await render(
       <>
         {FACES.map((_, index) => (
-          <FaceAvatar key={index} face={index} size={64} label={faceLabel(index)} />
+          <LeafAvatar key={index} face={index} size={64} label={faceLabel(index)} />
         ))}
       </>,
     );
@@ -1663,9 +1663,7 @@ describe('design-system rules', () => {
         'Button.tsx',
         'Card.tsx',
         'Chip.tsx',
-        'FaceAvatar.tsx',
         'FaceTile.tsx',
-        'ProgressLine.tsx',
         'Rise.tsx',
         'Screen.tsx',
         'Sheet.tsx',

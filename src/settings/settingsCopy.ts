@@ -46,8 +46,6 @@ export const smartChatHint = (lang: Lang) =>
     'आपके अपने शब्दों वाले जवाब समझती है। बातचीत और सेहत की जानकारी Groq नाम की AI सेवा को जाती है। आपकी परिवार सूची के नाम पहले हटा दिए जाते हैं। इंटरनेट चाहिए।',
     'Aapke apne shabdon wale jawab samajhti hai. Baatcheet aur sehat ki jaankari Groq naam ki AI service ko jaati hai. Aapki parivaar list ke naam pehle hata diye jaate hain. Internet chahiye.',
   );
-/** The same in English, for the test that no line about the AI names a service that is switched off. */
-export const SMART_CHAT_HINT = smartChatHint('English');
 export const weather = (lang: Lang) => say(lang, 'Use local weather', 'यहाँ का मौसम देखें', 'Yahan ka mausam dekhein');
 export const weatherHint = (lang: Lang) =>
   say(

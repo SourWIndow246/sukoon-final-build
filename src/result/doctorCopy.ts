@@ -42,8 +42,6 @@ export function doctorSaveFailed(lang: Lang = 'English'): string {
   return pick(lang, "Couldn't save that. Please try again.", 'सेव नहीं हो पाया। फिर से कोशिश करें।', 'Save nahi ho paya. Phir se koshish karein.');
 }
 
-export const DOCTOR_PDF_HEADING = 'What the doctor said';
-
 export const VERDICTS: DoctorVerdict[] = ['agreed', 'more', 'less', 'none'];
 
 export function verdictLabel(verdict: DoctorVerdict, lang: Lang = 'English'): string {

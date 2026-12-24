@@ -6,7 +6,6 @@ import { ThemeProvider } from '../../src/theme/ThemeProvider';
 import { tokens } from '../../src/theme/tokens';
 import { faceParts } from '../../src/ui/art/faceParts';
 import { LeafAvatar, leafHeight } from '../../src/ui/art/LeafAvatar';
-import { FaceAvatar } from '../../src/ui/FaceAvatar';
 import { ageGroupOf, defaultFace, FACES, faceLabel } from '../../src/ui/faces';
 
 const hidden = { includeHiddenElements: true } as const;
@@ -160,17 +159,5 @@ describe('LeafAvatar', () => {
       expect(countNodes(screen.toJSON())).toBeLessThanOrEqual(32);
       await unmount();
     }
-  });
-});
-
-describe('FaceAvatar', () => {
-  it('fits the leaf inside a square, silently', async () => {
-    await render(<FaceAvatar face={2} size={80} />);
-
-    expect(screen.queryByRole('image')).toBeNull();
-    expect(screen.getByTestId('face-avatar', hidden)).toHaveStyle({ width: 80, height: 80 });
-    const { width, height } = screen.getByTestId('leaf-avatar', hidden).props.style;
-    expect(height).toBeCloseTo(80);
-    expect(width).toBeLessThan(80);
   });
 });

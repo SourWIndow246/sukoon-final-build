@@ -9,7 +9,7 @@ import { getAnimatedStyle } from 'react-native-reanimated';
 import { LanguageProvider } from '../../src/i18n';
 import { ThemeProvider } from '../../src/theme/ThemeProvider';
 import { tokens } from '../../src/theme/tokens';
-import { AddTile, FaceTile } from '../../src/ui/FaceTile';
+import { FaceTile } from '../../src/ui/FaceTile';
 import { member } from '../db/fixtures';
 
 let mockReducedMotion = false;
@@ -224,34 +224,5 @@ describe('FaceTile', () => {
       await advance(SETTLE_MS);
       expect(scaleOf(tile)).toBeCloseTo(1, 5);
     });
-  });
-});
-
-describe('AddTile', () => {
-  it('is a button saying what it does and how many places are left', async () => {
-    const onPress = jest.fn();
-    await renderTile(<AddTile label="Add a family member" caption="1 of 5 free places left" index={4} onPress={onPress} />);
-
-    const tile = screen.getByRole('button', { name: 'Add a family member, 1 of 5 free places left' });
-    expect(screen.getByText('Add a family member')).toBeOnTheScreen();
-    expect(screen.getByText('1 of 5 free places left')).toBeOnTheScreen();
-
-    await fireEvent.press(tile);
-    expect(onPress).toHaveBeenCalledTimes(1);
-  });
-
-  it('is outlined with a dashed line, so it reads as a place waiting to be filled', async () => {
-    await renderTile(<AddTile label="Add a family member" caption="1 of 5 free places left" index={0} onPress={jest.fn()} />);
-    expect(screen.getByRole('button', { name: /^Add a family member/ })).toHaveStyle({ borderStyle: 'dashed' });
-  });
-
-  it('rises in with the same stagger', async () => {
-    await renderTile(<AddTile label="Add a family member" caption="x" index={2} onPress={jest.fn()} />);
-    const tile = screen.getByTestId('add-tile');
-    expect(opacityOf(tile)).toBe(0);
-
-    await advance(SETTLE_MS);
-
-    expect(opacityOf(tile)).toBeCloseTo(1, 2);
   });
 });

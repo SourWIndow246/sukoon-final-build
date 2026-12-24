@@ -75,25 +75,6 @@ export function useTimingTo() {
 }
 
 /**
- * Returns a function that gives a shared value a pulse: it swells from 1 to `peak` and settles back,
- * `times` over, each swell and settle taking `motion.base`. With reduce motion it stays at 1.
- */
-export function usePulse() {
-  const reduced = useReduceMotion();
-  return useCallback(
-    (times: number, peak: number) => {
-      if (reduced) return 1;
-      const swell = withSequence(
-        withTiming(peak, { duration: tokens.motion.base, easing: EASE_OUT, ...DECIDED }),
-        withTiming(1, { duration: tokens.motion.base, easing: EASE_OUT, ...DECIDED }),
-      );
-      return withRepeat(swell, times, false, undefined, ReduceMotion.Never);
-    },
-    [reduced],
-  );
-}
-
-/**
  * Press feedback: down to `to` in `motion.press` ms while a finger is on, and back. Small round
  * buttons pass `motion.pressScaleSmall`, which has to be more to be seen.
  */

@@ -72,7 +72,3 @@ export function aiConsentDeclineNote(lang: Lang): string {
     'Yeh isi phone par rehti hai, AI ko kuch nahi bhejti.',
   );
 }
-
-// The English lines under their older names, for the screens that do not pass a language yet.
-export const AI_RESTING = aiResting('English');
-export const AI_CONSENT_TITLE = aiConsentTitle('English');

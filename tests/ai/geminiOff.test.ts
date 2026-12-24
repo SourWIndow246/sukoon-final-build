@@ -3,9 +3,10 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
-import { AI_CONSENT_TITLE, aiConsentBody } from '../../src/ai/aiCopy';
-import { RX_CONSENT_BODY, RX_SETTING_HINT } from '../../src/prescriptions/rxCopy';
-import { SMART_CHAT_HINT } from '../../src/settings/settingsCopy';
+import { aiConsentBody, aiConsentTitle } from '../../src/ai/aiCopy';
+import { LANGS } from '../../src/i18n/say';
+import { rxConsentBody, rxSettingHint } from '../../src/prescriptions/rxCopy';
+import { smartChatHint } from '../../src/settings/settingsCopy';
 import { geminiKeyInUse } from '../../supabase/functions/_shared/gemini';
 
 describe('geminiKeyInUse', () => {
@@ -28,7 +29,8 @@ describe('geminiKeyInUse', () => {
 
 it('nothing the person is told, in the app or the privacy policy, names Gemini', () => {
   const policy = readFileSync(join(__dirname, '../../docs/public-site/index.html'), 'utf8');
-  for (const text of [AI_CONSENT_TITLE, aiConsentBody(), RX_CONSENT_BODY, RX_SETTING_HINT, SMART_CHAT_HINT, policy]) {
+  const told = LANGS.flatMap((lang) => [aiConsentTitle, aiConsentBody, rxConsentBody, rxSettingHint, smartChatHint].map((words) => words(lang)));
+  for (const text of [...told, policy]) {
     expect(text).not.toMatch(/gemini/i);
   }
 });

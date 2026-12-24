@@ -35,8 +35,3 @@ export const rxSettingHint = (lang: Lang) =>
     'फ़ॉर्म भरने के लिए पर्ची की फ़ोटो Groq नाम की AI सेवा को भेजता है। सेव करने से पहले आप उसे जाँचते हैं।',
     'Form bharne ke liye parchi ki photo Groq naam ki AI service ko bhejta hai. Save karne se pehle aap use check karte hain.',
   );
-
-// The same in English, for a screen that does not pass a language yet.
-export const RX_CONSENT_BODY = rxConsentBody('English');
-export const RX_SETTING = rxSetting('English');
-export const RX_SETTING_HINT = rxSettingHint('English');

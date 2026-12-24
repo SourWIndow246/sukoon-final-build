@@ -1,4 +1,4 @@
-import { blendHex, contrastRatio } from '../../src/domain/contrast';
+import { blendHex, contrastRatio } from './contrast';
 import { leafCorner, tokens, type Palette } from '../../src/theme/tokens';
 
 const MIN_CONTRAST = 4.5;
