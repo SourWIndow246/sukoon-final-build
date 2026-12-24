@@ -181,8 +181,9 @@ version. The same goes for older previews, which were signed with the debug key.
 - **AI-generated content**: say the app uses AI to suggest triage questions and results, with in-app
   reporting ("Report a reply") and safety filters that block medicine doses.
 
-### Store graphics you still need
-- Ready: app icon 512×512 (`docs/store/icon-512.png`) and feature graphic 1024×500
-  (`docs/store/feature-graphic.png`), both from the roof-and-light logo.
-- Still needed: 2–8 phone screenshots (Family, a chat, a result, History, Settings). Hindi or
-  Hinglish screenshots help in India.
+### Store graphics
+All in `docs/store/`, ready to upload:
+- App icon 512×512: `icon-512.png`.
+- Feature graphic 1024×500: `feature-graphic.png`, in the look of version 2.0.
+- Phone screenshots 1080×1920: `screenshot-1.png` to `screenshot-7.png` (Home, a chat, an urgent result, the
+  family tree, a Hinglish chat, the tree in Hindi, History). The family and every check-in in them are made up.
