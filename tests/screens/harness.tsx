@@ -1,9 +1,10 @@
-// Shared set-up for the screen tests: the real expo-router navigation, with the theme and toast
+// Shared set-up for the screen tests: the real expo-router navigation, with the theme, toast and gesture
 // providers the root layout supplies. The database comes from ./currentDb.
 
 import type { ComponentType } from 'react';
 import { Stack } from 'expo-router';
 import { renderRouter } from 'expo-router/testing-library';
+import { GestureHandlerRootView } from 'react-native-gesture-handler';
 
 import TabsLayout from '../../app/(tabs)/_layout';
 import Chat from '../../app/(tabs)/chat';
@@ -20,7 +21,9 @@ function TestLayout() {
   return (
     <ThemeProvider>
       <ToastProvider>
-        <Stack screenOptions={{ headerShown: false }} />
+        <GestureHandlerRootView>
+          <Stack screenOptions={{ headerShown: false }} />
+        </GestureHandlerRootView>
       </ToastProvider>
     </ThemeProvider>
   );
