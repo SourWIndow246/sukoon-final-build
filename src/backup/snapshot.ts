@@ -143,6 +143,24 @@ async function checked(db: Db, value: unknown): Promise<Snapshot> {
   return { app: 'sukoon', schema, tables, photos: value.photos as Record<string, string> };
 }
 
+/** What a person is told about a backup before it replaces what is on the phone. */
+export type BackupContents = {
+  people: number;
+  checkins: number;
+  /** It brings back a "yes" to sending things to the AI, for the chat or for prescription photos. */
+  ai: boolean;
+};
+
+/** What is in an opened backup, checked the way restoring checks it. Throws the same BackupErrors, and writes nothing. */
+export async function backupContents(db: Db, value: unknown): Promise<BackupContents> {
+  const { members, checkins, settings } = (await checked(db, value)).tables;
+  return {
+    people: members.length,
+    checkins: checkins.length,
+    ai: settings.some(({ key, value: saved }) => (key === 'aiChat' || key === 'rxReading') && saved === 'on'),
+  };
+}
+
 /** Replace this account's data with the snapshot's. Throws a BackupError, or the write error, and then changes nothing. */
 export async function restoreSnapshot(db: Db, userId: string, value: unknown): Promise<void> {
   const snapshot = await checked(db, value);

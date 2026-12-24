@@ -2,7 +2,7 @@
 // The backup file's lock: AES-256-GCM with a key made from the person's password (PBKDF2-SHA256).
 // What goes in comes out only with the same password, and any change to the file is caught.
 
-import { BackupError, fromBase64, openBackup, sealBackup, toBase64, utf8Bytes, utf8Text, BACKUP_ITERATIONS } from '../../src/backup/envelope';
+import { BackupError, fromBase64, openBackup, readEnvelope, sealBackup, toBase64, utf8Bytes, utf8Text, BACKUP_ITERATIONS } from '../../src/backup/envelope';
 
 // A fixed "random" source, so a test can repeat a file exactly. Iterations are lowered for speed;
 // the real number is checked separately.
@@ -44,11 +44,23 @@ describe('the backup lock', () => {
 
   it('says a backup from a newer Sukoon is newer, and anything else is not a backup', async () => {
     const envelope = JSON.parse(await sealBackup('{}', 'correct horse', FAST));
-    await expect(openBackup(JSON.stringify({ ...envelope, version: 2 }), 'correct horse')).rejects.toMatchObject({
+    await expect(openBackup(JSON.stringify({ ...envelope, version: 3 }), 'correct horse')).rejects.toMatchObject({
       reason: 'newer',
     });
     await expect(openBackup('not a backup', 'x')).rejects.toMatchObject({ reason: 'damaged' });
     await expect(openBackup('{"format":"something-else"}', 'x')).rejects.toMatchObject({ reason: 'damaged' });
+  });
+
+  it('can tell a file that is no backup before a password is asked for', async () => {
+    const file = await sealBackup('{}', 'correct horse', FAST);
+    expect(readEnvelope(file)).toMatchObject({ format: 'sukoon-backup', iterations: 1000 });
+    expect(() => readEnvelope('a photo')).toThrow(BackupError);
+    expect(() => readEnvelope('null')).toThrow(BackupError);
+  });
+
+  it('still opens a backup locked long ago with a password that would be refused today', async () => {
+    const file = await sealBackup('{"old":true}', '12345678', FAST);
+    await expect(openBackup(file, '12345678')).resolves.toBe('{"old":true}');
   });
 
   it("keeps Hindi, Hinglish and emoji exactly, without the engine's text decoder", async () => {

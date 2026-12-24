@@ -11,9 +11,19 @@ import { sha256 } from '@noble/hashes/sha2.js';
 import { nativeKdf } from './nativeKdf';
 
 export const BACKUP_FORMAT = 'sukoon-backup';
+/** The file every Sukoon can open. */
 export const BACKUP_VERSION = 1;
-/** PBKDF2 rounds: slow enough to make guessing a password costly, a few seconds on a phone. */
+/**
+ * The same file with more rounds than the first Sukoons accept. They answer a higher version with "from
+ * a newer Sukoon, update the app", where the rounds alone would have looked like damage.
+ */
+export const STRONG_VERSION = 2;
+/** PBKDF2 rounds in JavaScript: slow enough to make guessing a password costly, and as slow as a phone can bear. */
 export const BACKUP_ITERATIONS = 210_000;
+/** The rounds when the phone's own code does them, which is many times faster. */
+export const STRONG_ITERATIONS = 600_000;
+/** More than Sukoon itself would ever use only makes a file slow to try: it is not one of ours. */
+const MAX_ITERATIONS = 2 * STRONG_ITERATIONS;
 const SALT_BYTES = 16;
 const NONCE_BYTES = 12;
 const KEY_BYTES = 32;
@@ -168,20 +178,20 @@ export function utf8Text(bytes: Uint8Array): string {
   return parts.join('');
 }
 
-/** The key, made natively when the app has the module (see nativeKdf.ts), else in JavaScript. */
-async function keyFrom(password: string, salt: Uint8Array, iterations: number): Promise<Uint8Array> {
-  const bytes = utf8Bytes(password);
-  const native = nativeKdf();
-  if (native !== null) {
-    try {
-      const key = fromBase64(await native.pbkdf2Sha256(toBase64(bytes), toBase64(salt), iterations, KEY_BYTES));
-      if (key.length === KEY_BYTES) return key;
-    } catch {
-      // The slow way below still gives the same key.
-    }
+/** The key made by the phone's own code (see nativeKdf.ts), or null when it is not there or it failed. */
+async function nativeKey(password: string, salt: Uint8Array, iterations: number): Promise<Uint8Array | null> {
+  try {
+    const made = await nativeKdf()?.pbkdf2Sha256(toBase64(utf8Bytes(password)), toBase64(salt), iterations, KEY_BYTES);
+    const key = made === undefined ? null : fromBase64(made);
+    return key?.length === KEY_BYTES ? key : null;
+  } catch {
+    return null;
   }
-  return pbkdf2Async(sha256, bytes, salt, { c: iterations, dkLen: KEY_BYTES });
 }
+
+/** The same key made in JavaScript: slower, and always there. */
+const scriptKey = (password: string, salt: Uint8Array, iterations: number) =>
+  pbkdf2Async(sha256, utf8Bytes(password), salt, { c: iterations, dkLen: KEY_BYTES });
 
 export type SealOptions = {
   /** `n` random bytes; the app passes the phone's secure random source. */
@@ -192,14 +202,18 @@ export type SealOptions = {
 
 /** The backup file's text: `json` sealed under `password`. */
 export async function sealBackup(json: string, password: string, options: SealOptions): Promise<string> {
-  const iterations = options.iterations ?? BACKUP_ITERATIONS;
   const salt = options.random(SALT_BYTES);
   const nonce = options.random(NONCE_BYTES);
-  const key = await keyFrom(password, salt, iterations);
+  let iterations = options.iterations ?? STRONG_ITERATIONS;
+  let key = await nativeKey(password, salt, iterations);
+  if (key === null) {
+    iterations = options.iterations ?? BACKUP_ITERATIONS;
+    key = await scriptKey(password, salt, iterations);
+  }
   const data = gcm(key, nonce).encrypt(utf8Bytes(json));
   const envelope: Envelope = {
     format: BACKUP_FORMAT,
-    version: BACKUP_VERSION,
+    version: iterations > BACKUP_ITERATIONS ? STRONG_VERSION : BACKUP_VERSION,
     kdf: 'pbkdf2-sha256',
     iterations,
     salt: toBase64(salt),
@@ -209,8 +223,8 @@ export async function sealBackup(json: string, password: string, options: SealOp
   return JSON.stringify(envelope);
 }
 
-/** What was sealed in a backup file. Throws BackupError with the reason it would not open. */
-export async function openBackup(text: string, password: string): Promise<string> {
+/** A backup file's outside, checked without its password. Throws BackupError when it is not one Sukoon can open. */
+export function readEnvelope(text: string): Envelope {
   let envelope: Partial<Envelope>;
   try {
     envelope = JSON.parse(text) as Partial<Envelope>;
@@ -220,22 +234,28 @@ export async function openBackup(text: string, password: string): Promise<string
   if (typeof envelope !== 'object' || envelope === null || envelope.format !== BACKUP_FORMAT) {
     throw new BackupError('damaged');
   }
-  if (typeof envelope.version !== 'number' || envelope.version > BACKUP_VERSION) throw new BackupError('newer');
+  if (typeof envelope.version !== 'number' || envelope.version > STRONG_VERSION) throw new BackupError('newer');
   const { iterations, salt, nonce, data } = envelope;
   if (
     envelope.kdf !== 'pbkdf2-sha256' ||
     typeof iterations !== 'number' ||
     !Number.isInteger(iterations) ||
     iterations < 1 ||
-    // More than Sukoon itself would use only makes a file slow to try: it is not one of ours.
-    iterations > 2 * BACKUP_ITERATIONS ||
+    iterations > MAX_ITERATIONS ||
     typeof salt !== 'string' ||
     typeof nonce !== 'string' ||
     typeof data !== 'string'
   ) {
     throw new BackupError('damaged');
   }
-  const key = await keyFrom(password, fromBase64(salt), iterations);
+  return envelope as Envelope;
+}
+
+/** What was sealed in a backup file. Throws BackupError with the reason it would not open. */
+export async function openBackup(text: string, password: string): Promise<string> {
+  const { iterations, salt: saltText, nonce, data } = readEnvelope(text);
+  const salt = fromBase64(saltText);
+  const key = (await nativeKey(password, salt, iterations)) ?? (await scriptKey(password, salt, iterations));
   let plain: Uint8Array;
   try {
     plain = gcm(key, fromBase64(nonce)).decrypt(fromBase64(data));

@@ -7,7 +7,7 @@ import { getMember, listMembers, saveMember } from '../../src/db/members';
 import { migrate } from '../../src/db/migrations';
 import { addPrescription, listPrescriptions } from '../../src/db/prescriptions';
 import { getSetting, setSetting } from '../../src/db/settings';
-import { restoreSnapshot, takeSnapshot } from '../../src/backup/snapshot';
+import { backupContents, restoreSnapshot, takeSnapshot } from '../../src/backup/snapshot';
 import { photoUri, sealPhoto, sealedPhoto } from '../../src/prescriptions/photos';
 import { dayOf } from '../../src/domain/age';
 import { member, suggestion } from '../db/fixtures';
@@ -114,6 +114,16 @@ describe('restoreSnapshot', () => {
     expect(await photoUri(db, rx.photoPath as string)).toBe('data:image/jpeg;base64,UEhPVE8=');
     expect(files.has(rx.photoPath as string)).toBe(false);
     expect(await getSetting(db, 'easyReading')).toBe('on');
+  });
+
+  it('says what is in it first, the choice about the AI too, and writes nothing', async () => {
+    const snapshot = await snapshotFromOldPhone();
+    await expect(backupContents(db, snapshot)).resolves.toEqual({ people: 3, checkins: 1, ai: false });
+    snapshot.tables.settings.push({ key: 'rxReading', value: 'on' });
+    await expect(backupContents(db, snapshot)).resolves.toMatchObject({ ai: true });
+    await expect(backupContents(db, { app: 'sukoon' })).rejects.toMatchObject({ reason: 'damaged' });
+    await expect(backupContents(db, { ...snapshot, schema: 99 })).rejects.toMatchObject({ reason: 'newer' });
+    expect(await listMembers(db)).toEqual([]);
   });
 
   it('replaces what was on the phone before', async () => {

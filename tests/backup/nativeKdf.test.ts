@@ -4,7 +4,7 @@
 import { pbkdf2 } from '@noble/hashes/pbkdf2.js';
 import { sha256 } from '@noble/hashes/sha2.js';
 
-import { fromBase64, openBackup, sealBackup, toBase64, utf8Bytes } from '../../src/backup/envelope';
+import { BACKUP_ITERATIONS, fromBase64, openBackup, sealBackup, STRONG_ITERATIONS, toBase64, utf8Bytes } from '../../src/backup/envelope';
 import { nativeKdf, type NativeKdf } from '../../src/backup/nativeKdf';
 
 jest.mock('../../src/backup/nativeKdf', () => ({ nativeKdf: jest.fn(() => null) }));
@@ -67,6 +67,30 @@ describe('the backup password step', () => {
     native.mockReturnValue(null);
     await expect(openBackup(text, 'correct horse')).resolves.toBe('{"a":1}');
   });
+
+  // The rounds are only counted here, not done: the stand-in answers with a key of its own.
+  it('uses 600,000 rounds in the phone\'s own code, in a file older Sukoons call newer', async () => {
+    const kdf = fakeNative();
+    kdf.pbkdf2Sha256.mockResolvedValue(toBase64(new Uint8Array(32).fill(7)));
+    native.mockReturnValue(kdf);
+
+    const text = await sealBackup('{"a":1}', 'correct horse', { random: fixedRandom });
+
+    expect(STRONG_ITERATIONS).toBe(600_000);
+    expect(JSON.parse(text)).toMatchObject({ version: 2, iterations: 600_000 });
+    await expect(openBackup(text, 'correct horse')).resolves.toBe('{"a":1}');
+    expect(kdf.pbkdf2Sha256).toHaveBeenLastCalledWith(expect.any(String), expect.any(String), 600_000, 32);
+  });
+
+  it('goes back to the lighter file every Sukoon opens when the phone\'s own code cannot do it', async () => {
+    const kdf = fakeNative();
+    kdf.pbkdf2Sha256.mockRejectedValue(new Error('native crashed'));
+    native.mockReturnValue(kdf);
+
+    const text = await sealBackup('{"a":1}', 'correct horse', { random: fixedRandom });
+
+    expect(JSON.parse(text)).toMatchObject({ version: 1, iterations: BACKUP_ITERATIONS });
+  }, 60_000);
 
   it('still says the password is wrong when the phone\'s own code made the key', async () => {
     const text = await sealBackup('{"a":1}', 'correct horse', FAST);
