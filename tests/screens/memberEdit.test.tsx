@@ -1226,3 +1226,26 @@ describe('For every reader', () => {
     expect(screen.getByRole('button', { name: 'Save' })).toBeOnTheScreen();
   });
 });
+
+describe('Edit a member: links already saved', () => {
+  it('keeps a marriage between an uncle and a niece that the parents, added later, have shown up', async () => {
+    db = await freshDb();
+    const saveAll = async (...people: Member[]) => {
+      for (const one of people) await saveMember(db, one);
+    };
+    await saveAll(
+      member({ id: 'nani', name: 'Nani', age: 80 }),
+      member({ id: 'mama', name: 'Mama', age: 40, parentIds: ['nani'], parentKinds: { nani: 'birth' } }),
+      member({ id: 'mum', name: 'Mum', age: 55, parentIds: ['nani'], parentKinds: { nani: 'birth' } }),
+      member({ id: 'bride', name: 'Bride', age: 30, parentIds: ['mum'], parentKinds: { mum: 'birth' } }),
+    );
+    await saveMember(db, { ...(await getMember(db, 'mama'))!, partnerIds: ['bride'] });
+
+    await openEdit('mama');
+    expect(within(screen.getByTestId('field-partners')).getByText('Bride')).toBeTruthy();
+    await type('Name', 'Mama ji');
+    await press(words.save);
+    await waitFor(() => expect(screen.queryByText(STEP_ONE)).toBeNull());
+    expect((await getMember(db, 'mama'))?.partnerIds).toEqual(['bride']);
+  });
+});

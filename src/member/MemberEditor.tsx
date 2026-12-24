@@ -113,9 +113,13 @@ export function MemberEditor({ existing, members, selfId, beside, startAtHealth 
             { ...toMember({ id, name: '?', passedAway: true }), ...links },
           ]
         : members;
+    // A marriage already on record stays, whatever the parents added since make the two of them: the
+    // choices are there to catch a wrong tap, not to take away what was saved.
+    const offered = new Set(partnerChoices(id, family, form.parentIds).map((m) => m.id));
+    for (const saved of existing?.partnerIds ?? []) if (!form.parentIds.includes(saved)) offered.add(saved);
     return {
       parentOptions: parentChoices(id, family, form.partnerIds),
-      partnerOptions: partnerChoices(id, family, form.parentIds),
+      partnerOptions: family.filter((m) => offered.has(m.id)),
     };
   }, [existing, members, beside, id, form.parentIds, form.parentKinds, form.partnerIds, form.asParent]);
 

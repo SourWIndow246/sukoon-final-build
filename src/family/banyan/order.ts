@@ -67,7 +67,7 @@ export function arrange(rows: Block[][], broods: Spot[][], spacing: Spacing, cel
 
 // ---- the first order ----
 
-type Walk = 'right' | 'both' | 'eldest';
+export type Walk = 'right' | 'both' | 'eldest';
 
 /**
  * Walks the family from the eldest: a couple, then their children, then the other partner's side.
@@ -75,7 +75,7 @@ type Walk = 'right' | 'both' | 'eldest';
  * sisters, with that family beyond them: all on the right ('right'), in turn on both sides ('both'),
  * or in turn with an eldest child always on the left, where the eldest belongs ('eldest').
  */
-function walk(start: Block[][], way: Walk): Block[][] {
+export function walk(start: Block[][], way: Walk): Block[][] {
   const rows: Block[][] = start.map(() => []);
   const rowOf = new Map(start.flatMap((row, i) => row.map((b) => [b, i] as const)));
   const seen = new Set<Block>();
@@ -97,9 +97,11 @@ function walk(start: Block[][], way: Walk): Block[][] {
     // The families on the left have to stand before this one, but the child they share comes after.
     for (const child of left) {
       const theirs = otherSide(child);
+      // An earlier family on the left may have led to this child already: then it stays placed.
+      const placed = seen.has(child);
       seen.add(child);
       theirs.forEach(visit);
-      seen.delete(child);
+      if (!placed) seen.delete(child);
     }
     rows[rowOf.get(block) as number].push(block);
     for (const child of [...left, ...children.filter((c) => !left.includes(c) && !right.includes(c)), ...right]) visit(child);

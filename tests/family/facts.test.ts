@@ -98,8 +98,8 @@ describe('the list', () => {
 describe('taking someone out', () => {
   test('says whose family history gets shorter', () => {
     expect(historyLost('rajesh', FAMILY)).toEqual([
-      { name: 'Tara', relatives: ['Vinod', 'Kamla', 'Savitri'] },
-      { name: 'Isha', relatives: ['Vinod', 'Kamla', 'Savitri'] },
+      { id: 'tara', name: 'Tara', relatives: ['Vinod', 'Kamla', 'Savitri'] },
+      { id: 'isha', name: 'Isha', relatives: ['Vinod', 'Kamla', 'Savitri'] },
     ]);
     expect(historyLost('neha', FAMILY)).toEqual([]);
   });
