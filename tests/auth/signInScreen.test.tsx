@@ -88,7 +88,7 @@ async function halfAMinuteLater() {
   await screen.findByRole('button', { name: 'Send a new code' });
 }
 
-let pressBack: () => boolean | null | undefined;
+let pressBack: () => unknown;
 
 /** Type an email and press "Send code", leaving the screen on the code step. */
 async function reachCodeStep(user: Awaited<ReturnType<typeof renderSignIn>>, email = '  Papa@Home.In ') {
@@ -103,7 +103,7 @@ afterEach(() => {
 beforeEach(() => {
   stored.clear();
   jest.spyOn(BackHandler, 'addEventListener').mockImplementation((_name, handler) => {
-    pressBack = handler;
+    pressBack = () => handler({} as never);
     return { remove: jest.fn() };
   });
   mockShake.mockReset();
@@ -408,7 +408,7 @@ describe('sign-in: coming back from the mail app', () => {
 
 describe("sign-in: the phone's Back button", () => {
   const goBack = async () => {
-    let used: boolean | null | undefined;
+    let used: unknown;
     await act(async () => {
       used = pressBack();
     });

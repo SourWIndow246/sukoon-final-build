@@ -89,15 +89,15 @@ describe('the first question', () => {
   });
 
   it("is where the phone's Back goes from the disclaimer, the first time", async () => {
-    let pressBack: () => boolean | null | undefined = () => false;
+    let pressBack: () => unknown = () => false;
     jest.spyOn(BackHandler, 'addEventListener').mockImplementation((_name, handler) => {
-      pressBack = handler;
+      pressBack = () => handler({} as never);
       return { remove: jest.fn() };
     });
     const user = await renderConsent(null);
     await user.press(screen.getByRole('button', { name: /^English\./ }));
 
-    let used: boolean | null | undefined;
+    let used: unknown;
     await act(async () => {
       used = pressBack();
     });

@@ -70,7 +70,7 @@ const routes = {
   '(tabs)/settings': Settings,
 };
 
-const FAMILY_HEADING = 'Who is not feeling well today?';
+const FAMILY_HEADING = 'Our family';
 
 function savedSession(userId: string | null) {
   mockGetItem.mockResolvedValue(userId === null ? null : JSON.stringify({ user: { id: userId } }));
