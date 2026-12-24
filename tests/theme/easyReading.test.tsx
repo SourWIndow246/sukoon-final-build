@@ -135,9 +135,12 @@ describe('largeText', () => {
   it("follows the phone's own font size, from 1.3 up, while the app is open", async () => {
     const { result } = await renderHook(() => useTheme(), { wrapper: wrapperWith({}) });
 
-    await phoneFontSize(1.15);
+    // Android holds the setting as a 32-bit float, so 1.3 arrives as 1.2999999523162842.
+    await phoneFontSize(Math.fround(1.15));
     expect(result.current.largeText).toBe(false);
-    await phoneFontSize(1.3);
+    await phoneFontSize(Math.fround(1.29));
+    expect(result.current.largeText).toBe(false);
+    await phoneFontSize(Math.fround(1.3));
     expect(result.current.largeText).toBe(true);
     expect(result.current.fontScale).toBe(1.3);
     // The phone already makes the words bigger; the theme does not do it a second time.

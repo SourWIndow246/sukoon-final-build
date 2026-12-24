@@ -114,7 +114,8 @@ export function ThemeProvider({
   const [preference, setPreference] = useState<ThemeMode>(initialMode);
   const [easyReading, setEasyReadingState] = useState(false);
   const systemScheme = useColorScheme();
-  const { fontScale } = useWindowDimensions();
+  // Android holds the setting as a 32-bit float, so 1.3 arrives as 1.2999999523162842.
+  const fontScale = Math.round(useWindowDimensions().fontScale * 100) / 100;
   const largeText = easyReading || fontScale >= LARGE_FONT_SCALE;
 
   // Held in a ref so `setMode` keeps one identity however the caller writes its callback: a new

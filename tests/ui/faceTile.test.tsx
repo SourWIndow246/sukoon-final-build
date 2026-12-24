@@ -109,7 +109,7 @@ describe('FaceTile', () => {
 
   it('puts the face beside the words when text is large, so they have the width', async () => {
     const before = Dimensions.get('window');
-    await act(async () => Dimensions.set({ window: { ...before, fontScale: 1.3 } }));
+    await act(async () => Dimensions.set({ window: { ...before, fontScale: Math.fround(1.3) } }));
     await renderTile(<FaceTile member={papa} index={0} onPress={jest.fn()} onLongPress={jest.fn()} />);
     expect(screen.getByRole('button')).toHaveStyle({ flexDirection: 'row' });
     await act(async () => Dimensions.set({ window: before }));
