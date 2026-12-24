@@ -238,7 +238,7 @@ export class AiEngine implements CareEngine {
     const complaint = isComplaint ? { complaint: reply } : {};
 
     // The backstop first: an emergency is red at once and never leaves the phone.
-    if (hasUrgentWords(reply)) {
+    if (hasUrgentWords(reply, session.ctx.member)) {
       session.lang = lang;
       return this.settle(session, {
         message: closingMessage('red', lang),

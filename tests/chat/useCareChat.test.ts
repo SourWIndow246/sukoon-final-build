@@ -1361,6 +1361,27 @@ describe("the smart chat's daily limit", () => {
     expect(send).toHaveBeenCalledTimes(1);
   });
 
+  it('uses the age after the limit: a baby who takes no milk is let through as an emergency', async () => {
+    await allowAi();
+    await saveMember(db, member({ id: 'munni', name: 'Munni', age: 0 }));
+    const send = jest.fn(async () => {
+      throw new AiLimitError();
+    });
+    const { result } = await openChatFor('munni', new AiEngine(send));
+    await act(async () => {
+      await result.current.send('runny nose');
+    });
+    expect(result.current.error).toBe('limit');
+
+    let accepted: boolean | undefined;
+    await act(async () => {
+      accepted = await result.current.send('not taking milk since morning');
+    });
+    expect(accepted).toBe(true);
+    expect(result.current.result?.light).toBe('red');
+    expect(send).toHaveBeenCalledTimes(1);
+  });
+
   it('does not take an ordinary answer in that chat after the limit', async () => {
     const { result } = await hitTheLimit();
     let accepted: boolean | undefined;
