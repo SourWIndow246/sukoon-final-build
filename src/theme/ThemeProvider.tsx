@@ -38,6 +38,8 @@ export type Theme = {
   preference: ThemeMode;
   /** The person chose this: change the look and tell `onModeChange`. The function never changes identity. */
   setMode: (mode: ThemeMode) => void;
+  /** Goes up by one each time the person chooses a look or a text size, and never when one is restored. */
+  chosen: number;
   /**
    * Put a choice that was saved earlier back in place. Unlike `setMode` it does not call
    * `onModeChange`, because there is nothing new to save. The function never changes identity.
@@ -113,6 +115,7 @@ export function ThemeProvider({
 }: ThemeProviderProps) {
   const [preference, setPreference] = useState<ThemeMode>(initialMode);
   const [easyReading, setEasyReadingState] = useState(false);
+  const [chosen, setChosen] = useState(0);
   const systemScheme = useColorScheme();
   // Android holds the setting as a 32-bit float, so 1.3 arrives as 1.2999999523162842.
   const fontScale = Math.round(useWindowDimensions().fontScale * 100) / 100;
@@ -127,6 +130,7 @@ export function ThemeProvider({
 
   const setMode = useCallback((next: ThemeMode) => {
     setPreference(next);
+    setChosen((n) => n + 1);
     onModeChangeRef.current?.(next);
   }, []);
 
@@ -139,6 +143,7 @@ export function ThemeProvider({
 
   const setEasyReading = useCallback((on: boolean) => {
     setEasyReadingState(on);
+    setChosen((n) => n + 1);
     onEasyReadingChangeRef.current?.(on);
   }, []);
 
@@ -156,6 +161,7 @@ export function ThemeProvider({
       mode,
       preference,
       setMode,
+      chosen,
       restoreMode,
       easyReading,
       setEasyReading,
@@ -167,6 +173,7 @@ export function ThemeProvider({
       mode,
       preference,
       setMode,
+      chosen,
       restoreMode,
       easyReading,
       setEasyReading,

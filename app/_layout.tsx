@@ -21,6 +21,7 @@ import { couldNotOpen, logOut, openAgain, startedFresh } from '../src/i18n/start
 import { PhotoSweep } from '../src/prescriptions/PhotoSweep';
 import { ThemeProvider, useTheme } from '../src/theme/ThemeProvider';
 import { ThemeSync } from '../src/theme/ThemeSync';
+import { ThemeVeil } from '../src/theme/ThemeVeil';
 import { tokens } from '../src/theme/tokens';
 import { Button } from '../src/ui/Button';
 import { Screen } from '../src/ui/Screen';
@@ -97,6 +98,7 @@ function ThemedRoot() {
           <Stack.Screen name="prescription/new" options={{ presentation: 'modal' }} />
         </Stack>
       </AccountDb>
+      <ThemeVeil />
     </GestureHandlerRootView>
   );
 }
