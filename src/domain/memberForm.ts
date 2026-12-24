@@ -4,8 +4,10 @@
 
 import { randomUUID } from 'expo-crypto';
 
-import { createsCycle } from './family';
-import type { Gender, Member, MemberKind } from './types';
+import { AGE_MAX, ageFromBirth, dayOf, isBornOn, MONTHS_SHOWN_UNDER } from './age';
+import { birthParentIds, createsCycle, PARENTS_MAX } from './family';
+import { pick } from './language';
+import type { Gender, Lang, Member, MemberKind, ParentKind } from './types';
 
 /** Quick picks for the lists, as in the spec. Medicines get none: there is no short common list. */
 export const CONDITION_SUGGESTIONS = ['Diabetes', 'BP', 'Thyroid', 'Asthma', 'Heart disease', 'Fatty liver'];
@@ -13,7 +15,7 @@ export const ALLERGY_SUGGESTIONS = ['Penicillin', 'Sulfa', 'Peanuts', 'Dust', 'L
 
 /** Conditions that can run in a family. Stored as written here; the screen capitalises them. */
 // The list lives with the bloodline rules, which read conditions against it.
-export { FAMILY_FLAGS } from './family';
+export { FAMILY_FLAGS, PARENTS_MAX } from './family';
 
 export const BLOOD_GROUPS = ['A+', 'A−', 'B+', 'B−', 'AB+', 'AB−', 'O+', 'O−'];
 
@@ -37,16 +39,22 @@ export const QUICK_RELATIONS = [
 ];
 
 const NAME_MAX = 40;
-const AGE_MAX = 120;
-/** A person has at most two biological parents. */
-export const PARENTS_MAX = 2;
+/** Step and adoptive parents, besides the two by birth. */
+export const STEP_PARENTS_MAX = 2;
 
 /** Under this age a person is a child unless the user says otherwise. */
 const ADULT_AGE = 18;
 
-const NAME_REQUIRED = 'Please enter a name';
-const NAME_TOO_LONG = `Please use ${NAME_MAX} letters or fewer`;
-const AGE_INVALID = `Please enter an age between 0 and ${AGE_MAX}`;
+const nameRequired = (lang: Lang) => pick(lang, 'Please enter a name', 'कृपया नाम लिखें', 'Naam likhiye');
+const nameTooLong = (lang: Lang) =>
+  pick(lang, `Please use ${NAME_MAX} letters or fewer`, `कृपया ${NAME_MAX} या उससे कम अक्षर लिखें`, `${NAME_MAX} ya usse kam akshar likhiye`);
+const ageInvalid = (lang: Lang) =>
+  pick(lang, `Please enter an age between 0 and ${AGE_MAX}`, `कृपया 0 से ${AGE_MAX} के बीच की उम्र लिखें`, `0 se ${AGE_MAX} ke beech ki umar likhiye`);
+const MONTHS_MAX = MONTHS_SHOWN_UNDER - 1;
+const monthsInvalid = (lang: Lang) =>
+  pick(lang, `Please enter months between 0 and ${MONTHS_MAX}`, `कृपया 0 से ${MONTHS_MAX} के बीच महीने लिखें`, `0 se ${MONTHS_MAX} ke beech mahine likhiye`);
+const bornOnInvalid = (lang: Lang) =>
+  pick(lang, 'Please check the date of birth', 'कृपया जन्म की तारीख जाँचें', 'Janam ki taareekh check kijiye');
 
 /** Child under 18, adult from 18. With no age yet there is nothing to go on, so adult. */
 export function defaultKind(age: number | undefined): MemberKind {
@@ -54,18 +62,37 @@ export function defaultKind(age: number | undefined): MemberKind {
 }
 
 /**
- * What is wrong with the first step, keyed by field (`name`, `age`), in plain words for the
- * screen to show under the field. An empty object means the basics are fine.
+ * Adult or child while a form is open. A tapped chip always wins. Until one is tapped, an age that
+ * crosses 18 (12 corrected to 45, or a child who has grown up) takes the kind with it; otherwise what
+ * was saved stays.
  */
-export function validateBasics(f: Partial<Member>): Record<string, string> {
+export function kindFor(form: Partial<Member>, existing: Member | undefined, touched: boolean): MemberKind {
+  const age = form.age ?? (form.ageMonths === undefined ? undefined : Math.floor(form.ageMonths / 12));
+  if (touched && form.kind !== undefined) return form.kind;
+  if (existing === undefined || (age !== undefined && defaultKind(age) !== defaultKind(existing.age))) return defaultKind(age);
+  return form.kind ?? existing.kind;
+}
+
+/**
+ * What is wrong with the first step, keyed by field (`name`, `age`, `ageMonths`, `bornOn`), in plain
+ * words for the screen to show under the field. An empty object means the basics are fine. How old
+ * someone is can be given as an age, as months for a baby, or as a birth date; for someone who has
+ * died it is the age they lived to.
+ */
+export function validateBasics(f: Partial<Member>, { lang = 'English', now = new Date() }: { lang?: Lang; now?: Date } = {}): Record<string, string> {
   const errors: Record<string, string> = {};
 
   const name = (f.name ?? '').trim();
-  if (name === '') errors.name = NAME_REQUIRED;
-  else if (name.length > NAME_MAX) errors.name = NAME_TOO_LONG;
+  if (name === '') errors.name = nameRequired(lang);
+  else if (name.length > NAME_MAX) errors.name = nameTooLong(lang);
 
-  const { age } = f;
-  if (age === undefined || !Number.isInteger(age) || age < 0 || age > AGE_MAX) errors.age = AGE_INVALID;
+  const { age, ageMonths, bornOn } = f;
+  const hasBirth = bornOn !== undefined && bornOn !== null;
+  if (hasBirth && !isBornOn(bornOn, dayOf(now))) errors.bornOn = bornOnInvalid(lang);
+  if (ageMonths !== undefined && (!Number.isInteger(ageMonths) || ageMonths < 0 || ageMonths > MONTHS_MAX)) errors.ageMonths = monthsInvalid(lang);
+  if (age === undefined ? (!hasBirth || f.passedAway === true) && ageMonths === undefined : !Number.isInteger(age) || age < 0 || age > AGE_MAX) {
+    errors.age = ageInvalid(lang);
+  }
 
   return errors;
 }
@@ -131,30 +158,64 @@ const defaultDeps: MemberDeps = {
 const measure = (value: number | undefined): number | undefined =>
   value !== undefined && Number.isFinite(value) && value > 0 ? value : undefined;
 
+/** How old the form says they are, and what that is known from. */
+function ageFrom(f: Partial<Member>, existing: Member | undefined, today: string): Pick<Member, 'age' | 'ageMonths' | 'bornOn' | 'ageNotedOn'> {
+  const passedAway = f.passedAway ?? existing?.passedAway ?? false;
+  let bornOn = f.bornOn === undefined ? (existing?.bornOn ?? null) : f.bornOn;
+  let ageMonths = f.ageMonths;
+  // An age typed over the one shown is what the person means now: a birth date or months left from
+  // before would only undo it.
+  if (existing !== undefined && f.age !== undefined && f.age !== existing.age && !passedAway) {
+    if (bornOn === existing.bornOn) bornOn = null;
+    if (ageMonths === existing.ageMonths) ageMonths = undefined;
+  }
+  let given: Pick<Member, 'age' | 'ageMonths'>;
+  if (bornOn !== null && !passedAway) given = ageFromBirth(bornOn, today);
+  else if (ageMonths !== undefined) given = { age: Math.floor(ageMonths / 12), ageMonths };
+  else given = { age: f.age as number }; // validateBasics has made sure it is a whole number
+  const same = existing !== undefined && given.age === existing.age && given.ageMonths === existing.ageMonths && passedAway === existing.passedAway;
+  return { ...given, bornOn, ageNotedOn: same ? existing.ageNotedOn : today };
+}
+
+/** The parents to save, each once and in order: two by birth and two step parents at most, with their kinds. */
+function parentsFrom(f: Partial<Member>, existing: Member | undefined): Pick<Member, 'parentIds' | 'parentKinds'> {
+  const parentKinds: Record<string, ParentKind> = {};
+  const left = { birth: PARENTS_MAX, step: STEP_PARENTS_MAX };
+  for (const id of new Set(f.parentIds ?? [])) {
+    const kind = f.parentKinds?.[id] ?? existing?.parentKinds[id] ?? 'birth';
+    if (left[kind]-- > 0) parentKinds[id] = kind;
+  }
+  return { parentIds: [...new Set(f.parentIds ?? [])].filter((id) => id in parentKinds), parentKinds };
+}
+
 /**
  * The member a filled-in form stands for. Every field the form left empty gets its plain default
  * (empty lists, no measurements), so saving after step 1 alone is fine. An existing member keeps
- * their id and the time they were added; nothing else is copied from them, because the form
- * already holds every field. Throws if the basics are not valid: the screen checks first.
+ * their id and the time they were added. Their partners, the kinds of their parents, their birth date
+ * and whether they have died are kept too when the form says nothing about them (`undefined`), so a
+ * form that does not show those cannot wipe them; nothing else is copied. Throws if the basics are
+ * not valid: the screen checks first.
  */
 export function toMember(
   f: Partial<Member>,
   existing?: Member,
   deps: MemberDeps = defaultDeps,
 ): Member {
-  const errors = validateBasics(f);
+  const now = deps.now();
+  const errors = validateBasics(f, { now: new Date(now) });
   const [first] = Object.values(errors);
   if (first !== undefined) throw new Error(first);
 
-  const age = f.age as number; // validateBasics has made sure it is a whole number
-  const kind = f.kind ?? defaultKind(age);
+  const age = ageFrom(f, existing, dayOf(new Date(now)));
+  const kind = f.kind ?? defaultKind(age.age);
   const heightCm = measure(f.heightCm);
   const weightKg = measure(f.weightKg);
 
   return {
     id: existing?.id ?? f.id ?? deps.newId(),
     name: (f.name ?? '').trim(),
-    age,
+    ...age,
+    passedAway: f.passedAway ?? existing?.passedAway ?? false,
     gender: f.gender ?? 'Unspecified',
     kind,
     face: f.face ?? 0,
@@ -169,8 +230,9 @@ export function toMember(
     vaccines: (f.vaccines ?? '').trim(),
     // What runs in the family is asked of adults only; a child gets it through their parents.
     familyFlags: kind === 'Adult' ? (f.familyFlags ?? []) : [],
-    parentIds: [...new Set(f.parentIds ?? [])].slice(0, PARENTS_MAX),
-    createdAt: existing?.createdAt ?? f.createdAt ?? deps.now(),
+    ...parentsFrom(f, existing),
+    partnerIds: [...new Set(f.partnerIds ?? existing?.partnerIds ?? [])],
+    createdAt: existing?.createdAt ?? f.createdAt ?? now,
   };
 }
 
@@ -183,4 +245,35 @@ export function parentChoices(memberId: string | undefined, members: Member[]): 
     (candidate) =>
       candidate.id !== memberId && (memberId === undefined || !createsCycle(memberId, candidate.id, members)),
   );
+}
+
+/** How far up each person's line everyone above them is, themself at 0. `up` gives a person's parents. */
+function linesUp(id: string, members: Member[], up: (m: Member) => string[]): Map<string, number> {
+  const found = new Map([[id, 0]]);
+  const waiting = [id];
+  for (let next = waiting.shift(); next !== undefined; next = waiting.shift()) {
+    const person = members.find((m) => m.id === next);
+    for (const parentId of person ? up(person) : []) {
+      if (found.has(parentId)) continue;
+      found.set(parentId, (found.get(next) as number) + 1);
+      waiting.push(parentId);
+    }
+  }
+  return found;
+}
+
+/**
+ * Who can be picked as a partner of the member being edited (`undefined` for someone new): everyone
+ * except themself, anyone above or below them (step parents too), brothers and sisters, and aunts,
+ * uncles, nephews and nieces by birth. It catches a wrong tap; cousins are offered.
+ */
+export function partnerChoices(memberId: string | undefined, members: Member[]): Member[] {
+  if (memberId === undefined) return members;
+  const mine = linesUp(memberId, members, birthParentIds);
+  const above = linesUp(memberId, members, (m) => m.parentIds);
+  return members.filter((candidate) => {
+    if (above.has(candidate.id) || linesUp(candidate.id, members, (m) => m.parentIds).has(memberId)) return false;
+    const theirs = linesUp(candidate.id, members, birthParentIds);
+    return ![...theirs].some(([id, depth]) => mine.has(id) && Math.min(depth, mine.get(id) as number) <= 1);
+  });
 }

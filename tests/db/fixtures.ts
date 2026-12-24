@@ -1,12 +1,16 @@
 // Shared builders for the database tests.
 
+import { dayOf } from '../../src/domain/age';
 import type { Light, Member, TriageSuggestion } from '../../src/domain/types';
 
-/** A complete member; tests override only the fields they care about. */
+/** A complete member; tests override only the fields they care about. Their age was typed today. */
 export function member(overrides: Partial<Member> & Pick<Member, 'id'>): Member {
   return {
     name: overrides.id,
     age: 40,
+    bornOn: null,
+    ageNotedOn: dayOf(new Date()),
+    passedAway: false,
     gender: 'Other',
     kind: 'Adult',
     face: 0,
@@ -17,6 +21,8 @@ export function member(overrides: Partial<Member> & Pick<Member, 'id'>): Member 
     vaccines: '',
     familyFlags: [],
     parentIds: [],
+    parentKinds: Object.fromEntries((overrides.parentIds ?? []).map((id) => [id, 'birth' as const])),
+    partnerIds: [],
     createdAt: '2026-10-29T00:00:00.000Z',
     ...overrides,
   };

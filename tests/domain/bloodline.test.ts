@@ -101,6 +101,28 @@ describe('bloodRelativeHistory', () => {
   });
 });
 
+describe('bloodRelativeHistory and step families', () => {
+  const papa = member({ id: 'papa', name: 'Mohan', conditions: ['Diabetes'] });
+  const mummy = member({ id: 'mummy', name: 'Asha', conditions: ['Thyroid'], partnerIds: ['ravi'] });
+  const ravi = member({ id: 'ravi', name: 'Ravi', conditions: ['High BP'], partnerIds: ['mummy'] });
+  const me = member({ id: 'me', name: 'Aarav', parentIds: ['papa', 'mummy', 'ravi'], parentKinds: { papa: 'birth', mummy: 'birth', ravi: 'step' } });
+  // Ravi's own daughter: she and Aarav share only a step parent, so they are not blood relatives.
+  const stepSister = member({ id: 'step', name: 'Tara', parentIds: ['ravi'], conditions: ['Cancer'] });
+  const halfSister = member({ id: 'half', name: 'Mira', parentIds: ['mummy', 'ravi'], conditions: ['Heart problem'] });
+  const names = (id: string) => bloodRelativeHistory(id, [papa, mummy, ravi, me, stepSister, halfSister]).map((n) => n.relative);
+
+  it('leaves out a step parent, a step sister and a partner', () => {
+    expect(names('me')).toEqual(['Mohan', 'Asha', 'Mira']);
+    expect(names('step')).toEqual(['Ravi', 'Mira']);
+    expect(names('mummy')).toEqual([]);
+  });
+
+  it('still counts someone who has died', () => {
+    const history = bloodRelativeHistory('me', [{ ...papa, passedAway: true }, me]);
+    expect(history.map((n) => n.relative)).toEqual(['Mohan']);
+  });
+});
+
 describe('familyHistoryForAi', () => {
   const note = (condition: string, relative: string, relation: string, kin: 'parent' | 'grandparent' | 'great-grandparent' | 'sibling') => ({
     condition,

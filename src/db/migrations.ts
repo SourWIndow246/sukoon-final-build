@@ -88,7 +88,34 @@ const MIGRATIONS: string[][] = [
       data TEXT NOT NULL
     )`,
   ],
+  // Version 6: the family tree. born_on is YYYY-MM-DD, YYYY-MM or YYYY. age and age_months are as they
+  // were typed on age_noted_on (YYYY-MM-DD) and are counted on from there (see domain/age). An age
+  // saved before now may have been corrected at any time, so it counts from the day of this update.
+  [
+    'ALTER TABLE members ADD COLUMN passed_away INTEGER NOT NULL DEFAULT 0',
+    'ALTER TABLE members ADD COLUMN born_on TEXT',
+    'ALTER TABLE members ADD COLUMN age_months INTEGER',
+    'ALTER TABLE members ADD COLUMN age_noted_on TEXT',
+    "UPDATE members SET age_noted_on = date('now', 'localtime')",
+    // birth or step. Everyone linked before now was asked for as a parent by birth.
+    "ALTER TABLE member_parents ADD COLUMN kind TEXT NOT NULL DEFAULT 'birth'",
+    // One row per couple, with the smaller id first, so a couple can never be stored twice.
+    `CREATE TABLE member_partners (
+      a_id TEXT NOT NULL,
+      b_id TEXT NOT NULL,
+      PRIMARY KEY (a_id, b_id),
+      CHECK (a_id < b_id)
+    )`,
+    'CREATE INDEX member_partners_b ON member_partners (b_id)',
+    'CREATE INDEX checkins_started ON checkins (started_at)',
+    'CREATE INDEX checkins_member ON checkins (member_id, started_at)',
+    'CREATE INDEX messages_checkin ON messages (checkin_id)',
+    'CREATE INDEX prescriptions_member ON prescriptions (member_id, visit_date)',
+  ],
 ];
+
+/** The schema version this app writes. */
+export const SCHEMA_VERSION = MIGRATIONS.length;
 
 /**
  * Bring the database up to the latest schema. Safe to run on every launch: it does only

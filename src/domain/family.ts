@@ -10,6 +10,32 @@ export const PARENTS_MAX = 2;
 /** The conditions asked about as running in the family. */
 export const FAMILY_FLAGS = ['diabetes', 'hypertension', 'heart disease', 'thyroid', 'cancer', 'mental health'];
 
+/** This person's parents by birth: the only ones who pass family history down. */
+export function birthParentIds(member: Pick<Member, 'parentIds' | 'parentKinds'>): string[] {
+  return member.parentIds.filter((id) => member.parentKinds[id] !== 'step');
+}
+
+/** Everyone who can fall ill: the people to offer for a check-in, a prescription or on Home. Someone who has died stays in the tree and in family history only. */
+export function livingMembers(members: Member[]): Member[] {
+  return members.filter((m) => !m.passedAway);
+}
+
+/**
+ * "You" in the family: the member chosen (the setting `selfId`), or, when nobody was chosen or that
+ * person is gone, the only one whose relation says Self. Null when that leaves it unclear.
+ */
+export function selfMember(selfId: string | null, members: Member[]): Member | null {
+  const chosen = members.find((m) => m.id === selfId);
+  if (chosen) return chosen;
+  const selves = members.filter((m) => m.relation.trim().toLowerCase() === 'self');
+  return selves.length === 1 ? selves[0] : null;
+}
+
+/** The parent links a new brother or sister of this person starts with. Empty when they have no parents in the app: ask for a parent first, then link both. */
+export function siblingLinks(member: Member): Pick<Member, 'parentIds' | 'parentKinds'> {
+  return { parentIds: [...member.parentIds], parentKinds: { ...member.parentKinds } };
+}
+
 /** A condition that runs in the family, and the relative it comes from. */
 export type AncestorFlag = { condition: string; relative: string };
 
@@ -81,7 +107,7 @@ export function familyCondition(raw: string): string | null {
 }
 
 /**
- * Family conditions on a member's ancestor lines, through both parents and as far
+ * Family conditions on a member's ancestor lines, through both birth parents and as far
  * back as the tree goes. The member's own flags are not included. Each ancestor is
  * visited once, so a shared grandparent is listed once, and a damaged tree that
  * loops back on itself cannot make this run forever.
@@ -103,11 +129,11 @@ export function ancestorFlags(id: string, members: Member[]): AncestorFlag[] {
     for (const condition of ancestor.familyFlags) {
       found.push({ condition, relative: ancestor.name });
     }
-    for (const parentId of ancestor.parentIds) visit(parentId);
+    for (const parentId of birthParentIds(ancestor)) visit(parentId);
   };
 
   const member = members.find((m) => m.id === id);
-  for (const parentId of member?.parentIds ?? []) visit(parentId);
+  for (const parentId of member ? birthParentIds(member) : []) visit(parentId);
   return found;
 }
 
@@ -133,36 +159,54 @@ export function createsCycle(childId: string, parentId: string, members: Member[
 /**
  * Group members into generations for the family tree: layer 0 has people with no
  * parents in the family, and everyone else sits one layer below their deepest
- * parent. A parent then comes down to the layer just above their shallowest child
- * (beside the other parent) when that is lower. Within a layer, members keep the order
- * they were given in. Parent links
- * to members who no longer exist are ignored, and a loop in the data cannot hang
- * this (the loop is cut where it closes).
+ * parent. Partners share a layer, so a couple moves as one. A parent then comes down to the layer
+ * just above their shallowest child (beside the other parent) when that is lower. Within a layer,
+ * members keep the order they were given in. Links to members who no longer exist are ignored, and
+ * a loop in the data cannot hang this (the loop is cut where it closes).
  */
 export function familyLayers(members: Member[]): Member[][] {
+  // Partners, and their partners, are one group: `groupOf` names it by its first member.
+  const byId = new Map(members.map((m) => [m.id, m]));
+  const groupOf = new Map<string, string>();
+  for (const { id } of members) {
+    if (groupOf.has(id)) continue;
+    const waiting = [id];
+    for (let next = waiting.pop(); next !== undefined; next = waiting.pop()) {
+      if (groupOf.has(next)) continue;
+      groupOf.set(next, id);
+      waiting.push(...(byId.get(next)?.partnerIds ?? []).filter((partner) => byId.has(partner)));
+    }
+  }
+  const parentGroups = new Map<string, Set<string>>();
+  const childGroups = new Map<string, Set<string>>();
+  for (const group of groupOf.values()) {
+    parentGroups.set(group, new Set());
+    childGroups.set(group, new Set());
+  }
+  for (const member of members) {
+    const group = groupOf.get(member.id) as string;
+    for (const parentId of member.parentIds) {
+      const above = groupOf.get(parentId);
+      if (above === undefined || above === group) continue;
+      parentGroups.get(group)?.add(above);
+      childGroups.get(above)?.add(group);
+    }
+  }
   const depths = new Map<string, number>();
+  const lowest = (groups: Set<string> | undefined) => Math.max(-1, ...[...(groups ?? [])].map((g) => depths.get(g) ?? 0));
 
-  // `path` holds the ids on the way down to `id`, to cut a loop where it closes.
-  const depthOf = (id: string, path: ReadonlySet<string> = new Set()): number => {
-    const known = depths.get(id);
+  // `path` holds the groups on the way down to this one, to cut a loop where it closes.
+  const depthOf = (group: string, path: ReadonlySet<string> = new Set()): number => {
+    const known = depths.get(group);
     if (known !== undefined) return known;
-    if (path.has(id)) return 0;
-
-    const nextPath = new Set(path).add(id);
-    const member = members.find((m) => m.id === id);
-    const parentIds = (member?.parentIds ?? []).filter((parentId) =>
-      members.some((m) => m.id === parentId),
-    );
-    const depth =
-      parentIds.length === 0
-        ? 0
-        : 1 + Math.max(...parentIds.map((parentId) => depthOf(parentId, nextPath)));
-
-    depths.set(id, depth);
+    if (path.has(group)) return 0;
+    const nextPath = new Set(path).add(group);
+    const above = [...(parentGroups.get(group) ?? [])].map((parent) => depthOf(parent, nextPath));
+    const depth = above.length === 0 ? 0 : 1 + Math.max(...above);
+    depths.set(group, depth);
     return depth;
   };
-
-  for (const member of members) depthOf(member.id);
+  for (const group of parentGroups.keys()) depthOf(group);
 
   // A parent belongs in the row just above their shallowest child, so the line to that child
   // never crosses a row: a parent who married in, or whose own side goes back fewer generations
@@ -171,18 +215,11 @@ export function familyLayers(members: Member[]): Member[][] {
   // settles; the pass limit is only a guard for data with loops in it.
   for (let pass = 0; pass < members.length; pass++) {
     let moved = false;
-    for (const member of members) {
-      const childDepths = members
-        .filter((m) => m.id !== member.id && m.parentIds.includes(member.id))
-        .map((m) => depths.get(m.id) as number);
-      if (childDepths.length === 0) continue;
-      const wanted = Math.min(...childDepths) - 1;
-      const parentDepths = member.parentIds
-        .filter((id) => id !== member.id && depths.has(id))
-        .map((id) => depths.get(id) as number);
-      const lowest = parentDepths.length === 0 ? 0 : 1 + Math.max(...parentDepths);
-      if (wanted > (depths.get(member.id) as number) && wanted >= lowest) {
-        depths.set(member.id, wanted);
+    for (const [group, children] of childGroups) {
+      if (children.size === 0) continue;
+      const wanted = Math.min(...[...children].map((child) => depths.get(child) as number)) - 1;
+      if (wanted > (depths.get(group) as number) && wanted >= 1 + lowest(parentGroups.get(group))) {
+        depths.set(group, wanted);
         moved = true;
       }
     }
@@ -191,7 +228,7 @@ export function familyLayers(members: Member[]): Member[][] {
 
   const byDepth = new Map<number, Member[]>();
   for (const member of members) {
-    const depth = depths.get(member.id) as number;
+    const depth = depths.get(groupOf.get(member.id) as string) as number;
     byDepth.set(depth, [...(byDepth.get(depth) ?? []), member]);
   }
 
@@ -201,20 +238,26 @@ export function familyLayers(members: Member[]): Member[][] {
 }
 
 /**
- * Remove a member and unlink them as a parent. Their children stay (only the
+ * Remove a member and unlink them as a parent and as a partner. Their children stay (only the
  * link goes) and so does everyone else. Returns a new list; the input is not changed.
  */
 export function unlinkParent(members: Member[], removedId: string): Member[] {
   return members
     .filter((m) => m.id !== removedId)
-    .map((m) => ({ ...m, parentIds: m.parentIds.filter((parentId) => parentId !== removedId) }));
+    .map((m) => ({
+      ...m,
+      parentIds: m.parentIds.filter((parentId) => parentId !== removedId),
+      parentKinds: Object.fromEntries(Object.entries(m.parentKinds).filter(([parentId]) => parentId !== removedId)),
+      partnerIds: m.partnerIds.filter((partnerId) => partnerId !== removedId),
+    }));
 }
 
-/** Everyone above this member through their parents, each once, nearest first, with how far up. A loop cannot hang it. */
+/** Everyone above this member through their birth parents, each once, nearest first, with how far up. A loop cannot hang it. */
 function ancestorsOf(id: string, members: Member[]): { member: Member; depth: number }[] {
   const found: { member: Member; depth: number }[] = [];
   const seen = new Set<string>([id]);
-  let layer = members.find((m) => m.id === id)?.parentIds ?? [];
+  const self = members.find((m) => m.id === id);
+  let layer = self ? birthParentIds(self) : [];
   for (let depth = 1; layer.length > 0; depth++) {
     const next: string[] = [];
     for (const parentId of layer) {
@@ -223,7 +266,7 @@ function ancestorsOf(id: string, members: Member[]): { member: Member; depth: nu
       const parent = members.find((m) => m.id === parentId);
       if (!parent) continue;
       found.push({ member: parent, depth });
-      next.push(...parent.parentIds);
+      next.push(...birthParentIds(parent));
     }
     layer = next;
   }
@@ -232,7 +275,7 @@ function ancestorsOf(id: string, members: Member[]): { member: Member; depth: nu
 
 /**
  * Family history from every blood relative in the app: parents and everyone above them, and
- * siblings (anyone who shares a parent). It counts their "runs in the family" flags and their own
+ * siblings (anyone who shares a birth parent). Step parents, step siblings and partners are not blood. It counts their "runs in the family" flags and their own
  * conditions that are family-history conditions. Each relative and condition is listed once; the
  * member's own conditions are not listed.
  */
@@ -241,9 +284,9 @@ export function bloodRelativeHistory(id: string, members: Member[]): BloodlineNo
   if (!member) return [];
   const ancestors = ancestorsOf(id, members);
   const ancestorIds = new Set(ancestors.map((a) => a.member.id));
-  const parents = new Set(member.parentIds);
+  const parents = new Set(birthParentIds(member));
   const siblings = members.filter(
-    (m) => m.id !== id && !ancestorIds.has(m.id) && m.parentIds.some((parentId) => parents.has(parentId)),
+    (m) => m.id !== id && !ancestorIds.has(m.id) && birthParentIds(m).some((parentId) => parents.has(parentId)),
   );
 
   const notes: BloodlineNote[] = [];
