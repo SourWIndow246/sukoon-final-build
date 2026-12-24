@@ -1,3 +1,4 @@
+import { useEffect, useRef, type ComponentRef, type ReactNode } from 'react';
 import { ScrollView, StyleSheet, View } from 'react-native';
 
 import type { Lang } from '../domain/types';
@@ -16,13 +17,21 @@ type ConditionsProps = {
   lang: Lang;
   words: TreeCopy;
   onChoose: (condition: string | null) => void;
+  /** Comes before the conditions, where there is no room for a line of its own. */
+  lead?: ReactNode;
 };
 
 /** The conditions noted in this family. Choosing one shows who it is noted for; choosing it again puts it away. */
-export function Conditions({ conditions, chosen, sentence, lang, words, onChoose }: ConditionsProps) {
+export function Conditions({ conditions, chosen, sentence, lang, words, onChoose, lead }: ConditionsProps) {
+  const strip = useRef<ComponentRef<typeof ScrollView>>(null);
+  const led = lead !== undefined;
+  useEffect(() => {
+    if (led) strip.current?.scrollTo({ x: 0, animated: false });
+  }, [led]);
   return (
     <View style={styles.block}>
-      <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.chips} style={styles.strip}>
+      <ScrollView ref={strip} horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.chips} style={styles.strip}>
+        {lead}
         {conditions.map((condition) => (
           <Chip
             key={condition}

@@ -8,7 +8,7 @@ export function names(list: readonly string[], lang: Lang, most = Infinity): str
   const and = say(lang, 'and', 'और', 'aur');
   if (list.length > most) {
     const rest = list.length - (most - 1);
-    return `${list.slice(0, most - 1).join(', ')} ${and} ${say(lang, `${rest} more`, `${rest} और लोग`, `${rest} aur log`)}`;
+    return `${list.slice(0, most - 1).join(', ')} ${and} ${say(lang, `${rest} more`, `${rest} अन्य`, `${rest} anya`)}`;
   }
   if (list.length < 2) return list.join('');
   return `${list.slice(0, -1).join(', ')} ${and} ${list[list.length - 1]}`;
@@ -20,7 +20,7 @@ export const MOST_NAMES = 4;
 export const treeCopy = (lang: Lang) => ({
   title: say(lang, 'Our family', 'हमारा परिवार', 'Hamara parivaar'),
   size: (people: number, generations: number) => {
-    const who = say(lang, people === 1 ? '1 person' : `${people} people`, `${people} लोग`, `${people} log`);
+    const who = say(lang, people === 1 ? '1 person' : `${people} people`, people === 1 ? '1 व्यक्ति' : `${people} लोग`, people === 1 ? '1 vyakti' : `${people} log`);
     if (generations < 2) return who;
     return `${who}, ${say(lang, `${generations} generations`, `${generations} पीढ़ियाँ`, `${generations} peedhiyan`)}`;
   },
@@ -52,6 +52,13 @@ export const treeCopy = (lang: Lang) => ({
   // Could not be read
   failed: say(lang, 'We could not open your family list.', 'परिवार की सूची नहीं खुल पाई।', 'Parivaar ki list nahi khul payi.'),
   retry: say(lang, 'Try again', 'फिर से कोशिश करें', 'Phir se koshish karein'),
+
+  stale: say(
+    lang,
+    'We could not read your family again. This may be out of date.',
+    'परिवार की जानकारी दोबारा नहीं खुल पाई। यह पुरानी हो सकती है।',
+    'Parivaar ki jaankari dobara nahi khul payi. Yeh purani ho sakti hai.',
+  ),
 
   // Under the tree
   alone: (name: string) =>
@@ -178,18 +185,26 @@ export const treeCopy = (lang: Lang) => ({
     const p = say(
       lang,
       prescriptions === 1 ? '1 prescription with its photo' : `${prescriptions} prescriptions with their photos`,
-      `${prescriptions} पर्चियाँ और उनके फ़ोटो`,
-      `${prescriptions} parchiyan aur unke photo`,
+      `फ़ोटो समेत ${prescriptions} ${prescriptions === 1 ? 'पर्ची' : 'पर्चियाँ'}`,
+      `photo samet ${prescriptions} ${prescriptions === 1 ? 'parchi' : 'parchiyan'}`,
     );
     const page = say(lang, 'their page', 'उनका पेज', 'unka page');
+    const alone = checkins === 0 && prescriptions === 0;
     const what = names([page, ...(checkins > 0 ? [c] : []), ...(prescriptions > 0 ? [p] : [])], lang);
     return say(
       lang,
       `This deletes ${what} from this phone. It cannot be undone.`,
-      `इस फ़ोन से ${what} हट जाएगा। यह वापस नहीं आएगा।`,
-      `Is phone se ${what} hat jayega. Yeh wapas nahi aayega.`,
+      `इस फ़ोन से ${what} ${alone ? 'हट जाएगा। यह' : 'हट जाएँगे। ये'} वापस नहीं ${alone ? 'आएगा' : 'आएँगे'}।`,
+      `Is phone se ${what} ${alone ? 'hat jayega. Yeh' : 'hat jayenge. Ye'} wapas nahi ${alone ? 'aayega' : 'aayenge'}.`,
     );
   },
+  /** When how much they have could not be read. */
+  removeAll: say(
+    lang,
+    'This deletes their page and all their check-ins, prescriptions and photos from this phone. It cannot be undone.',
+    'इस फ़ोन से उनका पेज और उनकी सारी बातचीत, पर्चियाँ और फ़ोटो हट जाएँगे। ये वापस नहीं आएँगे।',
+    'Is phone se unka page aur unki saari baatcheet, parchiyan aur photo hat jayenge. Ye wapas nahi aayenge.',
+  ),
   historyLost: (name: string, relatives: readonly string[]) => {
     const who = names(relatives, lang, MOST_NAMES);
     return say(

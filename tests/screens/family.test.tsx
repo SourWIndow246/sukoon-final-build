@@ -5,6 +5,7 @@
 import { AccessibilityInfo, Text as NativeText } from 'react-native';
 import { useRouter } from 'expo-router';
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react-native';
+import { testRouter } from 'expo-router/testing-library';
 
 import Family from '../../app/(tabs)/family';
 import { startCheckin, addMessage } from '../../src/db/checkins';
@@ -103,6 +104,27 @@ describe('when the family cannot be read', () => {
     failing.mockRestore();
     await fireEvent.press(screen.getByRole('button', { name: 'Try again' }));
     expect(await screen.findByTestId(on('isha'))).toBeOnTheScreen();
+  });
+});
+
+describe('when the family cannot be read again', () => {
+  it.each(['Tree', 'List'])('keeps what it had, says it may be old, and recovers on Try again (%s)', async (view) => {
+    await seed();
+    await renderFamily();
+    await fireEvent.press(await screen.findByRole('button', { name: view }));
+    await fireEvent.press(screen.getByRole('button', { name: 'Add a family member' }));
+    await screen.findByText('Save Shanta and go back');
+    await saveMember(db, member({ id: 'nani', name: 'Shanta', age: 71, relation: 'Nani' }));
+    const failing = jest.spyOn(db, 'all').mockRejectedValue(new Error('locked'));
+    await testRouter.back('/family');
+    await waitFor(() => expect(screen).toHavePathname('/family'));
+
+    expect(await screen.findByText('We could not read your family again. This may be out of date.')).toBeOnTheScreen();
+    expect(screen.getByText('6 people, 3 generations')).toBeOnTheScreen();
+    failing.mockRestore();
+    await fireEvent.press(screen.getByRole('button', { name: 'Try again' }));
+    expect(await screen.findByText('7 people, 3 generations')).toBeOnTheScreen();
+    expect(screen.queryByText(/^We could not read/)).toBeNull();
   });
 });
 
@@ -322,11 +344,12 @@ describe('the list', () => {
     expect(await screen.findByTestId('tree-window')).toBeOnTheScreen();
   });
 
+  function BigText() {
+    const { setEasyReading, easyReading } = useTheme();
+    return easyReading ? <Family /> : <NativeText onPress={() => setEasyReading(true)}>Easy</NativeText>;
+  }
+
   it('comes first with Easy reading', async () => {
-    function BigText() {
-      const { setEasyReading, easyReading } = useTheme();
-      return easyReading ? <Family /> : <NativeText onPress={() => setEasyReading(true)}>Easy</NativeText>;
-    }
     await seed();
     await renderScreens({ ...routes, family: BigText }, '/family');
     await fireEvent.press(screen.getByText('Easy'));
@@ -334,6 +357,27 @@ describe('the list', () => {
     expect(screen.queryByTestId('tree-backdrop', { includeHiddenElements: true })).toBeNull();
     // The whole words on the button, now that it has the width.
     expect(screen.getByText('Add a family member')).toBeOnTheScreen();
+    expect(screen.getByRole('button', { name: 'Add a family member' })).toHaveStyle({ minHeight: 56 });
+  });
+
+  it('gives the tree its room with Easy reading: a heading of one row, and what is under the tree scrolls', async () => {
+    await seed();
+    await renderScreens({ ...routes, family: BigText }, '/family');
+    await fireEvent.press(screen.getByText('Easy'));
+    await fireEvent.press(await screen.findByRole('button', { name: 'Tree' }));
+
+    expect(screen.queryByText('6 people, 3 generations')).toBeNull();
+    expect(screen.getByRole('button', { name: 'Add a family member' })).toHaveStyle({ minHeight: 56 });
+    expect(screen.getByTestId('tree-stage')).toHaveStyle({ flexShrink: 0, flexGrow: 1 });
+    expect(screen.getByTestId('tree-panel')).toHaveStyle({ flexShrink: 1, flexGrow: 0 });
+
+    // One chip among the conditions, where there is no room for a line about who is lit.
+    await openPerson('isha');
+    await fireEvent.press(screen.getByRole('button', { name: 'Close' }));
+    const all = await within(screen.getByTestId('tree-panel')).findByRole('button', { name: 'Show everyone' });
+    expect(screen.queryByText('Isha and relatives')).toBeNull();
+    await fireEvent.press(all);
+    expect(screen.queryByRole('button', { name: 'Show everyone' })).toBeNull();
   });
 });
 
@@ -373,6 +417,25 @@ describe('taking someone out', () => {
     await fireEvent.changeText(box, 'delete');
     expect(screen.getByRole('button', { name: 'Yes, remove' })).toBeEnabled();
     expect(await getMember(db, 'rajesh')).not.toBeNull();
+  });
+
+  it.each(['checkins', 'prescriptions'])('never says they have no records when the %s cannot be read', async (table) => {
+    const all = db.all.bind(db);
+    jest.spyOn(db, 'all').mockImplementation(((sql: string, ...rest: never[]) =>
+      new RegExp(`from ${table}`, 'i').test(sql) ? Promise.reject(new Error('locked')) : all(sql, ...rest)) as never);
+    await fireEvent.changeText(await askToRemove(), 'DELETE');
+    expect(
+      await screen.findByText('This deletes their page and all their check-ins, prescriptions and photos from this phone. It cannot be undone.'),
+    ).toBeOnTheScreen();
+    expect(screen.getByRole('button', { name: 'Yes, remove' })).toBeEnabled();
+  });
+
+  it('does not remove them before it has said what goes', async () => {
+    const all = db.all.bind(db);
+    jest.spyOn(db, 'all').mockImplementation(((sql: string, ...rest: never[]) =>
+      /from checkins/i.test(sql) ? new Promise(() => undefined) : all(sql, ...rest)) as never);
+    await fireEvent.changeText(await askToRemove(), 'DELETE');
+    expect(screen.getByRole('button', { name: 'Yes, remove' })).toBeDisabled();
   });
 
   it('removes them with their records and photos, and tells the user', async () => {

@@ -2,7 +2,6 @@ import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } fro
 import { ScrollView, StyleSheet, useWindowDimensions, View } from 'react-native';
 import { useLocalSearchParams, useRouter, type Href } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import Svg, { Path } from 'react-native-svg';
 
 import type { Db } from '../db/Db';
 import { useDb } from '../db/DbProvider';
@@ -27,9 +26,10 @@ import { useOpenOnce } from '../ui/useOpenOnce';
 import { readFamily } from './banyan/family';
 import { Conditions } from './Conditions';
 import { conditionsIn, shapeOf, traceCondition, tracedSentence, treePeople } from './facts';
+import { HILL } from './Hill';
 import { PersonSheet, type RelativeLink } from './PersonSheet';
 import { TreeBackdrop } from './TreeBackdrop';
-import { CONTROLS_ROOM, TreeCanvas } from './TreeCanvas';
+import { TreeCanvas } from './TreeCanvas';
 import { treeCopy, type TreeCopy } from './treeCopy';
 import { TreeList } from './TreeList';
 import { useScreenReader } from './useScreenReader';
@@ -84,17 +84,20 @@ export function FamilyScreen({ inTabs = false }: { inTabs?: boolean }) {
   // Someone who was not here at the last look has just been added: the tree opens at them.
   const before = useRef<{ shape: string; ids: Set<string> } | null>(null);
   const [openAt, setOpenAt] = useState<string | null>(asked);
+  const [focus, setFocus] = useState<{ id: string } | null>(asked === null ? null : { id: asked });
   const [shown, setShown] = useState<Loaded | null>(null);
   if (data !== null && shown !== data) {
     const last = before.current;
     const added = last === null ? [] : data.members.filter((m) => !last.ids.has(m.id));
-    if (added.length === 1) setOpenAt(added[0].id);
+    if (added.length === 1) {
+      setOpenAt(added[0].id);
+      setFocus(null); // or it would go to whoever they were added beside
+    }
     else if (last !== null && last.shape !== data.shape) setOpenAt(null);
     before.current = { shape: data.shape, ids: new Set(data.members.map((m) => m.id)) };
     setShown(data);
   }
 
-  const [focus, setFocus] = useState<{ id: string } | null>(asked === null ? null : { id: asked });
   const [person, setPerson] = useState<string | null>(null);
   const [sheetOpen, setSheetOpen] = useState(false);
   const [chosen, setChosen] = useState<string | null>(traceAsked === null ? null : familyCondition(traceAsked));
@@ -149,9 +152,11 @@ export function FamilyScreen({ inTabs = false }: { inTabs?: boolean }) {
     reload();
   }
 
+  const focused = focus === null ? undefined : members.find((m) => m.id === focus.id);
   const heading = (
     <Heading
       words={words}
+      small={largeText && view === 'tree' && members.length > 0}
       line={members.length > 0 ? words.size(members.length, generations) : null}
       onAdd={members.length > 0 ? add : undefined}
       onBack={inTabs ? undefined : back}
@@ -165,23 +170,36 @@ export function FamilyScreen({ inTabs = false }: { inTabs?: boolean }) {
   );
   const conditionStrip =
     conditions.length > 0 ? (
-      <Conditions chosen={condition} conditions={conditions} lang={lang} onChoose={setChosen} sentence={sentence} words={words} />
+      <Conditions
+        chosen={condition}
+        conditions={conditions}
+        lang={lang}
+        // With large text every line counts: one chip instead of a row about who is lit.
+        lead={largeText && view === 'tree' && focused ? <Chip icon={TreeIcon} label={words.showAll} onPress={() => setFocus(null)} /> : undefined}
+        onChoose={setChosen}
+        sentence={sentence}
+        words={words}
+      />
     ) : null;
 
-  const focused = focus === null ? undefined : members.find((m) => m.id === focus.id);
   const linked = members.some((m) => m.partnerIds.length > 0 || m.parentIds.some((id) => members.some((p) => p.id === id)));
   const help = members.length === 1 ? words.alone(members[0].name) : !linked ? words.nobodyLinked : null;
-  const hasPanel = focused !== undefined || help !== null || conditionStrip !== null;
+  const hasPanel = focused !== undefined || help !== null || conditionStrip !== null || error;
+  const showAll = () => setFocus(null);
+  const stale = error ? (
+    <View accessibilityLiveRegion="polite" style={styles.stale}>
+      <Text>{words.stale}</Text>
+      <Button label={words.retry} icon={RetryIcon} variant="secondary" onPress={reload} />
+    </View>
+  ) : null;
 
-  // Room for what lies over the tree. The panel is below it, so only the switch and the buttons do.
+  // Room for what lies over the tree: the switch, and the top of the ground.
   const insets = useMemo(
     () => {
       const taller = easyReading ? tokens.space[1] : 0;
-      // The hill at the top of the panel comes up over the foot of the tree.
-      const foot = hasPanel ? HILL + tokens.space[0] : tokens.space[4];
-      return { top: tokens.touch + taller + tokens.space[4], bottom: CONTROLS_ROOM + taller + foot, side: tokens.space[2] };
+      return { top: tokens.touch + taller + tokens.space[4], bottom: HILL + tokens.space[0], side: tokens.space[2] };
     },
-    [hasPanel, easyReading],
+    [easyReading],
   );
 
   return (
@@ -215,6 +233,7 @@ export function FamilyScreen({ inTabs = false }: { inTabs?: boolean }) {
               {heading}
               <View style={styles.listSwitch}>{toggle}</View>
               {conditionStrip === null ? null : <View style={[styles.listPanel, { backgroundColor: c.surface }]}>{conditionStrip}</View>}
+              {stale}
               {help === null || members.length === 1 ? null : <Text style={styles.help}>{help}</Text>}
             </View>
           }
@@ -228,7 +247,7 @@ export function FamilyScreen({ inTabs = false }: { inTabs?: boolean }) {
       ) : (
         <>
           {heading}
-          <View style={styles.stage}>
+          <View style={styles.stage} testID="tree-stage">
             <TreeCanvas
               // A family of another shape is another tree: it opens and grows again.
               key={data.shape}
@@ -237,7 +256,7 @@ export function FamilyScreen({ inTabs = false }: { inTabs?: boolean }) {
               insets={insets}
               lang={lang}
               members={members}
-              onEmpty={() => setFocus(null)}
+              onEmpty={showAll}
               onNoSelf={() => toast.show(words.whoIsYou)}
               onPerson={openPerson}
               openAt={openAt}
@@ -248,17 +267,20 @@ export function FamilyScreen({ inTabs = false }: { inTabs?: boolean }) {
             <View pointerEvents="box-none" style={styles.overSwitch}>{toggle}</View>
           </View>
           {hasPanel ? (
-            <Panel width={width} foot={inTabs ? UNDER_TABS : tokens.space[3]}>
-              {focused ? (
+            <Panel foot={inTabs ? UNDER_TABS : tokens.space[3]}>
+              {stale}
+              {focused && !(largeText && conditionStrip !== null) ? (
                 <View style={styles.lit}>
                   <Text variant="label" style={styles.litText}>{words.lit(focused.name)}</Text>
-                  <Button label={words.showAll} variant="ghost" onPress={() => setFocus(null)} />
+                  <Button label={words.showAll} variant="ghost" onPress={showAll} />
                 </View>
               ) : null}
               {conditionStrip}
               {help === null ? null : <Text style={styles.help}>{help}</Text>}
             </Panel>
-          ) : null}
+          ) : (
+            <View style={{ height: inTabs ? UNDER_TABS : tokens.space[3], backgroundColor: c.surface }} />
+          )}
         </>
       )}
 
@@ -289,32 +311,44 @@ function useKept(person: Member | null): Member | null {
   return last.current;
 }
 
-type HeadingProps = { words: TreeCopy; line: string | null; onAdd?: () => void; onBack?: () => void };
+type HeadingProps = {
+  words: TreeCopy;
+  line: string | null;
+  /** One row, for the tree with large text: the tree needs the height. The list has it all in full. */
+  small?: boolean;
+  onAdd?: () => void;
+  onBack?: () => void;
+};
 
-function Heading({ words, line, onAdd, onBack }: HeadingProps) {
-  const { c, icon, largeText } = useTheme();
+/** In a heading of one row the words grow with the phone's setting up to here. */
+const SMALL_GROWS = 1.4;
+
+function Heading({ words, line, small = false, onAdd, onBack }: HeadingProps) {
+  const { c, icon, largeText, easyReading } = useTheme();
+  const tall = largeText && !small;
+  const grows = small ? SMALL_GROWS : undefined;
   return (
-    <View style={[styles.header, largeText && styles.headerTall]}>
+    <View style={[styles.header, tall && styles.headerTall]}>
       {onBack ? (
-        <PressableScale accessibilityLabel={words.back} accessibilityRole="button" onPress={onBack} style={styles.back}>
+        <PressableScale accessibilityLabel={words.back} accessibilityRole="button" onPress={onBack} style={[styles.back, easyReading && styles.taller]}>
           <BackIcon color={c.accent} size={icon.medium} />
           <Text variant="label" style={{ color: c.accent }}>{words.back}</Text>
         </PressableScale>
       ) : null}
-      <View style={[styles.headerRow, largeText && styles.headerTall]}>
-        <View style={largeText ? undefined : styles.titles}>
-          <Text variant="display" accessibilityRole="header">{words.title}</Text>
-          {line === null ? null : <Text variant="caption" muted>{line}</Text>}
+      <View style={[styles.headerRow, tall && styles.headerTall]}>
+        <View style={tall ? undefined : styles.titles}>
+          <Text variant={small ? 'title' : 'display'} accessibilityRole="header" maxFontSizeMultiplier={grows}>{words.title}</Text>
+          {line === null || small ? null : <Text variant="caption" muted>{line}</Text>}
         </View>
         {onAdd ? (
           <PressableScale
             accessibilityLabel={words.addMember}
             accessibilityRole="button"
             onPress={onAdd}
-            style={[styles.add, { backgroundColor: c.primary }]}
+            style={[styles.add, easyReading && styles.taller, { backgroundColor: c.primary }]}
           >
             <AddPersonIcon color={c.onPrimary} size={icon.medium} />
-            <Text variant="label" style={{ color: c.onPrimary }}>{largeText ? words.addMember : words.add}</Text>
+            <Text variant="label" maxFontSizeMultiplier={grows} style={{ color: c.onPrimary }}>{tall ? words.addMember : words.add}</Text>
           </PressableScale>
         ) : null}
       </View>
@@ -322,26 +356,18 @@ function Heading({ words, line, onAdd, onBack }: HeadingProps) {
   );
 }
 
-const HILL = 14;
-
-/** The ground at the foot of the page, with the conditions on it. */
-function Panel({ width, foot, children }: { width: number; foot: number; children: ReactNode }) {
+/** The ground at the foot of the page, with the conditions on it. On a short phone it scrolls, so the tree keeps its room. */
+function Panel({ foot, children }: { foot: number; children: ReactNode }) {
   const { c } = useTheme();
   return (
-    <View style={[styles.panel, { backgroundColor: c.surface, paddingBottom: foot }]}>
-      <Svg
-        accessibilityElementsHidden
-        height={HILL}
-        importantForAccessibility="no-hide-descendants"
-        preserveAspectRatio="none"
-        style={styles.hill}
-        viewBox={`0 0 360 ${HILL}`}
-        width={width}
-      >
-        <Path d={`M0 11C50 1 110 -1 160 5S290 12 360 2V${HILL}H0Z`} fill={c.surface} />
-      </Svg>
+    <ScrollView
+      contentContainerStyle={[styles.panelContent, { paddingBottom: foot }]}
+      persistentScrollbar
+      style={[styles.panel, { backgroundColor: c.surface }]}
+      testID="tree-panel"
+    >
       {children}
-    </View>
+    </ScrollView>
   );
 }
 
@@ -371,6 +397,9 @@ function EmptyFamily({ words, width, onAdd }: { words: TreeCopy; width: number; 
   );
 }
 
+/** The least height of the tree with its buttons. */
+const STAGE = 280;
+
 const styles = StyleSheet.create({
   root: { flex: 1 },
   backdrop: { position: 'absolute', top: 0, left: 0, right: 0 },
@@ -389,13 +418,16 @@ const styles = StyleSheet.create({
     ...leafCorner('button'),
   },
   switch: { flexDirection: 'row', gap: tokens.space[1] },
-  stage: { flex: 1 },
+  taller: { minHeight: tokens.touch + tokens.space[1] },
+  // The tree never gets less than this: what is under it scrolls instead.
+  stage: { flexGrow: 1, flexShrink: 0, flexBasis: STAGE },
   overSwitch: { position: 'absolute', top: tokens.space[0], left: tokens.space[3] },
   listTop: { gap: tokens.space[2] },
   listPanel: { marginHorizontal: tokens.space[2], paddingVertical: tokens.space[2], overflow: 'hidden', ...leafCorner('card') },
   listSwitch: { paddingHorizontal: tokens.space[3] },
-  panel: { paddingTop: tokens.space[1], gap: tokens.space[2] },
-  hill: { position: 'absolute', top: 1 - HILL, left: 0 },
+  panel: { flexGrow: 0, flexShrink: 1 },
+  panelContent: { paddingTop: tokens.space[1], gap: tokens.space[2] },
+  stale: { gap: tokens.space[1], paddingHorizontal: tokens.space[3] },
   lit: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', paddingLeft: tokens.space[3] },
   litText: { flexShrink: 1 },
   help: { paddingHorizontal: tokens.space[3] },

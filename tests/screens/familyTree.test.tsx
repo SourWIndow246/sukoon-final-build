@@ -3,7 +3,7 @@
 
 import { StyleSheet, Text as NativeText } from 'react-native';
 import { getAnimatedStyle } from 'react-native-reanimated';
-import { useRouter } from 'expo-router';
+import { useLocalSearchParams, useRouter } from 'expo-router';
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react-native';
 import { createGestureController } from 'react-native-gesture-handler/jest-utils';
 
@@ -26,7 +26,22 @@ function Before() {
   const router = useRouter();
   return <NativeText onPress={() => router.push('/family-tree?focus=papa&trace=Sugar')}>Go to the tree</NativeText>;
 }
-const routes = { index: Before, 'family-tree': FamilyTreeRoute, 'member/[id]': () => <NativeText>Page</NativeText> };
+/** Saves a child of the person it was opened for and goes back, as the real form does. */
+function EditorStandIn() {
+  const router = useRouter();
+  const { relativeOf } = useLocalSearchParams<{ relativeOf: string }>();
+  return (
+    <NativeText
+      onPress={async () => {
+        await saveMember(db, member({ id: 'new', name: 'Mira', relation: 'Child', age: 1, parentIds: [relativeOf] }));
+        router.back();
+      }}
+    >
+      Save Mira
+    </NativeText>
+  );
+}
+const routes = { 'member/edit': EditorStandIn, index: Before, 'family-tree': FamilyTreeRoute, 'member/[id]': () => <NativeText>Page</NativeText> };
 
 async function seed() {
   await saveMember(db, member({ id: 'dada', name: 'Dada', relation: 'Dada', age: 78, conditions: ['Sugar'] }));
@@ -71,10 +86,21 @@ async function drag(by: Partial<Pan>, release: Partial<Pan> = {}) {
   return held;
 }
 
+/** The window of the tree as the phone measures it. The panel under it grows and shrinks, so this comes more than once. */
+const windowIs = (height: number, width = 360) =>
+  fireEvent(screen.getByTestId('tree-window'), 'layout', { nativeEvent: { layout: { x: 0, y: 0, width, height } } });
+
+/** The middle of a person's place in the window, and its top. */
+function whereIs(id: string) {
+  const { x, y, scale } = place();
+  const spot = StyleSheet.flatten(screen.getByTestId(`tree-place-${id}`).props.style) as { left: number; top: number; width: number };
+  return { x: (spot.left + spot.width / 2) * scale + x, top: spot.top * scale + y };
+}
+
 async function open(url = '/family-tree') {
   await renderScreens(routes, url);
   await screen.findByTestId('tree-window');
-  await fireEvent(screen.getByTestId('tree-window'), 'layout', { nativeEvent: { layout: { x: 0, y: 0, width: 360, height: 520 } } });
+  await windowIs(520);
   await wait(1700); // grown
 }
 
@@ -190,17 +216,77 @@ describe('under a finger', () => {
     await open();
     await fireEvent.press(screen.getByTestId('tree-person-dada'));
     await wait(600);
-    const { x, y, scale } = place();
-    const spot = StyleSheet.flatten(screen.getByTestId('tree-place-dada').props.style) as { left: number; top: number; width: number };
-    expect((spot.left + spot.width / 2) * scale + x).toBeGreaterThan(60);
-    expect((spot.left + spot.width / 2) * scale + x).toBeLessThan(300);
-    expect(spot.top * scale + y).toBeLessThan(520 * 0.4);
+    const dada = whereIs('dada');
+    expect(dada.x).toBeGreaterThan(60);
+    expect(dada.x).toBeLessThan(300);
+    expect(dada.top).toBeLessThan(520 * 0.4);
     expect(within(await screen.findByTestId('sheet-panel')).getByRole('header', { name: 'Dada' })).toBeOnTheScreen();
+  });
+
+  it.each([false, true])('still goes to them when the panel takes some of the window on the way (reduce motion: %s)', async (reduced) => {
+    mockReduced = reduced;
+    await open();
+    await fireEvent.press(screen.getByTestId('tree-person-dada'));
+    await wait(16);
+    await windowIs(454);
+    await wait(700);
+    expect(whereIs('dada').top).toBeLessThan(454 * 0.3);
+    expect(whereIs('dada').top).toBeGreaterThanOrEqual(0);
+  });
+
+  it('goes to the person another page asked for, once the window is measured', async () => {
+    await open('/family-tree?focus=dada');
+    await wait(600);
+    expect(whereIs('dada').top).toBeLessThan(520 * 0.3);
+  });
+
+  it('opens at a relative just added, not at the person they were added beside', async () => {
+    await open();
+    await fireEvent.press(screen.getByTestId('tree-person-me'));
+    await wait(900);
+    await fireEvent.press(screen.getByRole('button', { name: 'Add for Asha: Child' }));
+    await fireEvent.press(await screen.findByText('Save Mira'));
+    await screen.findByTestId('tree-person-new');
+    await windowIs(520);
+    await wait(1700);
+    expect(whereIs('new').top).toBeGreaterThanOrEqual(60); // clear of the Tree / List switch
+    expect(whereIs('new').top).toBeLessThan(350);
+    expect(screen.queryByText('Asha and relatives')).toBeNull();
+  });
+
+  it('stays where a finger has put it when the window changes size', async () => {
+    await open();
+    await fireEvent.press(screen.getByTestId('tree-person-dada'));
+    await wait(700);
+    await drag({ translationX: 20, translationY: 30 });
+    await wait(700);
+    const before = place();
+    await windowIs(500);
+    await wait(700);
+    expect(place().x).toBeCloseTo(before.x, 0);
+    expect(place().y).toBeCloseTo(before.y, 0);
   });
 });
 
 describe('a very large family', () => {
   beforeEach(seedMany);
+
+  it('goes to who a condition is noted for, though its sentence makes the window smaller', async () => {
+    const people = family(120, 2);
+    const last = people.map((p, i) => ({ p, i })).filter(({ p }) => p.parentIds.length > 0).pop() as { p: (typeof people)[number]; i: number };
+    await saveMember(db, member({ id: last.p.id, name: 'Far away', age: 8, parentIds: [...last.p.parentIds], conditions: ['Sugar'] }));
+    await open();
+    expect(screen.queryByTestId(`tree-person-${last.p.id}`)).toBeNull();
+    await fireEvent.press(screen.getByRole('button', { name: 'Diabetes' }));
+    await wait(16);
+    await windowIs(454);
+    await wait(700);
+    const spot = whereIs(last.p.id);
+    expect(spot.x).toBeGreaterThan(0);
+    expect(spot.x).toBeLessThan(360);
+    expect(spot.top).toBeGreaterThan(-20);
+    expect(spot.top).toBeLessThan(400);
+  });
 
   it('has only the people near the window, and does not draw again while it moves a little', async () => {
     await open();
@@ -220,7 +306,7 @@ describe('a very large family', () => {
     expect(place().scale).toBeLessThan(0.1);
     expect(screen.queryAllByTestId(/^tree-person-/)).toHaveLength(0);
 
-    await fireEvent.press(screen.getByTestId('tree-background', { includeHiddenElements: true }), { nativeEvent: { locationX: 180, locationY: 260 } });
+    await fireEvent.press(screen.getByTestId('tree-background', { includeHiddenElements: true }), { nativeEvent: { locationX: 180, locationY: 290 } });
     await wait(400);
     expect(await screen.findByTestId('sheet-panel')).toBeOnTheScreen();
     await wait(600);

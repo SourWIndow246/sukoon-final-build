@@ -32,6 +32,9 @@ const SETTLE = { ...tokens.motion.settle, ...DECIDED };
 /** How far a finger moves before it moves the tree, so a shaky tap is still a tap. */
 const DRAG = tokens.space[2];
 
+/** Where to go, worked out again when the window changes size on the way there. */
+export type Goal = (view: Size) => Camera;
+
 export type TreeCamera = {
   x: SharedValue<number>;
   y: SharedValue<number>;
@@ -42,7 +45,11 @@ export type TreeCamera = {
   onLayout: (event: LayoutChangeEvent) => void;
   /** Where it is now. For handlers, not while rendering. */
   now: () => Camera;
-  flyTo: (to: Camera) => void;
+  /** Where it would lie in a window of this size if nothing else happened. */
+  rest: Goal;
+  flyTo: (to: Goal) => void;
+  /** Stays where it is, but goes there if the window changes size before a finger touches it. */
+  aim: (to: Goal) => void;
   bigger: () => void;
   smaller: () => void;
   whole: () => void;
@@ -82,6 +89,9 @@ export function useTreeCamera({ content, box, area, insets, start }: Tree): Tree
   /** Nobody has moved it yet, so it can still open somewhere better. */
   const untouched = useRef(true);
   const moved = useSharedValue(false);
+  /** How often a finger has come down. A finger ends whatever it was on its way to. */
+  const touches = useSharedValue(0);
+  const goal = useRef<{ to: Goal; touch: number } | null>(null);
 
   const [drawn, setDrawn] = useState(() => drawnAt(first, view, area));
   const shown = useSharedValue(drawn);
@@ -118,7 +128,7 @@ export function useTreeCamera({ content, box, area, insets, start }: Tree): Tree
 
   const now = useCallback(() => ({ x: x.get(), y: y.get(), scale: scale.get() }), [x, y, scale]);
 
-  const flyTo = useCallback(
+  const fly = useCallback(
     (to: Camera) => {
       untouched.current = false;
       if (reduced) {
@@ -145,17 +155,37 @@ export function useTreeCamera({ content, box, area, insets, start }: Tree): Tree
     [reduced, place, now, view, area, shown, flying, x, y, scale],
   );
 
-  // A new size of the window (the first measure, a turned phone, the panel growing) keeps the place,
-  // or opens again when nobody has touched it.
+  const aim = useCallback(
+    (to: Goal) => {
+      goal.current = { to, touch: touches.get() };
+    },
+    [touches],
+  );
+
+  const flyTo = useCallback(
+    (to: Goal) => {
+      aim(to);
+      fly(to(view));
+    },
+    [aim, fly, view],
+  );
+
+  // A new size of the window (the first measure, a turned phone, the panel growing) carries on to where
+  // it was going, or opens again when nobody has touched it, or keeps the place.
   const startRef = useRef(start);
   startRef.current = start;
+  const rest = useCallback(
+    (to: Size) => (untouched.current && !moved.get() ? startRef.current(to) : settle(now(), content, to)),
+    [content, now, moved],
+  );
   const measured = useRef(view);
   useEffect(() => {
     if (measured.current === view) return;
     measured.current = view;
-    if (untouched.current && !moved.get()) place(startRef.current(view));
-    else place(settle(now(), content, view));
-  }, [view, content, place, now, moved]);
+    const going = goal.current !== null && goal.current.touch === touches.get() ? goal.current.to : null;
+    if (going !== null && !untouched.current) fly(going(view));
+    else place((going ?? rest)(view));
+  }, [view, place, fly, rest, touches]);
 
   const onLayout = useCallback((event: LayoutChangeEvent) => {
     const { width, height } = event.nativeEvent.layout;
@@ -168,6 +198,7 @@ export function useTreeCamera({ content, box, area, insets, start }: Tree): Tree
   /** A finger is on it: it stops where it is. */
   const hold = () => {
     'worklet';
+    touches.set((n) => n + 1);
     cancelAnimation(x);
     cancelAnimation(y);
     cancelAnimation(scale);
@@ -292,7 +323,8 @@ export function useTreeCamera({ content, box, area, insets, start }: Tree): Tree
     const at = now();
     const to = Math.min(Math.max(at.scale * factor, smallest), MAX_SCALE);
     const middle = (insets.top + view.height - insets.bottom) / 2;
-    flyTo(settle(zoomAt(at, to, view.width / 2, middle), content, view));
+    const there = zoomAt(at, to, view.width / 2, middle);
+    flyTo((v) => settle(there, content, v));
   };
 
   return {
@@ -304,13 +336,16 @@ export function useTreeCamera({ content, box, area, insets, start }: Tree): Tree
     gesture,
     onLayout,
     now,
+    rest,
     flyTo,
+    aim,
     bigger: () => zoomBy(STEP),
     smaller: () => zoomBy(1 / STEP),
-    whole: () => flyTo(wholeTree(box, view, insets)),
+    whole: () => flyTo((v) => wholeTree(box, v, insets)),
     toggleAt: (px, py) => {
       const at = now();
-      flyTo(at.scale < CLOSE_UP * 0.85 ? settle(zoomAt(at, CLOSE_UP, px, py), content, view) : wholeTree(box, view, insets));
+      const close = at.scale < CLOSE_UP * 0.85 ? zoomAt(at, CLOSE_UP, px, py) : null;
+      flyTo((v) => (close === null ? wholeTree(box, v, insets) : settle(close, content, v)));
     },
   };
 }

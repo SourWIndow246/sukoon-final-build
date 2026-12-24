@@ -159,13 +159,13 @@ function RemovePerson({
   const words = treeCopy(lang);
   const [typed, setTyped] = useState('');
   const [error, setError] = useState<string | null>(null);
-  const [goes, setGoes] = useState<{ checkins: number; prescriptions: number } | null>(null);
+  const [goes, setGoes] = useState<{ checkins: number; prescriptions: number } | 'unknown' | null>(null);
 
   useEffect(() => {
     let live = true;
     Promise.all([listCheckins(db, { memberId: person.id }), listPrescriptions(db, person.id)]).then(
       ([checkins, prescriptions]) => live && setGoes({ checkins: checkins.length, prescriptions: prescriptions.length }),
-      () => live && setGoes({ checkins: 0, prescriptions: 0 }),
+      () => live && setGoes('unknown'), // never "nothing": they may have years of records
     );
     return () => {
       live = false;
@@ -213,7 +213,7 @@ function RemovePerson({
         </View>
       )}
       <View style={styles.group}>
-        {goes === null ? null : <Text>{words.removeWhat(goes.checkins, goes.prescriptions)}</Text>}
+        {goes === null ? null : <Text>{goes === 'unknown' ? words.removeAll : words.removeWhat(goes.checkins, goes.prescriptions)}</Text>}
         {historyLost(person.id, members).map((lost) => (
           <Text key={lost.name}>{words.historyLost(lost.name, lost.relatives)}</Text>
         ))}
@@ -227,7 +227,7 @@ function RemovePerson({
         />
       </View>
       {error === null ? null : <Text accessibilityLiveRegion="polite">{error}</Text>}
-      <Button label={words.yesRemove} icon={TrashIcon} variant="danger" loading={busy} disabled={!isRemoveWord(typed, lang)} onPress={() => void remove()} />
+      <Button label={words.yesRemove} icon={TrashIcon} variant="danger" loading={busy} disabled={goes === null || !isRemoveWord(typed, lang)} onPress={() => void remove()} />
       <Button label={words.noRemove} variant="secondary" disabled={busy} onPress={onBack} />
     </View>
   );

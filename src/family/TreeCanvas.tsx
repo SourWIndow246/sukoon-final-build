@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef } from 'react';
-import { Pressable, StyleSheet, View, type GestureResponderEvent } from 'react-native';
+import { Pressable, StyleSheet, useWindowDimensions, View, type GestureResponderEvent } from 'react-native';
 import { GestureDetector } from 'react-native-gesture-handler';
 import Animated, { useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
 
@@ -17,6 +17,7 @@ import { banyanLayout, describe, relativesOf, visibleNodes, type Box, type TreeL
 import { fitScale, focusOn, lookAt, minScale, opening, READABLE, seen, wholeTree, type Insets, type Size } from './camera';
 import { boxOfDrawn } from './drawn';
 import { aboutLine, healthSentences, linkSentences, treePeople, type Traced } from './facts';
+import { Hill } from './Hill';
 import { nodeSize, plateLine } from './size';
 import { areaOf, groundOf, leavesOf, sapOf, spanOf, wholeOf, woodOf, type LeafLook } from './treeArt';
 import type { TreeCopy } from './treeCopy';
@@ -99,6 +100,7 @@ export function TreeCanvas({
   members, selfId, openAt, focus, traced, grow, lang, words, insets, onPerson, onEmpty, onNoSelf,
 }: TreeCanvasProps) {
   const { c } = useTheme();
+  const { width: screenWidth } = useWindowDimensions();
   const reduced = useReduceMotion();
   const focusId = focus?.id ?? null;
   const { people, size, layout, whole, area, wood, ground, content } = useTree(members, selfId, lang);
@@ -122,7 +124,7 @@ export function TreeCanvas({
   };
 
   const camera = useTreeCamera({ content, box: whole, area, insets, start });
-  const { x, y, scale, view, drawn, flyTo, now } = camera;
+  const { x, y, scale, view, drawn, flyTo, aim, rest, now } = camera;
 
   // ---- growing ----
   const top = area.y;
@@ -165,8 +167,9 @@ export function TreeCanvas({
   useEffect(() => {
     const face = faceOf(layout, size.faceY, focusId);
     if (!face) return;
-    flyTo(focusOn(face, Math.max(now().scale, READABLE), content, view));
-    // Only a new choice moves it; a new layout or window must not.
+    const near = Math.max(now().scale, READABLE);
+    flyTo((v) => focusOn(face, near, content, v));
+    // Only a new choice moves it; a new layout must not.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [focus]);
 
@@ -178,9 +181,13 @@ export function TreeCanvas({
     // Bring the line into sight, unless some of the people it is about are there already.
     const all = new Set([...traced.has, ...traced.family]);
     const box = boxAround(layout, all);
-    const window = seen(now(), view);
-    if (box === null || visibleNodes(layout, window, -layout.cell.width / 2).some((n) => all.has(n.id))) return;
-    flyTo(lookAt({ x: box.x + box.width / 2, y: box.y + box.height / 2 }, Math.min(1, Math.max(0.5, fitScale(box, view, insets))), layout.bounds, view, insets));
+    if (box === null) return;
+    const shows = (v: Size) => visibleNodes(layout, seen(rest(v), v), -layout.cell.width / 2).some((n) => all.has(n.id));
+    const there = (v: Size) =>
+      lookAt({ x: box.x + box.width / 2, y: box.y + box.height / 2 }, Math.min(1, Math.max(0.5, fitScale(box, v, insets))), layout.bounds, v, insets);
+    // The sentence about them makes the window smaller, which can hide someone who was just in it.
+    if (shows(view)) aim((v) => (shows(v) ? rest(v) : there(v)));
+    else flyTo(there);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [condition]);
 
@@ -251,7 +258,11 @@ export function TreeCanvas({
   const findMe = () => {
     const face = faceOf(layout, size.faceY, selfId);
     if (!face) onNoSelf();
-    else flyTo(lookAt(face, Math.max(now().scale, READABLE), layout.unlinked.includes(selfId as string) && layout.shelf ? layout.shelf.box : layout.bounds, view, insets));
+    else {
+      const near = Math.max(now().scale, READABLE);
+      const box = layout.unlinked.includes(selfId as string) && layout.shelf ? layout.shelf.box : layout.bounds;
+      flyTo((v) => lookAt(face, near, box, v, insets));
+    }
   };
 
   return (
@@ -334,7 +345,9 @@ export function TreeCanvas({
           ) : null}
         </View>
       </GestureDetector>
-      <View pointerEvents="box-none" style={[styles.controls, { bottom: insets.bottom - CONTROLS_ROOM }]}>
+      {/* On the ground, so they never lie over anybody. */}
+      <View style={[styles.controls, { backgroundColor: c.surface }]}>
+        <Hill width={screenWidth} />
         <Control icon={ZoomInIcon} label={words.bigger} onPress={camera.bigger} />
         <Control icon={ZoomOutIcon} label={words.smaller} onPress={camera.smaller} />
         <Control icon={FitIcon} label={words.whole} onPress={camera.whole} />
@@ -346,9 +359,6 @@ export function TreeCanvas({
 
 /** Room for "Not linked yet", from the right edge of the branch it is about. */
 const SHELF_ROOM = 320;
-
-/** Room under the tree for the buttons, inside `insets.bottom`. */
-export const CONTROLS_ROOM = tokens.touch + tokens.space[2];
 
 /** The line of a condition, running up the wood once. */
 function Sap({ area, drawn, pieces }: { area: Box; drawn: Parameters<typeof TreeSquares>[0]['drawn']; pieces: Parameters<typeof TreeSquares>[0]['pieces'] }) {
@@ -423,7 +433,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: tokens.space[0],
     borderRadius: tokens.radius.sm,
   },
-  controls: { position: 'absolute', right: tokens.space[2], flexDirection: 'row', gap: tokens.space[1] },
+  controls: { flexDirection: 'row', justifyContent: 'center', gap: tokens.space[1], paddingVertical: tokens.space[0] },
   control: {
     alignItems: 'center',
     justifyContent: 'center',
