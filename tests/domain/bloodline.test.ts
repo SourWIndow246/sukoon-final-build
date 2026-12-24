@@ -17,11 +17,41 @@ describe('familyCondition', () => {
     ['Thyroid', 'thyroid'],
     ['cancer', 'cancer'],
     ['Mental health', 'mental health'],
+    ['High sugar', 'diabetes'],
+    ['Type 2 diabetes', 'diabetes'],
+    ['Type-2 Diabetes', 'diabetes'],
+    ['sugar ki bimari', 'diabetes'],
+    ['madhumeh', 'diabetes'],
+    ['शुगर', 'diabetes'],
+    ['डायबिटीज़', 'diabetes'],
+    ['डायबिटीज', 'diabetes'], // without the dot under the letter
+    ['डायबिटी\u095B', 'diabetes'], // the dot as part of the letter
+    ['मधुमेह', 'diabetes'],
+    ['B.P.', 'hypertension'],
+    ['BP problem', 'hypertension'],
+    ['बीपी', 'hypertension'],
+    ['हाई बीपी', 'hypertension'],
+    ['ब्लड प्रेशर', 'hypertension'],
+    ['Heart attack', 'heart disease'],
+    ['dil ki bimari', 'heart disease'],
+    ['दिल की बीमारी', 'heart disease'],
+    ['Hypothyroidism', 'thyroid'],
+    ['थायराइड', 'thyroid'],
+    ['थायरॉइड', 'thyroid'],
+    ['Cancer (breast)', 'cancer'],
+    ['कैंसर', 'cancer'],
   ])('reads %p as %p', (raw, condition) => {
     expect(familyCondition(raw)).toBe(condition);
   });
 
-  it.each(['Broken arm', 'Asthma', '', 'cold'])('does not count %p', (raw) => {
+  it.each([
+    'Broken arm', 'Asthma', '', 'cold', 'constructor',
+    // Close to a condition, but not the person's own condition: these must never match.
+    'low BP', 'BP low', 'लो बीपी', 'low sugar', 'BP normal', 'no diabetes', 'Not diabetic', 'pre-diabetes', 'prediabetes',
+    'mother had cancer', 'sugar nahi hai', 'शुगर नहीं है', 'heartburn',
+    // Left out on purpose: one person's own words would become a note on their relatives' pages.
+    'depression', 'anxiety', 'डिप्रेशन',
+  ])('does not count %p', (raw) => {
     expect(familyCondition(raw)).toBeNull();
   });
 });

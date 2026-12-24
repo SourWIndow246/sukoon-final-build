@@ -1,21 +1,22 @@
-// The words for each traffic light, in one place so Home, the member dashboard and the care chat
-// never say different things. A light is always named in words as well as colour.
+// The words for each traffic light, in one place so Home, History, a person's page, the care chat
+// and the doctor's PDF never say different things. A light is always named in words as well as colour.
 
-import { pick } from './language';
+import { pick } from '../i18n/say';
 import type { Lang, Light } from './types';
 
 /**
- * The short word for how a check-in went: "Care at home", "Observe", "Urgent". `null` is a
- * check-in that was never finished, so it has no light.
+ * The name of each light: "Care at home", "Watch closely", "Urgent". It describes how a check-in went
+ * and gives no order, because it also stands beside check-ins from weeks ago. `null` is a check-in
+ * that was never finished, so it has no light.
  */
 export function lightLabel(light: Light | null, lang: Lang): string {
   switch (light) {
     case 'green':
       return pick(lang, 'Care at home', 'घर पर देखभाल', 'Ghar par dekhbhal');
     case 'yellow':
-      return pick(lang, 'Observe', 'ध्यान रखें', 'Dhyan rakhein');
+      return pick(lang, 'Watch closely', 'नज़र रखें', 'Nazar rakhein');
     case 'red':
-      return pick(lang, 'Urgent', 'तुरंत', 'Turant');
+      return pick(lang, 'Urgent', 'तुरंत मदद की ज़रूरत', 'Turant madad ki zaroorat');
     case null:
       return pick(lang, 'Not finished', 'पूरा नहीं हुआ', 'Poora nahi hua');
   }
@@ -33,7 +34,7 @@ export function lightHeadline(light: Light, lang: Lang): string {
         'Jawabon mein khatre ka koi sanket nahi. Tabiyat dekhte rahein.',
       );
     case 'yellow':
-      return pick(lang, 'Watch closely', 'ध्यान से नज़र रखें', 'Dhyan se nazar rakhein');
+      return lightLabel('yellow', lang);
     case 'red':
       return pick(lang, 'Go to hospital now', 'अभी अस्पताल जाएँ', 'Abhi hospital jaayein');
   }

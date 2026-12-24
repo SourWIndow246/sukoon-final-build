@@ -4,6 +4,9 @@
 
 import type { Member } from './types';
 
+/** A person has at most two parents by birth. */
+export const PARENTS_MAX = 2;
+
 /** The conditions asked about as running in the family. */
 export const FAMILY_FLAGS = ['diabetes', 'hypertension', 'heart disease', 'thyroid', 'cancer', 'mental health'];
 
@@ -22,24 +25,59 @@ export type BloodlineNote = AncestorFlag & { relation: string; kin: Kin };
 
 const KIN_BY_DEPTH: Kin[] = ['parent', 'grandparent'];
 
-// Everyday ways of saying a family-history condition, read as the condition itself.
-const SAME_AS: Record<string, string> = {
-  bp: 'hypertension',
-  'high bp': 'hypertension',
-  'blood pressure': 'hypertension',
-  'high blood pressure': 'hypertension',
-  sugar: 'diabetes',
-  'sugar problem': 'diabetes',
-  heart: 'heart disease',
-  'heart problem': 'heart disease',
-  'thyroid problem': 'thyroid',
+/**
+ * Everyday ways of writing a family-history condition, in English, Hinglish and Hindi. Whole phrases
+ * only, never "contains": "low BP", "no diabetes", "BP normal" and "mother had cancer" must not become
+ * the person's own condition. Depression and anxiety are left out on purpose: they would put a note
+ * on relatives' pages because one person wrote down their own.
+ */
+const WAYS_TO_SAY: Record<string, readonly string[]> = {
+  diabetes: [
+    'diabetic', 'type 1 diabetes', 'type 2 diabetes', 'diabetes type 1', 'diabetes type 2', 'diabetes mellitus',
+    'sugar', 'high sugar', 'sugar problem', 'sugar ki bimari', 'sugar ki beemari', 'blood sugar', 'high blood sugar',
+    'madhumeh', 'शुगर', 'हाई शुगर', 'शुगर की बीमारी', 'डायबिटीज़', 'डायबिटीस', 'मधुमेह',
+  ],
+  hypertension: [
+    'bp', 'high bp', 'bp high', 'bp problem', 'bp ki bimari', 'bp ki beemari', 'blood pressure', 'high blood pressure',
+    'बीपी', 'हाई बीपी', 'बीपी की बीमारी', 'ब्लड प्रेशर', 'हाई ब्लड प्रेशर', 'उच्च रक्तचाप',
+  ],
+  'heart disease': [
+    'heart', 'heart problem', 'heart attack', 'heart condition', 'heart failure', 'heart ki bimari', 'heart ki beemari',
+    'dil ki bimari', 'dil ki beemari', 'dil ka daura', 'दिल की बीमारी', 'दिल का दौरा', 'हार्ट की बीमारी', 'हार्ट अटैक', 'हृदय रोग',
+  ],
+  thyroid: [
+    'thyroid problem', 'thyroid disease', 'thyroid ki bimari', 'thyroid ki beemari', 'hypothyroid', 'hypothyroidism',
+    'hyperthyroid', 'hyperthyroidism', 'थायराइड', 'थायरॉइड', 'थायरॉयड', 'थाइरॉइड', 'थायराइड की बीमारी',
+  ],
+  cancer: [
+    'breast cancer', 'cancer breast', 'lung cancer', 'cancer lung', 'mouth cancer', 'cancer mouth', 'oral cancer',
+    'cervical cancer', 'cancer cervix', 'blood cancer', 'stomach cancer', 'colon cancer', 'throat cancer',
+    'prostate cancer', 'cancer prostate', 'ovarian cancer', 'कैंसर', 'ब्रेस्ट कैंसर', 'स्तन कैंसर', 'मुँह का कैंसर', 'ब्लड कैंसर',
+  ],
+  'mental health': ['mental health condition', 'mental health problem', 'mental illness'],
 };
+
+/**
+ * One spelling for comparing: lower case, "B.P." as "bp", other punctuation as a space, and Hindi
+ * without the dot under a letter (nukta), which people leave out as often as not.
+ */
+function plainWords(raw: string): string {
+  return raw
+    .normalize('NFC')
+    .replace(/\u093C/g, '')
+    .toLowerCase()
+    .replace(/\./g, '')
+    .replace(/[\s()[\],;:/_\-\u2013\u2014।]+/g, ' ')
+    .trim();
+}
+
+const CONDITION_OF = new Map<string, string>(
+  FAMILY_FLAGS.flatMap((flag) => [flag, ...(WAYS_TO_SAY[flag] ?? [])].map((way): [string, string] => [plainWords(way), flag])),
+);
 
 /** The family-history condition this text names (diabetes, hypertension…), or null for anything else. */
 export function familyCondition(raw: string): string | null {
-  const text = raw.trim().toLowerCase().replace(/\s+/g, ' ');
-  if ((FAMILY_FLAGS as readonly string[]).includes(text)) return text;
-  return SAME_AS[text] ?? null;
+  return CONDITION_OF.get(plainWords(raw)) ?? null;
 }
 
 /**
