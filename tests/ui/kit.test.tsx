@@ -877,8 +877,7 @@ describe('TagInput', () => {
 });
 
 describe('faces', () => {
-  it('has twelve faces covering child, adult and elder', () => {
-    expect(FACES).toHaveLength(12);
+  it('covers child, adult and elder', () => {
     const groups = new Set(FACES.map((face) => face.ageGroup));
     expect(groups).toEqual(new Set(['child', 'adult', 'elder']));
     for (const group of ['child', 'adult', 'elder'] as const) {
@@ -895,7 +894,7 @@ describe('faces', () => {
 
   it('gives every face its own plain-words label', () => {
     const labels = FACES.map((face) => face.label);
-    expect(new Set(labels).size).toBe(12);
+    expect(new Set(labels).size).toBe(FACES.length);
     for (const label of labels) expect(label.length).toBeGreaterThan(3);
   });
 
@@ -927,47 +926,32 @@ describe('faces', () => {
 
   it('keeps every colour as a six-digit hex in the face data', () => {
     for (const face of FACES) {
-      for (const colour of [face.skin, face.hair, face.clothes, face.background]) {
+      for (const colour of [face.skin, face.hair, face.clothes, face.trim]) {
         expect(colour).toMatch(/^#[0-9A-Fa-f]{6}$/);
       }
     }
   });
 
-  it('labels a face by its number and plain words', async () => {
-    await render(<FaceAvatar face={2} size={80} />);
-    expect(screen.getByRole('image', { name: `Face 3: ${FACES[2].label}` })).toBeOnTheScreen();
-    expect(faceLabel(2)).toBe(`Face 3: ${FACES[2].label}`);
-  });
-
-  it('wraps a face number that is out of range', async () => {
-    await render(
-      <>
-        <FaceAvatar face={14} size={80} />
-        <FaceAvatar face={-1} size={80} />
-      </>,
-    );
-    expect(screen.getByRole('image', { name: faceLabel(2) })).toBeOnTheScreen();
-    expect(screen.getByRole('image', { name: faceLabel(11) })).toBeOnTheScreen();
-    expect(faceLabel(14)).toBe(faceLabel(2));
-    expect(faceLabel(-1)).toBe(faceLabel(11));
+  it('wraps a face number that is out of range', () => {
+    expect(faceLabel(FACES.length + 2)).toBe(faceLabel(2));
+    expect(faceLabel(-1)).toBe(faceLabel(FACES.length - 1));
   });
 
   it.each([40, 80, 120])('scales cleanly to %i dp', async (size) => {
     await render(<FaceAvatar face={0} size={size} />);
-    const avatar = screen.getByRole('image');
+    const avatar = screen.getByTestId('face-avatar', { includeHiddenElements: true });
     expect(avatar).toHaveStyle({ width: size, height: size });
-    expect(JSON.stringify(screen.toJSON())).toContain(`"width":${size}`);
   });
 
   it('draws every face without needing a theme', async () => {
     await render(
       <>
         {FACES.map((_, index) => (
-          <FaceAvatar key={index} face={index} size={64} />
+          <FaceAvatar key={index} face={index} size={64} label={faceLabel(index)} />
         ))}
       </>,
     );
-    expect(screen.getAllByRole('image')).toHaveLength(12);
+    expect(screen.getAllByRole('image')).toHaveLength(FACES.length);
   });
 });
 

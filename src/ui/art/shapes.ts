@@ -38,6 +38,11 @@ export function disc(cx: number, cy: number, r: number): string {
   return `M${g(cx - r)} ${g(cy)}a${g(r)} ${g(r)} 0 1 0 ${g(r * 2)} 0a${g(r)} ${g(r)} 0 1 0 ${g(-r * 2)} 0Z`;
 }
 
+/** An ellipse as a path. */
+export function oval(cx: number, cy: number, rx: number, ry: number): string {
+  return `M${g(cx - rx)} ${g(cy)}a${g(rx)} ${g(ry)} 0 1 0 ${g(rx * 2)} 0a${g(rx)} ${g(ry)} 0 1 0 ${g(-rx * 2)} 0Z`;
+}
+
 /** Clumps of leaves as one path: a solid heart to each, and leaves fringing its rim. */
 export function foliageMass(clumps: readonly (readonly [number, number, number])[], seed: number, size: number): string {
   const random = seeded(seed);
