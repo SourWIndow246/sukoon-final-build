@@ -295,11 +295,11 @@ export function thenSukoonAsks(lang: Lang): string {
 }
 
 export function addSomeone(lang: Lang): string {
-  return pick(lang, 'Add a family member', 'सदस्य जोड़ें', 'Sadasya jodein');
+  return pick(lang, 'Add a family member', 'परिवार का सदस्य जोड़ें', 'Parivaar ka sadasya jodein');
 }
 
 export function familyDidNotOpen(lang: Lang): string {
-  return pick(lang, 'Your family list could not open.', 'परिवार की सूची नहीं खुल पाई।', 'Parivaar ki list nahi khul payi.');
+  return pick(lang, 'We could not open your family list.', 'परिवार की सूची नहीं खुल पाई।', 'Parivaar ki list nahi khul payi.');
 }
 
 export function addPrescription(lang: Lang): string {
@@ -307,5 +307,5 @@ export function addPrescription(lang: Lang): string {
 }
 
 export function addPrescriptionHint(lang: Lang): string {
-  return pick(lang, 'From a past doctor visit', 'डॉक्टर को पहले दिखाया हो, उसकी पर्ची', 'Doctor ko pehle dikhaya ho, uski parchi');
+  return pick(lang, 'From a past doctor visit', 'पहले डॉक्टर ने जो पर्ची दी थी', 'Pehle doctor ne jo parchi di thi');
 }

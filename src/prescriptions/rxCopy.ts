@@ -13,7 +13,7 @@ export const rxCopy = (lang: Lang) => ({
   /** Today's free readings are used up. */
   resting: say(lang, 'Reading photos is resting until tomorrow. You can type it in.', 'आज फ़ोटो पढ़ना बंद है, कल फिर होगा। आप खुद लिख सकते हैं।', 'Aaj photo padhna band hai, kal phir hoga. Aap khud likh sakte hain.'),
   consentTitle: say(lang, 'Read prescriptions with AI?', 'AI से पर्ची पढ़वाएँ?', 'AI se parchi padhwayein?'),
-  allow: say(lang, 'Allow', 'अनुमति दें', 'Allow karein'),
+  allow: say(lang, 'Allow', 'हाँ, इजाज़त है', 'Haan, ijazat hai'),
   notNow: say(lang, 'I’ll type it this time', 'इस बार खुद लिखना है', 'Is baar khud likhna hai'),
 });
 

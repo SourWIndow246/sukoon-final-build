@@ -79,7 +79,7 @@ export function TagInput({
               key={tag}
               accessibilityLabel={
                 removeLabel === undefined
-                  ? say(lang, `Remove ${labelOf(tag)}`, `${labelOf(tag)} हटाएँ`, `${labelOf(tag)} hataein`)
+                  ? say(lang, `Remove ${labelOf(tag)}`, `${labelOf(tag)} हटाएँ`, `${labelOf(tag)} hatayein`)
                   : `${removeLabel} ${labelOf(tag)}`
               }
               accessibilityRole="button"

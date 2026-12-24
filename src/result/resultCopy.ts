@@ -23,7 +23,7 @@ export function whoToSeeTitle(lang: Lang = 'English'): string {
 }
 
 export function takeAlongTitle(lang: Lang = 'English'): string {
-  return pick(lang, 'What to take along', 'साथ क्या ले जाएँ', 'Saath kya le jaayein');
+  return pick(lang, 'What to take along', 'साथ क्या ले जाएँ', 'Saath kya le jayein');
 }
 
 /** At home the engine's steps are home care; for yellow and red they are simply what to do. */

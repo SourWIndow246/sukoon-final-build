@@ -111,7 +111,7 @@ export const privacyFailed = (lang: Lang) =>
   );
 
 export const accountTitle = (lang: Lang) => say(lang, 'Your account', 'आपका खाता', 'Aapka account');
-export const signOut = (lang: Lang) => say(lang, 'Log out', 'लॉग आउट', 'Log out');
+export const signOut = (lang: Lang) => say(lang, 'Log out', 'लॉग आउट करें', 'Log out karein');
 export const signOutQuestion = (lang: Lang) =>
   say(
     lang,

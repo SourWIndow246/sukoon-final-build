@@ -51,7 +51,7 @@ const MONTHS_MAX = MONTHS_SHOWN_UNDER - 1;
 const monthsInvalid = (lang: Lang) =>
   pick(lang, `Please enter months between 0 and ${MONTHS_MAX}`, `कृपया 0 से ${MONTHS_MAX} के बीच महीने लिखें`, `0 se ${MONTHS_MAX} ke beech mahine likhiye`);
 const bornOnInvalid = (lang: Lang) =>
-  pick(lang, 'Please check the date of birth', 'कृपया जन्म की तारीख जाँचें', 'Janam ki taareekh check kijiye');
+  pick(lang, 'Please check the date of birth', 'कृपया जन्म की तारीख़ जाँचें', 'Janam ki tareekh check kijiye');
 
 /** Child under 18, adult from 18. With no age yet there is nothing to go on, so adult. */
 export function defaultKind(age: number | undefined): MemberKind {

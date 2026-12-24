@@ -36,6 +36,6 @@ export function lightHeadline(light: Light, lang: Lang): string {
     case 'yellow':
       return lightLabel('yellow', lang);
     case 'red':
-      return pick(lang, 'Go to hospital now', 'अभी अस्पताल जाएँ', 'Abhi hospital jaayein');
+      return pick(lang, 'Go to hospital now', 'अभी अस्पताल जाएँ', 'Abhi hospital jayein');
   }
 }

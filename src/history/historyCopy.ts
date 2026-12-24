@@ -86,7 +86,7 @@ export const deleteExplain = (lang: Lang) =>
   );
 /** Over the box, and its name to a screen reader. */
 export const deleteField = (lang: Lang) =>
-  say(lang, 'Type DELETE to confirm', 'पक्का करने के लिए हटाएँ लिखें', 'Pakka karne ke liye HATAO likhein');
+  say(lang, 'Type DELETE to confirm', 'पक्का करने के लिए “हटाएँ” लिखें', 'Pakka karne ke liye HATAO likhein');
 export const deleteNo = (lang: Lang) => say(lang, 'Keep it', 'रहने दें', 'Rehne dein');
 export const deletedToast = (lang: Lang) => say(lang, 'Check-in deleted', 'बातचीत हट गई', 'Baatcheet hat gayi');
 export const deleteFailed = (lang: Lang) =>

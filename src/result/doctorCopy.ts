@@ -23,11 +23,11 @@ export function doctorNote(lang: Lang = 'English'): string {
 }
 
 export function doctorSave(lang: Lang = 'English'): string {
-  return pick(lang, 'Save', 'सहेजें', 'Save karein');
+  return pick(lang, 'Save', 'सेव करें', 'Save karein');
 }
 
 export function doctorCancel(lang: Lang = 'English'): string {
-  return pick(lang, 'Cancel', 'रद्द करें', 'Cancel karein');
+  return pick(lang, 'Cancel', 'रहने दें', 'Rehne dein');
 }
 
 export function doctorClose(lang: Lang = 'English'): string {
@@ -39,7 +39,7 @@ export function doctorSaved(lang: Lang = 'English'): string {
 }
 
 export function doctorSaveFailed(lang: Lang = 'English'): string {
-  return pick(lang, "Couldn't save that. Please try again.", 'सहेज नहीं पाए। कृपया फिर से कोशिश करें।', 'Save nahi ho paaya. Kripya phir se koshish karein.');
+  return pick(lang, "Couldn't save that. Please try again.", 'सेव नहीं हो पाया। फिर से कोशिश करें।', 'Save nahi ho paya. Phir se koshish karein.');
 }
 
 export const DOCTOR_PDF_HEADING = 'What the doctor said';

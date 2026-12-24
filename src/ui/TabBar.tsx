@@ -45,7 +45,7 @@ export const tabLabels = (lang: Lang): Record<string, string> => ({
   family: say(lang, 'Family', 'परिवार', 'Parivaar'),
   chat: say(lang, 'Care chat', 'केयर चैट', 'Care chat'),
   history: say(lang, 'History', 'इतिहास', 'History'),
-  settings: say(lang, 'Settings', 'सेटिंग', 'Settings'),
+  settings: say(lang, 'Settings', 'सेटिंग्स', 'Settings'),
 });
 
 const EDGE = tokens.space[1];

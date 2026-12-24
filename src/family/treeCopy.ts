@@ -40,11 +40,11 @@ export const treeCopy = (lang: Lang) => ({
   notLinked: say(lang, 'Not linked yet', 'अभी जुड़े नहीं हैं', 'Abhi jude nahi hain'),
 
   // Nobody yet
-  emptyTitle: say(lang, 'Your family tree starts with one leaf', 'आपका पेड़ एक पत्ते से शुरू होता है', 'Aapka ped ek patte se shuru hota hai'),
+  emptyTitle: say(lang, 'Every family tree starts with one leaf', 'हर परिवार का पेड़ एक पत्ते से शुरू होता है', 'Har parivaar ka ped ek patte se shuru hota hai'),
   empty: say(
     lang,
     'Add yourself or someone you look after. Each person becomes a leaf, and their records stay on this phone.',
-    'ख़ुद को, या जिनका आप ध्यान रखते हैं उन्हें जोड़ें। हर व्यक्ति एक पत्ता बनता है, और उनकी जानकारी इसी फ़ोन पर रहती है।',
+    'खुद को, या जिनका आप ध्यान रखते हैं उन्हें जोड़ें। हर व्यक्ति एक पत्ता बनता है, और उनकी जानकारी इसी फ़ोन पर रहती है।',
     'Khud ko, ya jinka aap dhyan rakhte hain unhe jodein. Har vyakti ek patta banta hai, aur unki jaankari isi phone par rehti hai.',
   ),
   addFirst: say(lang, 'Add your first family member', 'परिवार का पहला सदस्य जोड़ें', 'Parivaar ka pehla sadasya jodein'),
@@ -175,7 +175,7 @@ export const treeCopy = (lang: Lang) => ({
   ),
   thisIsMe: say(lang, 'This is me', 'यह मैं हूँ', 'Yeh main hoon'),
   nowYou: say(lang, 'The tree now opens at you.', 'अब पेड़ आपसे शुरू होकर खुलेगा।', 'Ab ped aapse khulega.'),
-  notSaved: say(lang, 'That could not be saved. Please try again.', 'सेव नहीं हो पाया। फिर से कोशिश करें।', 'Save nahi ho paya. Phir se koshish karein.'),
+  notSaved: say(lang, "Couldn't save that. Please try again.", 'सेव नहीं हो पाया। फिर से कोशिश करें।', 'Save nahi ho paya. Phir se koshish karein.'),
 
   // Taking someone out
   remove: say(lang, 'Remove from family', 'परिवार से हटाएँ', 'Parivaar se hatayein'),
@@ -210,17 +210,18 @@ export const treeCopy = (lang: Lang) => ({
     return say(
       lang,
       `${name}’s family history will no longer include ${who}.`,
-      `${name} के परिवार के इतिहास में ${who} नहीं रहेंगे।`,
-      `${name} ke parivaar ke itihas mein ${who} nahi rahenge.`,
+      `${name} के परिवार की सेहत के इतिहास में ${who} नहीं रहेंगे।`,
+      `${name} ke parivaar ki sehat ke itihas mein ${who} nahi rahenge.`,
     );
   },
   diedTitle: say(lang, 'Have they passed away?', 'क्या वे अब नहीं रहे?', 'Kya ve ab nahi rahe?'),
   diedKeep: say(lang, 'Keep them in our memory', 'हमारी यादों में रखें', 'Hamari yaadon mein rakhein'),
+  /** The person form says the same under its own "In our memory". */
   diedWhat: say(
     lang,
-    'They stay in the tree and in family history, and no check-ins are offered for them.',
-    'वे पेड़ में और परिवार के इतिहास में बने रहेंगे, और उनके लिए बातचीत नहीं पूछी जाएगी।',
-    'Ve ped mein aur parivaar ke itihas mein bane rahenge, aur unke liye baatcheet nahi poochhi jayegi.',
+    'They stay in the tree and in family history. No check-ins are offered for them.',
+    'वे पेड़ में और परिवार की सेहत के इतिहास में बने रहेंगे। उनके लिए बातचीत शुरू करने को नहीं कहा जाएगा।',
+    'Ve ped mein aur parivaar ki sehat ke itihas mein bane rahenge. Unke liye baatcheet shuru karne ko nahi kaha jayega.',
   ),
   kept: (name: string) => say(lang, `${name} stays in the tree, in our memory.`, `${name} हमारी यादों में, पेड़ पर बने रहेंगे।`, `${name} hamari yaadon mein, ped par bane rahenge.`),
   deleteWord: say(lang, 'DELETE', 'हटाएँ', 'HATAO'),
@@ -229,7 +230,7 @@ export const treeCopy = (lang: Lang) => ({
   noRemove: say(lang, 'No, go back', 'नहीं, रहने दें', 'Nahi, rehne dein'),
   removed: (name: string) => say(lang, `${name} removed`, `${name} को हटा दिया`, `${name} ko hata diya`),
   removeFailed: (name: string) =>
-    say(lang, `Could not remove ${name}. Please try again.`, `${name} को हटा नहीं पाए। फिर से कोशिश करें।`, `${name} ko hata nahi paaye. Phir se koshish karein.`),
+    say(lang, `Could not remove ${name}. Please try again.`, `${name} को हटा नहीं पाए। फिर से कोशिश करें।`, `${name} ko hata nahi paye. Phir se koshish karein.`),
 });
 
 export type TreeCopy = ReturnType<typeof treeCopy>;

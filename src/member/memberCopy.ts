@@ -39,7 +39,7 @@ export const memberCopy = (lang: Lang) => ({
   saved: say(lang, 'Saved', 'सेव हो गया', 'Save ho gaya'),
   saveFailed: say(
     lang,
-    'We could not save. Please try again.',
+    "Couldn't save that. Please try again.",
     'सेव नहीं हो पाया। फिर से कोशिश करें।',
     'Save nahi ho paya. Phir se koshish karein.',
   ),
@@ -66,12 +66,7 @@ export const memberCopy = (lang: Lang) => ({
   month: say(lang, 'Month', 'महीना', 'Mahina'),
   year: say(lang, 'Year', 'साल', 'Saal'),
   memory: say(lang, 'If they have passed away', 'अगर वे अब नहीं रहे', 'Agar ve ab nahi rahe'),
-  memoryHint: say(
-    lang,
-    'They stay in the tree and in family history. No check-ins are offered for them.',
-    'वे पेड़ में और परिवार के इतिहास में बने रहेंगे। उनके लिए बातचीत शुरू करने को नहीं कहा जाएगा।',
-    'Ve ped mein aur parivaar ke itihas mein bane rahenge. Unke liye baatcheet shuru karne ko nahi kaha jayega.',
-  ),
+  memoryHint: treeCopy(lang).diedWhat,
   gender: say(lang, 'Gender', 'लिंग', 'Gender'),
   relation: say(lang, 'Relation to you', 'आपसे रिश्ता', 'Aapse rishta'),
   relationOwn: say(lang, 'Or type it yourself', 'या खुद लिखें', 'Ya khud likhein'),
