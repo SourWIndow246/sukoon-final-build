@@ -65,7 +65,7 @@ function readsAsEnglish(text: string): boolean {
  * An English option this short ("Not sure", "Improving") is also something people type inside Hindi, so
  * on its own it does not turn a Hindi or Hinglish chat into English.
  */
-const SHORT_OPTION_WORDS = 3;
+const SHORT_OPTION_WORDS = 2;
 const isShort = (text: string) => text.trim().split(/\s+/).length <= SHORT_OPTION_WORDS;
 
 /**

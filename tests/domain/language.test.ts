@@ -86,14 +86,14 @@ describe('detectLanguage', () => {
   it("reads a tapped answer as its own question bank's language", () => {
     for (const lang of LANGS) {
       for (const option of optionsOf(lang)) {
-        const short = lang === 'English' && option.split(' ').length <= 3;
+        const short = lang === 'English' && option.split(' ').length <= 2;
         const fallbacks = short ? (['English'] as const) : LANGS;
         for (const fallback of fallbacks) expect({ option, lang: detectLanguage(option, fallback) }).toEqual({ option, lang });
       }
     }
   });
 
-  it.each(['Not sure', 'not sure', 'Improving', 'Staying the same', 'None of these'])(
+  it.each(['Not sure', 'not sure', 'Improving'])(
     'does not switch a Hindi or Hinglish chat for %p, which people type inside Hindi too',
     (text) => {
       expect(detectLanguage(text, 'Hindi')).toBe('Hindi');
