@@ -334,6 +334,19 @@ describe('toMember', () => {
     expect(ageIsKnown(toMember({ name: 'Savitri', passedAway: true }, known, deps))).toBe(false);
   });
 
+  it.each([
+    ['Adult', 75],
+    ['Child', 10],
+  ] as const)('takes an age typed for somebody who has died, even the one that stood in for not knowing (%s)', (kind, age) => {
+    const unknown = toMember({ name: 'Savitri', passedAway: true, kind }, undefined, deps);
+    expect(unknown).toMatchObject({ age, ageNotedOn: null });
+
+    const known = toMember({ name: 'Savitri', passedAway: true, kind, age }, unknown, deps);
+
+    expect(known).toMatchObject({ age, ageNotedOn: '2026-10-29' });
+    expect(ageIsKnown(known)).toBe(true);
+  });
+
   it('makes an id and a time itself when none are supplied', () => {
     const saved = toMember({ name: 'Papa', age: 62 });
     expect(saved.id).toBe('from-expo-crypto');

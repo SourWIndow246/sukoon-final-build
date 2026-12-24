@@ -188,7 +188,13 @@ function ageFrom(f: Partial<Member>, existing: Member | undefined, today: string
     return { age: UNKNOWN_AGE[f.kind ?? 'Adult'], bornOn: given.bornOn, ageNotedOn: null };
   }
   const age = given.age;
-  const same = existing !== undefined && age === existing.age && given.ageMonths === existing.ageMonths && passedAway === existing.passedAway;
+  // An age nobody knew is not "the same" as one typed now, even when it is the number that stood in for it.
+  const same =
+    existing !== undefined &&
+    ageIsKnown(existing) &&
+    age === existing.age &&
+    given.ageMonths === existing.ageMonths &&
+    passedAway === existing.passedAway;
   return { ...given, age, ageNotedOn: same ? existing.ageNotedOn : today };
 }
 
