@@ -50,7 +50,7 @@ const PAGE = 24;
 
 /** People already in the app, chosen from a list of their faces. The ones chosen stand on the form itself. */
 export function PeoplePicker({ label, hint, testID, addLabel, options, alone, picked, onToggle, full, as, age, noteOf, above, children }: PeoplePickerProps) {
-  const { c, icon } = useTheme();
+  const { c, icon, easyReading } = useTheme();
   const lang = useLang();
   const words = memberCopy(lang);
   const [open, setOpen] = useState(false);
@@ -107,7 +107,7 @@ export function PeoplePicker({ label, hint, testID, addLabel, options, alone, pi
               </Text>
             ) : null}
           </View>
-          <PressableScale small accessibilityRole="button" accessibilityLabel={words.take(person.name)} onPress={() => onToggle(person.id)} style={styles.take}>
+          <PressableScale small accessibilityRole="button" accessibilityLabel={words.take(person.name)} onPress={() => onToggle(person.id)} style={[styles.take, easyReading && styles.takeEasy]}>
             <CloseIcon color={c.text} size={icon.medium} />
           </PressableScale>
         </View>
@@ -166,4 +166,5 @@ const styles = StyleSheet.create({
   },
   words: { flex: 1 },
   take: { width: tokens.touch, height: tokens.touch, alignItems: 'center', justifyContent: 'center' },
+  takeEasy: { width: tokens.touch + tokens.space[1], height: tokens.touch + tokens.space[1] },
 });

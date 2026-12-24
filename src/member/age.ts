@@ -1,7 +1,7 @@
 // How old somebody is, as it is typed: in years, in months for a baby, or as a birth date of which often
 // only the year is known. Kept as text while the form is open, and turned into what is stored by ageFields.
 
-import { ageIsKnown } from '../domain/age';
+import { ageFromBirth, ageIsKnown, dayOf, isBornOn } from '../domain/age';
 import type { Member } from '../domain/types';
 
 export type AgeMode = 'years' | 'months' | 'birth';
@@ -34,18 +34,40 @@ function birthDate({ day, month, year }: AgeEntry): string | null {
 }
 
 /**
- * The age fields a form stands for. Only the way that is chosen counts, so months typed and then given up
- * for years do not linger. For someone who has died the years are the age they lived to, whatever the birth date.
+ * The birth date to keep when the age is given in years or months instead: the one filled in, as long as
+ * it says the same age. For someone who has died it only has to leave room for the years they lived.
  */
-export function ageFields(entry: AgeEntry, passedAway: boolean): Pick<Partial<Member>, 'age' | 'ageMonths' | 'bornOn'> {
+function birthBeside(entry: AgeEntry, given: { age?: number; ageMonths?: number }, passedAway: boolean, today: string): string | null {
+  const born = birthDate(entry);
+  if (born === null || !isBornOn(born, today)) return null;
+  const then = ageFromBirth(born, today);
+  if (passedAway) return (given.age ?? Math.floor((given.ageMonths ?? 0) / 12)) <= then.age ? born : null;
+  const same = given.ageMonths === undefined ? given.age === then.age : given.ageMonths === then.ageMonths;
+  return same ? born : null;
+}
+
+/**
+ * The age fields a form stands for. Only the way that is chosen counts, so months typed and then given up
+ * for years do not linger; a birth date stays while it agrees with them. For someone who has died the years
+ * are the age they lived to, whatever the birth date.
+ */
+export function ageFields(entry: AgeEntry, passedAway: boolean, today: string = dayOf(new Date())): Pick<Partial<Member>, 'age' | 'ageMonths' | 'bornOn'> {
   const years = entry.years === '' ? {} : { age: Number(entry.years) };
   switch (entry.mode) {
     case 'years':
-      return { ...years, bornOn: null };
+      return { ...years, bornOn: birthBeside(entry, years, passedAway, today) };
     case 'months':
       // Not a number asks for the months, where nothing at all would ask for the age in years.
-      return entry.months === '' ? { ...(passedAway ? {} : { ageMonths: Number.NaN }), bornOn: null } : { ageMonths: Number(entry.months), bornOn: null };
+      if (entry.months === '') return { ...(passedAway ? {} : { ageMonths: Number.NaN }), bornOn: birthBeside(entry, {}, passedAway, today) };
+      return { ageMonths: Number(entry.months), bornOn: birthBeside(entry, { ageMonths: Number(entry.months) }, passedAway, today) };
     case 'birth':
       return passedAway ? { ...years, bornOn: birthDate(entry) } : { bornOn: birthDate(entry) ?? '' };
   }
+}
+
+/** Whether a birth date that was filled in will not be saved, because the age given instead says otherwise. */
+export function birthLeftOut(entry: AgeEntry, passedAway: boolean, today: string = dayOf(new Date())): boolean {
+  if (entry.mode === 'birth' || (entry.mode === 'years' ? entry.years : entry.months) === '') return false;
+  const born = birthDate(entry);
+  return born !== null && isBornOn(born, today) && ageFields(entry, passedAway, today).bornOn === null;
 }

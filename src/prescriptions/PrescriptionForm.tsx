@@ -104,6 +104,8 @@ export function PrescriptionForm({ members, initialMemberId, existing, draft, on
   const [photoPath, setPhotoPath] = useState(start.photoPath);
   /** What an Image can show for it: a photo of a saved prescription is inside the encrypted database. */
   const [photo, setPhoto] = useState<string | null>(null);
+  /** The photo is kept, but cannot be shown. */
+  const [photoGone, setPhotoGone] = useState(false);
   const [photoProblem, setPhotoProblem] = useState<'refused' | 'failed' | null>(null);
   const [viewing, setViewing] = useState(false);
   const [reading, setReading] = useState(false);
@@ -127,17 +129,19 @@ export function PrescriptionForm({ members, initialMemberId, existing, draft, on
   const scroll = useRef<ScrollViewInstance>(null);
   const tops = useRef({ member: 0, date: 0 });
 
-  // A photo copied for a form that is left without saving would stay on the phone for nothing.
+  // A photo copied for a form that is left without saving would stay on the phone for nothing. While a save
+  // is under way the photo is the save's: it is let go of only if that fails.
   useEffect(() => {
     mounted.current = true;
     return () => {
       mounted.current = false;
-      if (!saved.current && photoCopy.current !== null) deletePhotos([photoCopy.current]);
+      if (!saved.current && !saveBusy.current && photoCopy.current !== null) deletePhotos([photoCopy.current]);
     };
   }, []);
 
   // A photo that was just taken is a plain file and shows as it is; a sealed one has to be read.
   useEffect(() => {
+    setPhotoGone(false);
     if (photoPath === null || photoPath === photoCopy.current) {
       setPhoto(photoPath);
       return;
@@ -146,7 +150,7 @@ export function PrescriptionForm({ members, initialMemberId, existing, draft, on
     setPhoto(null);
     photoUri(db, photoPath).then(
       (uri) => live && setPhoto(uri),
-      () => undefined,
+      () => live && setPhotoGone(true),
     );
     return () => {
       live = false;
@@ -165,7 +169,7 @@ export function PrescriptionForm({ members, initialMemberId, existing, draft, on
     () => (Object.keys(blank) as (keyof typeof blank)[]).some((key) => JSON.stringify(latest.current[key]) !== JSON.stringify(blank[key])),
     [blank],
   );
-  const guard = useLeaveGuard(changed, leave);
+  const guard = useLeaveGuard(changed, leave, saveBusy);
 
   const visitDate = parseVisitDate(dateText);
   const memberError = showErrors && memberId === null ? words.chooseMember : undefined;
@@ -205,7 +209,7 @@ export function PrescriptionForm({ members, initialMemberId, existing, draft, on
   }
 
   async function pick(source: 'camera' | 'gallery') {
-    if (photoBusy.current) return;
+    if (photoBusy.current || saveBusy.current) return;
     photoBusy.current = true;
     setPhotoProblem(null);
     try {
@@ -226,8 +230,13 @@ export function PrescriptionForm({ members, initialMemberId, existing, draft, on
       if (uri === undefined) return;
 
       const copy = await savePhoto(uri, accountId);
-      if (mounted.current) replacePhoto(copy);
-      else deletePhotos([copy]); // the form was left while the photo was being copied
+      if (mounted.current && !saveBusy.current) {
+        replacePhoto(copy);
+        return;
+      }
+      // The form was left, or is being saved with the photo it had, while this one was being copied.
+      deletePhotos([copy]);
+      if (mounted.current) setPhotoProblem('failed');
     } catch {
       if (mounted.current) setPhotoProblem('failed');
     } finally {
@@ -260,6 +269,10 @@ export function PrescriptionForm({ members, initialMemberId, existing, draft, on
       else await editPrescription(db, existing.id, input);
     } catch {
       saveBusy.current = false;
+      if (!mounted.current) {
+        if (photoCopy.current !== null) deletePhotos([photoCopy.current]);
+        return;
+      }
       setSaving(false);
       setSaveFailed(true);
       return;
@@ -268,7 +281,7 @@ export function PrescriptionForm({ members, initialMemberId, existing, draft, on
     // The photo goes into the encrypted database. If it will not, it is kept and tried at the next opening.
     if (existing === undefined && photoPath !== null) await sealPhoto(db, photoPath).catch(() => undefined);
     toast.show(words.saved, 'success');
-    leave();
+    if (mounted.current) leave();
   }
 
   const showsProblem = memberError !== undefined || dateError !== undefined;
@@ -306,19 +319,23 @@ export function PrescriptionForm({ members, initialMemberId, existing, draft, on
           <Field label={words.photo} testID="field-photo">
             {photoPath !== null ? (
               <>
-                <PressableScale
-                  accessibilityRole="imagebutton"
-                  accessibilityLabel={words.openPhoto}
-                  onPress={() => setViewing(true)}
-                  style={[styles.photo, { backgroundColor: c.surface }]}
-                >
-                  {photo === null ? null : (
-                    <Image accessibilityLabel={words.photo} resizeMode="contain" source={{ uri: photo }} style={styles.image} />
-                  )}
-                  {reading ? <ScanLine height={PHOTO_HEIGHT} /> : null}
-                </PressableScale>
+                {photoGone ? (
+                  <Problem>{words.photoGone}</Problem>
+                ) : (
+                  <PressableScale
+                    accessibilityRole="imagebutton"
+                    accessibilityLabel={words.openPhoto}
+                    onPress={() => setViewing(true)}
+                    style={[styles.photo, { backgroundColor: c.surface }]}
+                  >
+                    {photo === null ? null : (
+                      <Image accessibilityLabel={words.photo} onError={() => setPhotoGone(true)} resizeMode="contain" source={{ uri: photo }} style={styles.image} />
+                    )}
+                    {reading ? <ScanLine height={PHOTO_HEIGHT} /> : null}
+                  </PressableScale>
+                )}
                 {photoPath === photoCopy.current ? <RxReader photoPath={photoPath} onRead={fillFrom} onReading={setReading} /> : null}
-                <Button icon={TrashIcon} label={words.removePhoto} onPress={() => replacePhoto(null)} variant="ghost" />
+                <Button icon={TrashIcon} label={words.removePhoto} disabled={saving} onPress={() => replacePhoto(null)} variant="ghost" />
               </>
             ) : null}
             <View style={largeText ? styles.stack : styles.pair}>
@@ -374,6 +391,7 @@ export function PrescriptionForm({ members, initialMemberId, existing, draft, on
                 touched('medicines');
                 setMedicines(next);
               }}
+              initialDraft={start.medicineDraft}
               onDraftChange={setMedicineDraft}
               suggestions={NO_SUGGESTIONS}
               value={medicines}
@@ -386,8 +404,8 @@ export function PrescriptionForm({ members, initialMemberId, existing, draft, on
         </Field>
       </FormScroll>
 
-      <PhotoViewer uri={viewing ? photo : null} onClose={() => setViewing(false)} />
-      <LeaveSheet visible={guard.asking} onStay={guard.stay} onLeave={leave} />
+      <PhotoViewer uri={viewing && !photoGone ? photo : null} onClose={() => setViewing(false)} />
+      <LeaveSheet visible={guard.asking} onStay={guard.stay} onLeave={guard.leave} />
     </FormPage>
   );
 }

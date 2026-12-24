@@ -120,6 +120,28 @@ describe('one prescription', () => {
     expect(await sealedPhoto(db, OLD_PHOTO)).toBeNull();
   });
 
+  it('is deleted once by two taps in the same moment, and can be tried again after a failure', async () => {
+    await open(`/prescription/${id}`);
+    await screen.findByText('Dr Mehta');
+    await press(words.remove);
+    const tx = jest.spyOn(db, 'tx').mockRejectedValueOnce(new Error('busy'));
+    const twice = async () => {
+      const yes = screen.getByRole('button', { name: words.removeYes });
+      const event = { nativeEvent: {}, currentTarget: yes, target: yes };
+      await act(async () => {
+        (yes.props.onClick as (e: unknown) => void)(event);
+        (yes.props.onClick as (e: unknown) => void)(event);
+      });
+    };
+    await twice();
+    expect(await screen.findByText(words.removeFailed)).toBeOnTheScreen();
+    expect(tx).toHaveBeenCalledTimes(1);
+
+    await twice();
+    expect(await screen.findByText(words.removed)).toBeOnTheScreen();
+    expect(tx).toHaveBeenCalledTimes(2);
+  });
+
   it('says so when it is gone', async () => {
     await open('/prescription/nothing');
     expect(await screen.findByText(words.missing)).toBeOnTheScreen();
@@ -185,6 +207,26 @@ describe('correcting one', () => {
     expect(await sealedPhoto(db, OLD_PHOTO)).toBeNull();
   });
 
+  it.each([
+    ['the photo cannot be read', true],
+    ['the picture is damaged', false],
+  ])('says so when %s, and keeps it unless it is taken off', async (_, unreadable) => {
+    const first = db.first.bind(db);
+    const reading = jest.spyOn(db, 'first');
+    if (unreadable) reading.mockImplementation((sql, args) => (/prescription_photos/.test(sql) ? Promise.reject(new Error('damaged')) : first(sql, args)) as never);
+    await edit();
+    if (!unreadable) await fireEvent(await screen.findByLabelText(words.photo), 'error');
+
+    expect(await within(screen.getByTestId('field-photo')).findByText(words.photoGone)).toBeOnTheScreen();
+    expect(screen.queryByLabelText(words.openPhoto)).toBeNull();
+    expect(screen.getByRole('button', { name: words.removePhoto })).toBeOnTheScreen();
+    reading.mockRestore();
+    await press(words.saveChanges);
+    expect(await screen.findByText(words.saved)).toBeOnTheScreen();
+    expect((await getPrescription(db, id))?.photoPath).toBe(OLD_PHOTO);
+    expect(await sealedPhoto(db, OLD_PHOTO)).toBe('T0xE');
+  });
+
   it('can stay with somebody who has died since', async () => {
     await saveMember(db, member({ id: 'papa', name: 'Papa', age: 62, passedAway: true }));
     await edit();
@@ -208,6 +250,56 @@ describe('leaving a half-filled one', () => {
     await fireEvent.press(screen.getByTestId('form-close'));
     await press(form.leave);
     expect(await screen.findByText('Start stand-in')).toBeOnTheScreen();
+  });
+
+  /** A new one with a photo, whose save has started and waits for `finish`. */
+  async function saving() {
+    mockPicker.gallery.mockResolvedValue(picked);
+    await open('/prescription/new?memberId=papa');
+    await screen.findByLabelText(words.doctor);
+    await press(words.choosePhoto);
+    const path = (await screen.findByLabelText(words.photo)).props.source.uri as string;
+    let finish: (error?: Error) => void = () => undefined;
+    const run = db.run.bind(db);
+    jest.spyOn(db, 'run').mockImplementation(async (sql, args) => {
+      if (/INSERT INTO prescriptions/.test(sql)) await new Promise<void>((done, fail) => (finish = (error) => (error ? fail(error) : done())));
+      return run(sql, args);
+    });
+    await press(words.save);
+    return { path, finish: (error?: Error) => act(async () => finish(error)) };
+  }
+
+  it('waits for a save that is under way, and keeps its photo', async () => {
+    const listen = jest.spyOn(BackHandler, 'addEventListener');
+    const { path, finish } = await saving();
+    const goBack = listen.mock.calls[listen.mock.calls.length - 1][1] as () => boolean;
+    await act(async () => expect(goBack()).toBe(true));
+    await fireEvent.press(screen.getByTestId('form-close'));
+    expect(screen.queryByText(form.leaveTitle)).toBeNull();
+    expect(screen).toHavePathname('/prescription/new');
+    expect(screen.getByRole('button', { name: words.removePhoto })).toBeDisabled();
+
+    await finish();
+    expect(await screen.findByText('Start stand-in')).toBeOnTheScreen();
+    expect(await sealedPhoto(db, path)).toBe('TkVX');
+  });
+
+  it('never deletes the photo of a save under way when the form goes some other way, unless that save fails', async () => {
+    const { path, finish } = await saving();
+    await act(async () => router.back());
+    expect(await screen.findByText('Start stand-in')).toBeOnTheScreen();
+    expect(files.has(path)).toBe(true);
+    await finish();
+    expect(await screen.findByText(words.saved)).toBeOnTheScreen();
+    expect(await sealedPhoto(db, path)).toBe('TkVX');
+    expect(screen).toHavePathname('/');
+  });
+
+  it('lets go of the photo when the save fails after the form has gone', async () => {
+    const { path, finish } = await saving();
+    await act(async () => router.back());
+    await finish(new Error('disk full'));
+    await waitFor(() => expect(files.has(path)).toBe(false));
   });
 
   it('just closes when nothing was filled in', async () => {
@@ -257,6 +349,11 @@ describe('when Android closes Sukoon behind the camera', () => {
     expect(await screen.findByText(words.photoBack)).toBeOnTheScreen();
     expect(screen.getByRole('button', { name: 'Dadi' })).toBeSelected();
     expect(screen.getByLabelText(words.photo).props.source.uri).toMatch(/uuid-/);
+    // Everything is there to be seen before it is saved, the medicine that was not added yet too.
+    expect(screen.getByLabelText(words.doctor)).toHaveDisplayValue('Dr Rao');
+    expect(screen.getByLabelText(words.notes)).toHaveDisplayValue('After food');
+    expect(screen.getByRole('button', { name: 'Remove Medicine C' })).toBeOnTheScreen();
+    expect(screen.getByLabelText(words.medicines)).toHaveDisplayValue('Medicine D');
     await press(words.save);
 
     expect(await screen.findByText(words.saved)).toBeOnTheScreen();

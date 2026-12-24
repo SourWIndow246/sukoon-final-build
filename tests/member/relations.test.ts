@@ -1,7 +1,7 @@
 /** @jest-environment node */
 import { QUICK_RELATIONS } from '../../src/domain/memberForm';
 import { relationLabel } from '../../src/i18n';
-import { MORE_RELATIONS, genderOfRelation, isRelativeLink, relationBeside } from '../../src/member/relations';
+import { MORE_RELATIONS, genderOfRelation, isRelativeLink, relationBeside, storedRelation } from '../../src/member/relations';
 
 describe('relationBeside', () => {
   it.each([
@@ -45,6 +45,20 @@ it('knows the gender of every offered relation but Self and Cousin', () => {
   const unsaid = [...QUICK_RELATIONS, ...MORE_RELATIONS].filter((relation) => genderOfRelation(relation) === undefined);
   expect(unsaid).toEqual(['Self', 'Cousin']);
   expect(genderOfRelation('Bua ji')).toBeUndefined();
+});
+
+describe('a relation typed by hand', () => {
+  it('is stored as the one on the chip when it is the same word, in each language', () => {
+    for (const lang of ['English', 'Hindi', 'Hinglish'] as const) {
+      for (const word of [...QUICK_RELATIONS, ...MORE_RELATIONS]) expect(storedRelation(relationLabel(word, lang), lang)).toBe(word);
+    }
+    expect(storedRelation(' दादी ', 'Hindi')).toBe('Dadi');
+    expect(storedRelation('पिता', 'Hindi')).toBe('Father');
+  });
+
+  it('stays as typed when it is any other word', () => {
+    for (const word of ['', 'दादी जी', 'Bua ji', 'constructor']) expect(storedRelation(word, 'Hindi')).toBe(word);
+  });
 });
 
 it('takes only the four links the tree sends', () => {

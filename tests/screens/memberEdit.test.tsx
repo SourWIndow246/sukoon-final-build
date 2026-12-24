@@ -2,7 +2,7 @@
 // real in-memory database. Every test acts the way a person would (type, tap, go on, save) and
 // then checks what is on the screen and what ended up on the phone.
 
-import { BackHandler, Dimensions, Keyboard, ScrollView, StyleSheet, Text as NativeText } from 'react-native';
+import { BackHandler, Dimensions, Keyboard, ScrollView, StyleSheet, Text as NativeText, TextInput } from 'react-native';
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react-native';
 import { router } from 'expo-router';
 import { getAnimatedStyle } from 'react-native-reanimated';
@@ -60,6 +60,12 @@ async function openEdit(id: string) {
 
 async function type(label: string, text: string) {
   await fireEvent.changeText(screen.getByLabelText(label), text);
+}
+
+/** Typing, and then leaving the field: only then is it known that the typing is done. */
+async function typeAll(label: string, text: string) {
+  await type(label, text);
+  await fireEvent(screen.getByLabelText(label), 'blur');
 }
 
 async function press(name: string | RegExp, role: 'button' | 'checkbox' = 'button') {
@@ -184,9 +190,28 @@ describe('Add a member: step 1, the basics', () => {
     expect(screen.getByLabelText('Relation to you')).toHaveDisplayValue('Bua ji');
   });
 
-  it('goes from the name to the age with the keyboard’s own key', async () => {
+  it('goes from box to box with the keyboard’s own key, whichever way the age is given', async () => {
+    const focus = (TextInput as unknown as { prototype: { focus: jest.Mock } }).prototype.focus;
+    /** The box the keyboard goes to when its own key is pressed in this one. */
+    const after = async (label: string) => {
+      focus.mockClear();
+      expect(screen.getByLabelText(label).props.returnKeyType).toBe('next');
+      await fireEvent(screen.getByLabelText(label), 'submitEditing');
+      return focus.mock.contexts.map((box) => (box as { props: { accessibilityLabel: string } }).props.accessibilityLabel);
+    };
     await openNew();
-    expect(screen.getByLabelText('Name').props.returnKeyType).toBe('next');
+    expect(await after('Name')).toEqual(['Age']);
+    await press(words.ageMode.months);
+    expect(await after('Name')).toEqual(['Age']);
+
+    await press(words.ageMode.birth);
+    expect(await after('Name')).toEqual(['Day']);
+    expect(await after('Day')).toEqual(['Month']);
+    expect(await after('Month')).toEqual(['Year']);
+
+    await press('In our memory');
+    expect(await after('Name')).toEqual([words.livedTo]);
+    expect(await after(words.livedTo)).toEqual(['Day']);
   });
 
   it('takes only digits in the age', async () => {
@@ -201,13 +226,74 @@ describe('Add a member: step 1, the basics', () => {
     await openNew();
     const kind = section('kind');
     expect(kind.getByText('Adult')).toBeOnTheScreen();
-    await type('Age', '7');
+    await typeAll('Age', '7');
     expect(kind.getByText('Child')).toBeOnTheScreen();
 
     await press(words.toAdult);
     expect(kind.getByText('Adult')).toBeOnTheScreen();
-    await type('Age', '9');
+    await typeAll('Age', '9');
     expect(kind.getByText('Adult')).toBeOnTheScreen();
+  });
+
+  it('keeps still while an age is typed: 72 is not a child at "7"', async () => {
+    await openNew();
+    await type('Age', '7');
+    expect(section('kind').getByText('Adult')).toBeOnTheScreen();
+    expect(screen.getByTestId('field-partners')).toBeOnTheScreen();
+    await typeAll('Age', '72');
+    expect(section('kind').getByText('Adult')).toBeOnTheScreen();
+
+    // Touching anything else on the form also means the typing is done.
+    await type('Age', '7');
+    await press('Female');
+    expect(section('kind').getByText('Child')).toBeOnTheScreen();
+  });
+
+  it('saves the age as typed to the end, though the field was never left', async () => {
+    await openNew();
+    await fillBasics('Aarav', '9');
+    await press('Save');
+    await waitFor(() => expect(screen).toHavePathname('/family'));
+    expect(await onlyMember()).toMatchObject({ age: 9, kind: 'Child', face: defaultFace(9) });
+  });
+
+  it('shows the face it will save when the way the age is given changes', async () => {
+    await openNew();
+    const face = () => (screen.getByTestId('face-preview').props.accessibilityValue as { text: string }).text;
+    await type('Name', 'Aarav');
+    await typeAll('Age', '7');
+    await press(words.ageMode.birth);
+    await typeAll('Year', '1950');
+    expect(face()).toMatch(new RegExp(`^Face ${defaultFace(75) + 1}:`));
+
+    await press(words.ageMode.years);
+    expect(face()).toMatch(new RegExp(`^Face ${defaultFace(7) + 1}:`));
+    expect(section('age').getByText(words.birthLeftOut)).toBeOnTheScreen();
+    await press('Save');
+    await waitFor(() => expect(screen).toHavePathname('/family'));
+    expect(await onlyMember()).toMatchObject({ age: 7, bornOn: null, face: defaultFace(7) });
+  });
+
+  it('knows a relation typed in Hindi as the one on the chip', async () => {
+    const hindi = memberCopy('Hindi');
+    await renderScreens({ ...routes, _layout: layoutIn('Hindi') }, '/member/edit');
+    await screen.findByText(hindi.step(1));
+    await type(hindi.name, 'Savitri');
+    await type(hindi.age, '80');
+    await type(hindi.relation, 'दादी');
+    expect(section('relation').getByRole('button', { name: 'दादी' })).toBeSelected();
+    await press(hindi.save);
+    await waitFor(() => expect(screen).toHavePathname('/family'));
+    expect(await onlyMember()).toMatchObject({ relation: 'Dadi', gender: 'Female', face: defaultFace(80, 'Female') });
+  });
+
+  it('does not move the relation box while "Me" is typed in it', async () => {
+    await openNew();
+    await type('Relation to you', 'Me');
+    expect(screen.getByTestId('field-memory')).toBeOnTheScreen();
+    await fireEvent(screen.getByLabelText('Relation to you'), 'blur');
+    expect(screen.queryByTestId('field-memory')).toBeNull();
+    expect(screen.getByLabelText('Relation to you')).toHaveDisplayValue('Me');
   });
 
   it('never asks you whether you have died', async () => {
@@ -661,6 +747,23 @@ describe('Parents and partners', () => {
     expect((await getMember(db, 'papa'))?.partnerIds).toHaveLength(1);
   });
 
+  it('keeps a partner in view when the age turns out to be a child’s, to be taken off', async () => {
+    await openNew();
+    await type('Name', 'Asha');
+    const sheet = await openPeople(words.addPartner);
+    await fireEvent.press(sheet.getByRole('checkbox', { name: /^Papa/ }));
+    await press(words.done);
+    await typeAll('Age', '9');
+    expect(section('kind').getByText('Child')).toBeOnTheScreen();
+    expect(within(screen.getByTestId('picked-person')).getByText('Papa')).toBeOnTheScreen();
+
+    await press(words.take('Papa'));
+    expect(screen.queryByTestId('field-partners')).toBeNull();
+    await press('Save');
+    await waitFor(() => expect(screen).toHavePathname('/family'));
+    expect((await listMembers(db)).find((m) => m.name === 'Asha')?.partnerIds).toEqual([]);
+  });
+
   it('leaves out the person themself and anyone whose link would make a loop', async () => {
     await openEdit('grandma');
     // Papa is Grandma's child and Aarav her grandchild: neither can be her parent.
@@ -747,6 +850,20 @@ describe('Adding somebody beside another, from the tree', () => {
     expect(await getMember(db, 'papa')).toMatchObject({ parentIds: [savitri.id], parentKinds: { [savitri.id]: 'birth' } });
   });
 
+  it('a new parent whose link could not be made is not in the family when the form is left', async () => {
+    await openNew('?relativeOf=papa&link=parent');
+    await fillBasics('Savitri', '84');
+    const run = db.run.bind(db);
+    jest.spyOn(db, 'run').mockImplementation((sql, args) => (/ON CONFLICT\(child_id/.test(sql) ? Promise.reject(new Error('busy')) : run(sql, args)));
+    await press('Save');
+    expect(await screen.findByText(words.saveFailed)).toBeOnTheScreen();
+    await fireEvent.press(screen.getByTestId('form-close'));
+    await press(form.leave);
+
+    await waitFor(() => expect(screen).toHavePathname('/family'));
+    expect(await named('Savitri')).toBeUndefined();
+  });
+
   it('a third parent can only be a step or adoptive one', async () => {
     await openNew('?relativeOf=me&link=parent');
     const how = section('asParent');
@@ -773,6 +890,28 @@ describe('Leaving the form', () => {
     await press(form.leave);
     await waitFor(() => expect(screen).toHavePathname('/family'));
     expect(await listMembers(db)).toEqual([]);
+  });
+
+  it('waits for a save that is under way, from Close and from the phone’s Back', async () => {
+    const listen = jest.spyOn(BackHandler, 'addEventListener');
+    await openNew();
+    await fillBasics();
+    let finish = () => {};
+    const tx = db.tx.bind(db);
+    jest.spyOn(db, 'tx').mockImplementationOnce(async (work) => {
+      await new Promise<void>((done) => (finish = done));
+      await tx(work);
+    });
+    await press('Save');
+    const goBack = listen.mock.calls[listen.mock.calls.length - 1][1] as () => boolean;
+    await act(async () => expect(goBack()).toBe(true));
+    await fireEvent.press(screen.getByTestId('form-close'));
+    expect(screen.queryByText(form.leaveTitle)).toBeNull();
+    expect(screen).toHavePathname('/member/edit');
+
+    await act(async () => finish());
+    await waitFor(() => expect(screen).toHavePathname('/family'));
+    expect(await listMembers(db)).toHaveLength(1);
   });
 
   it('just closes when nothing was changed', async () => {
@@ -815,12 +954,44 @@ describe('Edit a member', () => {
     await openEdit('aarav');
     expect(section('kind').getByText('Child')).toBeOnTheScreen();
 
-    await type('Age', '45');
+    await typeAll('Age', '45');
     expect(section('kind').getByText('Adult')).toBeOnTheScreen();
     await press('Save');
     await screen.findByText('Saved');
 
     expect(await getMember(db, 'aarav')).toMatchObject({ age: 45, kind: 'Adult' });
+  });
+
+  it('takes an age typed for someone who died at an age not known, 75 too', async () => {
+    await saveMember(db, member({ id: 'dadi', name: 'Savitri', age: 75, passedAway: true, ageNotedOn: null }));
+    await openEdit('dadi');
+    expect(screen.getByLabelText(words.livedTo)).toHaveDisplayValue('');
+    await type(words.livedTo, '75');
+    await press('Save');
+    await screen.findByText('Saved');
+    const dadi = (await getMember(db, 'dadi')) as Member;
+    expect(dadi.age).toBe(75);
+    expect(dadi.ageNotedOn).not.toBeNull();
+  });
+
+  it('keeps a birth date when only the way of giving the age is changed, and says so before it goes', async () => {
+    const bornOn = `${new Date().getFullYear() - 60}-01-01`;
+    await saveMember(db, member({ id: 'papa', name: 'Papa', age: 60, bornOn }));
+    await openEdit('papa');
+    await press(words.ageMode.years);
+    expect(screen.queryByText(words.birthLeftOut)).toBeNull();
+    await press('Save');
+    await screen.findByText('Saved');
+    expect(await getMember(db, 'papa')).toMatchObject({ age: 60, bornOn });
+
+    await act(async () => router.push('/member/edit?id=papa'));
+    await screen.findByText(STEP_ONE);
+    await press(words.ageMode.years);
+    await typeAll('Age', '58');
+    expect(screen.getByText(words.birthLeftOut)).toBeOnTheScreen();
+    await press('Save');
+    await waitFor(() => expect(screen).toHavePathname('/family'));
+    expect(await getMember(db, 'papa')).toMatchObject({ age: 58, bornOn: null });
   });
 
   it('fills the form with what is saved', async () => {

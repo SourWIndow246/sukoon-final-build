@@ -1,7 +1,9 @@
 // What a new person is called when they are added beside somebody, and what a relation says about them.
 // Relations are stored as one English word (see i18n/labels) from the side of the person using the app.
 
-import type { Gender } from '../domain/types';
+import { QUICK_RELATIONS } from '../domain/memberForm';
+import type { Gender, Lang } from '../domain/types';
+import { relationLabel } from '../i18n/labels';
 
 /** How a new person is related to the one they were added beside. The tree's sheet sends exactly these. */
 export type RelativeLink = 'parent' | 'partner' | 'sibling' | 'child';
@@ -78,4 +80,12 @@ export function genderOfRelation(relation: string): Gender | undefined {
   const key = keyOf(relation);
   if (WOMEN.includes(key)) return 'Female';
   return MEN.includes(key) ? 'Male' : undefined;
+}
+
+const KNOWN = [...QUICK_RELATIONS, ...MORE_RELATIONS, 'Father', 'Mother', 'Grandfather', 'Grandmother'];
+
+/** A relation typed by hand as it is stored: "दादी" is "Dadi", the same as tapping its chip. Any other word stays as typed. */
+export function storedRelation(typed: string, lang: Lang): string {
+  const key = keyOf(typed);
+  return KNOWN.find((word) => keyOf(relationLabel(word, lang)) === key) ?? typed;
 }

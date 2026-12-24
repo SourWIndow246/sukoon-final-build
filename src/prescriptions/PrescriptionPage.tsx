@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Image, StyleSheet, View, useWindowDimensions } from 'react-native';
 import { useRouter } from 'expo-router';
 
@@ -90,12 +90,18 @@ export function PrescriptionPage({ prescription, member, onBack }: PrescriptionP
   const [removing, setRemoving] = useState(false);
   const [failed, setFailed] = useState(false);
 
+  // State would still read false for a second tap in the same moment; a ref does not.
+  const busy = useRef(false);
+
   async function remove() {
+    if (busy.current) return;
+    busy.current = true;
     setRemoving(true);
     setFailed(false);
     try {
       await removePrescription(db, id);
     } catch {
+      busy.current = false;
       setRemoving(false);
       setFailed(true);
       return;

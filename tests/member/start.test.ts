@@ -1,7 +1,7 @@
 /** @jest-environment node */
 import { toMember, validateBasics } from '../../src/domain/memberForm';
 import type { Member } from '../../src/domain/types';
-import { BLANK_AGE, ageEntryOf, ageFields, type AgeEntry } from '../../src/member/age';
+import { BLANK_AGE, ageEntryOf, ageFields, birthLeftOut, type AgeEntry } from '../../src/member/age';
 import { withPending } from '../../src/member/drafts';
 import { facesFor } from '../../src/member/faces';
 import { inLikelyOrder, matching, parentOfParent } from '../../src/member/people';
@@ -40,6 +40,24 @@ describe('how old somebody is', () => {
     for (const mode of ['years', 'months', 'birth'] as const) expect(errors({ mode }, true)).toEqual([]);
     expect(errors({ years: '150' }, true)).toEqual(['age']);
     expect(age({ mode: 'birth', year: '1931', years: '88' }, true)).toEqual({ age: 88, bornOn: '1931' });
+  });
+
+  it('keeps a birth date beside years or months that agree with it, and says when it will not', () => {
+    const today = '2026-12-24';
+    const born = { ...BLANK_AGE, day: '09', month: '05', year: '1961' };
+    const both = (entry: Partial<AgeEntry>, passedAway = false) => {
+      const whole = { ...born, ...entry };
+      return [ageFields(whole, passedAway, today).bornOn, birthLeftOut(whole, passedAway, today)];
+    };
+    expect(both({ years: '65' })).toEqual(['1961-05-09', false]);
+    expect(both({ years: '64' })).toEqual([null, true]);
+    expect(both({ years: '' })).toEqual([null, false]); // the age is asked for first
+    expect(both({ mode: 'months', months: '4', year: '2026', month: '08', day: '20' })).toEqual(['2026-08-20', false]);
+    expect(both({ mode: 'months', months: '9', year: '2026', month: '08', day: '20' })).toEqual([null, true]);
+    // The age somebody lived to is no quarrel with when they were born, unless they would still be living.
+    expect(both({ years: '50' }, true)).toEqual(['1961-05-09', false]);
+    expect(both({ years: '' }, true)).toEqual(['1961-05-09', false]);
+    expect(both({ years: '80' }, true)).toEqual([null, true]);
   });
 
   it.each([

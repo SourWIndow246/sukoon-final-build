@@ -56,6 +56,12 @@ export const memberCopy = (lang: Lang) => ({
   inYears: say(lang, 'In years', 'साल में', 'Saal mein'),
   inMonths: say(lang, 'In months', 'महीनों में', 'Mahinon mein'),
   birthHint: say(lang, 'The year alone is enough.', 'सिर्फ़ साल भी चलेगा।', 'Sirf saal bhi chalega.'),
+  birthLeftOut: say(
+    lang,
+    'The birth date you filled in says a different age, so it will not be saved.',
+    'भरी हुई जन्म की तारीख़ से उम्र अलग निकलती है, इसलिए वह तारीख़ सेव नहीं होगी।',
+    'Bhari hui janam ki tareekh se umar alag nikalti hai, isliye woh tareekh save nahi hogi.',
+  ),
   day: say(lang, 'Day', 'दिन', 'Din'),
   month: say(lang, 'Month', 'महीना', 'Mahina'),
   year: say(lang, 'Year', 'साल', 'Saal'),
@@ -63,16 +69,16 @@ export const memberCopy = (lang: Lang) => ({
   memoryHint: say(
     lang,
     'They stay in the tree and in family history. No check-ins are offered for them.',
-    'वे पेड़ में और परिवार के इतिहास में बने रहेंगे। उनके लिए बातचीत नहीं पूछी जाएगी।',
-    'Ve ped mein aur parivaar ke itihas mein bane rahenge. Unke liye baatcheet nahi poochhi jayegi.',
+    'वे पेड़ में और परिवार के इतिहास में बने रहेंगे। उनके लिए बातचीत शुरू करने को नहीं कहा जाएगा।',
+    'Ve ped mein aur parivaar ke itihas mein bane rahenge. Unke liye baatcheet shuru karne ko nahi kaha jayega.',
   ),
   gender: say(lang, 'Gender', 'लिंग', 'Gender'),
   relation: say(lang, 'Relation to you', 'आपसे रिश्ता', 'Aapse rishta'),
   relationOwn: say(lang, 'Or type it yourself', 'या खुद लिखें', 'Ya khud likhein'),
   moreRelations: say(lang, 'More relations', 'और रिश्ते', 'Aur rishte'),
   kind: say(lang, 'Sukoon will ask questions meant for:', 'सुकून इनके हिसाब से सवाल पूछेगा:', 'Sukoon inke hisaab se sawaal poochhega:'),
-  toAdult: say(lang, 'Change to adult', 'बड़े करें', 'Bade karein'),
-  toChild: say(lang, 'Change to child', 'बच्चा करें', 'Bachcha karein'),
+  toAdult: say(lang, 'Change to adult', 'बड़ों वाले सवाल पूछें', 'Badon wale sawaal poochhein'),
+  toChild: say(lang, 'Change to child', 'बच्चों वाले सवाल पूछें', 'Bachchon wale sawaal poochhein'),
 
   // Their face
   changeFace: say(lang, 'Change the face', 'चेहरा बदलें', 'Chehra badlein'),

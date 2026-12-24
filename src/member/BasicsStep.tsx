@@ -1,4 +1,4 @@
-import { useRef, useState, type Ref } from 'react';
+import { useRef, useState, type Ref, type RefObject } from 'react';
 import { StyleSheet, View, type ScrollViewInstance, type TextInputInstance } from 'react-native';
 
 import { GENDERS, QUICK_RELATIONS, digitsOnly } from '../domain/memberForm';
@@ -18,7 +18,7 @@ import { FormScroll } from './FormPage';
 import { memberCopy } from './memberCopy';
 import { ParentKindChips, ParentPicker } from './ParentPicker';
 import { PeoplePicker } from './PeoplePicker';
-import { MORE_RELATIONS } from './relations';
+import { MORE_RELATIONS, storedRelation } from './relations';
 import type { PersonForm } from './personForm';
 
 type BasicsStepProps = {
@@ -33,10 +33,13 @@ type BasicsStepProps = {
   face: number;
   gender: Gender | undefined;
   relation: string;
+  /** Adult or child, by the same settled age as `age`. */
   kind: MemberKind;
   /** How old they are, once it has been typed: it waits for the last digit, so 72 is never a child for a moment. */
   age: number | undefined;
   onAgeSettled: () => void;
+  /** The birth date filled in does not agree with the age given, and will not be saved. */
+  birthLeftOut: boolean;
   /** The relations to offer first. */
   likely: string[];
   /** Somebody else is already "Me". */
@@ -53,14 +56,39 @@ type BasicsStepProps = {
 };
 
 const sameWords = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase();
+/** Makes the keyboard's own key say Next and go to that box, when there is one. */
+const nextKey = (box: RefObject<TextInputInstance | null> | undefined) =>
+  box === undefined ? {} : ({ returnKeyType: 'next', submitBehavior: 'submit', onSubmitEditing: () => box.current?.focus() } as const);
 const digits = (text: string) => digitsOnly(withLatinDigits(text));
 
+type DatePartProps = {
+  label: string;
+  value: string;
+  length: number;
+  onChange: (text: string) => void;
+  onBlur: () => void;
+  invalid: boolean;
+  ref: Ref<TextInputInstance>;
+  /** The box the keyboard's Next key goes to; the last one has none. */
+  next?: RefObject<TextInputInstance | null>;
+};
+
 /** A number box with its name over it, for a part of a birth date. */
-function DatePart({ label, value, length, onChange, onBlur, invalid }: { label: string; value: string; length: number; onChange: (text: string) => void; onBlur: () => void; invalid: boolean }) {
+function DatePart({ label, value, length, onChange, onBlur, invalid, ref, next }: DatePartProps) {
   return (
     <View style={length === 4 ? styles.year : styles.part}>
       <Text variant="caption">{label}</Text>
-      <TextField accessibilityLabel={label} invalid={invalid} keyboardType="number-pad" maxLength={length} onBlur={onBlur} onChangeText={(text) => onChange(digits(text))} value={value} />
+      <TextField
+        ref={ref}
+        accessibilityLabel={label}
+        invalid={invalid}
+        keyboardType="number-pad"
+        maxLength={length}
+        onBlur={onBlur}
+        onChangeText={(text) => onChange(digits(text))}
+        {...nextKey(next)}
+        value={value}
+      />
     </View>
   );
 }
@@ -71,7 +99,10 @@ export function BasicsStep(props: BasicsStepProps) {
   const { c, largeText } = useTheme();
   const lang = useLang();
   const words = memberCopy(lang);
-  const firstAge = useRef<TextInputInstance>(null);
+  const ageBox = useRef<TextInputInstance>(null);
+  const dayBox = useRef<TextInputInstance>(null);
+  const monthBox = useRef<TextInputInstance>(null);
+  const yearBox = useRef<TextInputInstance>(null);
 
   const quick = [...new Set([...likely, ...QUICK_RELATIONS])].filter((word) => word !== 'Self' || !meTaken || relation === 'Self');
   const rest = MORE_RELATIONS.filter((word) => !quick.includes(word));
@@ -82,7 +113,9 @@ export function BasicsStep(props: BasicsStepProps) {
   const [typedRelation, setTypedRelation] = useState<string | null>(null);
   const setRelation = (word: string, typed: boolean) => {
     setTypedRelation(typed ? word : null);
-    onChange({ relation: word });
+    // Somebody else may be "Me" already; the word is then only a word.
+    const stored = typed ? storedRelation(word, lang) : word;
+    onChange({ relation: stored === 'Self' && meTaken ? word : stored });
   };
 
   const ageError = errors.age ?? errors.ageMonths ?? errors.bornOn;
@@ -120,9 +153,7 @@ export function BasicsStep(props: BasicsStepProps) {
             autoCorrect={false}
             invalid={errors.name !== undefined}
             onChangeText={(name) => onChange({ name })}
-            onSubmitEditing={() => firstAge.current?.focus()}
-            returnKeyType="next"
-            submitBehavior="submit"
+            {...nextKey(mode === 'birth' && !asYears ? dayBox : ageBox)}
             value={form.name}
           />
         </Field>
@@ -135,17 +166,14 @@ export function BasicsStep(props: BasicsStepProps) {
               <Chip
                 key={option}
                 label={words.ageMode[option]}
-                onPress={() => {
-                  setAge({ mode: option });
-                  onAgeSettled();
-                }}
+                onPress={() => setAge({ mode: option })}
                 selected={mode === option}
               />
             ))}
           </Chips>
           {asYears ? (
             <TextField
-              ref={firstAge}
+              ref={ageBox}
               accessibilityLabel={form.passedAway ? words.livedTo : words.age}
               invalid={ageError !== undefined}
               keyboardType="number-pad"
@@ -153,12 +181,13 @@ export function BasicsStep(props: BasicsStepProps) {
               onBlur={onAgeSettled}
               onChangeText={(text) => setAge({ years: digits(text) })}
               placeholder={words.inYears}
+              {...nextKey(mode === 'birth' ? dayBox : undefined)}
               value={form.age.years}
             />
           ) : null}
           {mode === 'months' ? (
             <TextField
-              ref={firstAge}
+              ref={ageBox}
               accessibilityLabel={words.age}
               invalid={ageError !== undefined}
               keyboardType="number-pad"
@@ -172,20 +201,21 @@ export function BasicsStep(props: BasicsStepProps) {
           {mode === 'birth' ? (
             <>
               <View style={largeText ? styles.stack : styles.date}>
-                <DatePart label={words.day} length={2} value={form.age.day} onChange={(day) => setAge({ day })} onBlur={onAgeSettled} invalid={errors.bornOn !== undefined} />
-                <DatePart label={words.month} length={2} value={form.age.month} onChange={(month) => setAge({ month })} onBlur={onAgeSettled} invalid={errors.bornOn !== undefined} />
-                <DatePart label={words.year} length={4} value={form.age.year} onChange={(year) => setAge({ year })} onBlur={onAgeSettled} invalid={errors.bornOn !== undefined} />
+                <DatePart ref={dayBox} next={monthBox} label={words.day} length={2} value={form.age.day} onChange={(day) => setAge({ day })} onBlur={onAgeSettled} invalid={errors.bornOn !== undefined} />
+                <DatePart ref={monthBox} next={yearBox} label={words.month} length={2} value={form.age.month} onChange={(month) => setAge({ month })} onBlur={onAgeSettled} invalid={errors.bornOn !== undefined} />
+                <DatePart ref={yearBox} label={words.year} length={4} value={form.age.year} onChange={(year) => setAge({ year })} onBlur={onAgeSettled} invalid={errors.bornOn !== undefined} />
               </View>
               <Text variant="caption" muted>
                 {words.birthHint}
               </Text>
             </>
           ) : null}
+          {props.birthLeftOut ? <Text accessibilityLiveRegion="polite">{words.birthLeftOut}</Text> : null}
         </Field>
       </View>
 
-      {/* Never asked of the person holding the phone. */}
-      {relation === 'Self' && !form.passedAway ? null : (
+      {/* Never asked of the person holding the phone. It waits while the relation is typed, so the box does not move. */}
+      {relation === 'Self' && typedRelation === null && !form.passedAway ? null : (
         <Field hint={words.memoryHint} label={words.memory} testID="field-memory">
           <Chips>
             <Chip label={treeCopy(lang).inMemory} onPress={() => onChange({ passedAway: !form.passedAway })} selected={form.passedAway} />
@@ -199,7 +229,7 @@ export function BasicsStep(props: BasicsStepProps) {
           {more ? rest.map(relationChip) : null}
         </Chips>
         {more ? null : <Button label={words.moreRelations} onPress={() => setMore(true)} variant="ghost" />}
-        <TextField accessibilityLabel={words.relation} onChangeText={(text) => setRelation(text, true)} placeholder={words.relationOwn} value={typedRelation ?? relationLabel(relation, lang)} />
+        <TextField accessibilityLabel={words.relation} onBlur={() => setTypedRelation(null)} onChangeText={(text) => setRelation(text, true)} placeholder={words.relationOwn} value={typedRelation ?? relationLabel(relation, lang)} />
       </Field>
 
       <Field label={words.gender} testID="field-gender">
@@ -208,10 +238,7 @@ export function BasicsStep(props: BasicsStepProps) {
             <Chip
               key={option}
               label={genderLabel(option, lang)}
-              onPress={() => {
-                onChange({ gender: option });
-                onAgeSettled();
-              }}
+              onPress={() => onChange({ gender: option })}
               selected={gender === option}
             />
           ))}
@@ -231,7 +258,8 @@ export function BasicsStep(props: BasicsStepProps) {
           age={age}
           onChange={(links) => onChange(links)}
         />
-        {kind === 'Child' ? null : (
+        {/* A child is not asked, but a partner already picked is always there to be seen and taken off. */}
+        {kind === 'Child' && form.partnerIds.length === 0 ? null : (
           <PeoplePicker
             label={words.partner}
             testID="field-partners"

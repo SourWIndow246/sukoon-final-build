@@ -1,9 +1,9 @@
 import { randomUUID } from 'expo-crypto';
-import { useCallback, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Keyboard, StyleSheet, View, type ScrollViewInstance } from 'react-native';
 
 import { useDb } from '../db/DbProvider';
-import { linkParent, saveMember } from '../db/members';
+import { saveMember, saveParentOf } from '../db/members';
 import { selfMember } from '../domain/family';
 import { kindFor, parentChoices, partnerChoices, toMember, validateBasics } from '../domain/memberForm';
 import type { Member } from '../domain/types';
@@ -12,6 +12,7 @@ import { tokens } from '../theme/tokens';
 import { Button } from '../ui/Button';
 import { Text } from '../ui/Text';
 import { useToast } from '../ui/Toast';
+import { birthLeftOut } from './age';
 import { BasicsStep } from './BasicsStep';
 import { Problem } from './Field';
 import { FormPage, LeaveSheet } from './FormPage';
@@ -61,14 +62,26 @@ export function MemberEditor({ existing, members, selfId, beside, startAtHealth 
   const [saveFailed, setSaveFailed] = useState(false);
   // State would still read false for a second tap in the same moment; a ref does not.
   const busy = useRef(false);
+  const mounted = useRef(true);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
+
+  // The form as it is this moment, ahead of the next drawing: two changes in one tap both count.
   const latest = useRef(form);
-  latest.current = form;
-
-  const change = useCallback((patch: Partial<PersonForm>) => setForm((now) => ({ ...now, ...patch })), []);
-
-  // The age the leaf goes by. It waits until the typing is done, so 72 is never a child at "7".
-  const [age, setAge] = useState(() => yearsTyped(blank));
-  const settleAge = useCallback(() => setAge(yearsTyped(latest.current)), []);
+  // The age the leaf, the pickers and adult or child go by. It waits until the typing is done, so 72 is
+  // never a child at "7": the field is left, or something else on the form is touched.
+  const [settledAge, setSettledAge] = useState(blank.age);
+  const settleAge = useCallback(() => setSettledAge(latest.current.age), []);
+  const change = useCallback((patch: Partial<PersonForm>) => {
+    const before = latest.current;
+    latest.current = { ...before, ...patch };
+    setForm(latest.current);
+    if (patch.age === undefined || patch.age.mode !== before.age.mode) setSettledAge(latest.current.age);
+  }, []);
 
   const basicsScroll = useRef<ScrollViewInstance>(null);
   const ageTop = useRef(0);
@@ -77,7 +90,11 @@ export function MemberEditor({ existing, members, selfId, beside, startAtHealth 
   const baseIsYou = beside !== null && you?.id === beside.base.id;
 
   const fields = memberFields(form);
-  const kind = kindFor(fields, existing ?? undefined, form.kind !== undefined);
+  const kindOf = (these: Partial<Member>) => kindFor(these, existing ?? undefined, form.kind !== undefined);
+  const settled = { ...form, age: settledAge };
+  const age = yearsTyped(settled);
+  // What the form shows. What is saved goes by the age as it was typed to the end.
+  const shownKind = kindOf(memberFields(settled));
   const problems = validateBasics(fields, { lang });
   const errors = showErrors ? problems : {};
 
@@ -108,7 +125,7 @@ export function MemberEditor({ existing, members, selfId, beside, startAtHealth 
   }, []);
   const changed = useCallback(() => JSON.stringify(latest.current) !== JSON.stringify(blank), [blank]);
   // The phone's back button steps back through the form before it closes it.
-  const guard = useLeaveGuard(changed, onClose, () => {
+  const guard = useLeaveGuard(changed, onClose, busy, () => {
     if (step === 0) return false;
     goTo(0);
     return true;
@@ -129,7 +146,9 @@ export function MemberEditor({ existing, members, selfId, beside, startAtHealth 
   }
 
   async function save() {
-    if (busy.current || !basicsAreFine()) return;
+    if (busy.current) return;
+    settleAge();
+    if (!basicsAreFine()) return;
     busy.current = true;
     setSaving(true);
     setSaveFailed(false);
@@ -138,7 +157,7 @@ export function MemberEditor({ existing, members, selfId, beside, startAtHealth 
       {
         ...fields,
         id,
-        kind,
+        kind: kindOf(fields),
         relation: relationOf(form, beside, baseIsYou),
         face: faceOf(form, yearsTyped(form)),
         // A saved link that can no longer be (it would make a loop) is quietly let go.
@@ -148,8 +167,9 @@ export function MemberEditor({ existing, members, selfId, beside, startAtHealth 
       existing ?? undefined,
     );
     try {
-      await saveMember(db, person);
-      if (beside?.link === 'parent') await linkParent(db, beside.base.id, person.id, form.asParent);
+      // A parent and their link to the child are one step: both are kept or neither is.
+      if (beside?.link === 'parent') await saveParentOf(db, beside.base.id, person, form.asParent);
+      else await saveMember(db, person);
     } catch {
       busy.current = false;
       setSaving(false);
@@ -157,7 +177,7 @@ export function MemberEditor({ existing, members, selfId, beside, startAtHealth 
       return;
     }
     toast.show(existing === null ? words.added(person.name) : words.saved, 'success');
-    onClose();
+    if (mounted.current) onClose();
   }
 
   const partnersOfBase = beside?.link === 'child' ? members.filter((m) => m.id !== beside.base.id && blank.parentIds.includes(m.id)) : [];
@@ -205,9 +225,10 @@ export function MemberEditor({ existing, members, selfId, beside, startAtHealth 
           face={faceOf(form, age)}
           gender={genderOf(form)}
           relation={relationOf(form, beside, baseIsYou)}
-          kind={kind}
+          kind={shownKind}
           age={age}
           onAgeSettled={settleAge}
+          birthLeftOut={birthLeftOut(settledAge, form.passedAway)}
           likely={likelyRelations(beside, baseIsYou)}
           meTaken={you !== null && you.id !== id}
           parentOptions={parentOptions}
@@ -226,11 +247,11 @@ export function MemberEditor({ existing, members, selfId, beside, startAtHealth 
           height={form.height}
           weight={form.weight}
           vaccines={form.vaccines}
-          kind={kind}
+          kind={shownKind}
           onChange={change}
         />
       </StepPager>
-      <LeaveSheet visible={guard.asking} onStay={guard.stay} onLeave={onClose} />
+      <LeaveSheet visible={guard.asking} onStay={guard.stay} onLeave={guard.leave} />
     </FormPage>
   );
 }
