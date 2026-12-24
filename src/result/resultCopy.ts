@@ -51,6 +51,11 @@ export function nearestEmergency(lang: Lang = 'English'): string {
   return pick(lang, 'Nearest emergency department', 'सबसे पास की इमरजेंसी देखें', 'Sabse paas ki emergency dekhein');
 }
 
+/** On a screen that has gone wrong, where nobody knows how the person is. */
+export function emergencyCall(lang: Lang = 'English'): string {
+  return pick(lang, 'In an emergency, call 112', 'इमरजेंसी में 112 पर कॉल करें', 'Emergency mein 112 par call karein');
+}
+
 /** Shown when the phone would not open the dialler, so the person knows to do it by hand. */
 export function callFailed(lang: Lang = 'English'): string {
   return pick(lang, 'Please dial 112 on your phone.', 'कृपया अपने फ़ोन से 112 डायल करें।', 'Kripya apne phone se 112 dial karein.');
@@ -66,8 +71,23 @@ export function nearestFailed(lang: Lang = 'English'): string {
   );
 }
 
-export function exportForDoctor(lang: Lang = 'English'): string {
-  return pick(lang, 'Export for your doctor', 'डॉक्टर के लिए सहेजें', 'Doctor ke liye save karein');
+/** One name for the doctor's PDF everywhere: this button, the one in History, and the title of the share sheet. */
+export function shareWithDoctor(lang: Lang = 'English'): string {
+  return pick(lang, 'Share with your doctor', 'अपने डॉक्टर को भेजें', 'Apne doctor ko bhejein');
+}
+
+/** Under that button: what it makes, and that the person chooses where it goes. */
+export function shareWithDoctorHint(lang: Lang = 'English'): string {
+  return pick(
+    lang,
+    'Makes a report with their health details and every check-in. You choose who gets it.',
+    'इनकी सेहत की जानकारी और हर बातचीत की रिपोर्ट बनती है। किसे भेजनी है, आप चुनते हैं।',
+    'Inki sehat ki jaankari aur har baatcheet ki report banti hai. Kise bhejni hai, aap chunte hain.',
+  );
+}
+
+export function deleteThisCheckin(lang: Lang = 'English'): string {
+  return pick(lang, 'Delete this check-in', 'यह बातचीत हटाएँ', 'Yeh baatcheet hatayein');
 }
 
 export function resultFor(name: string, lang: Lang = 'English'): string {

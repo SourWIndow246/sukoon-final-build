@@ -141,11 +141,11 @@ describe('Result screen: a finished check-in', () => {
     await waitFor(() => expect(screen).toHavePathname('/family'));
   });
 
-  it("sends Export for your doctor to this person's history", async () => {
+  it("sends Share with your doctor to this person's history", async () => {
     const id = await finished(suggestion('green'));
     await openResult(id);
 
-    await fireEvent.press(await screen.findByRole('button', { name: 'Export for your doctor' }));
+    await fireEvent.press(await screen.findByRole('button', { name: 'Share with your doctor' }));
 
     await waitFor(() => expect(screen).toHavePathname('/history'));
     expect(screen).toHaveSearchParams({ memberId: 'papa', at: expect.stringMatching(/^\d+$/) });
@@ -157,7 +157,7 @@ describe('Result screen: a finished check-in', () => {
     await finishCheckin(db, id, suggestion('green'));
     await openResult(id);
 
-    await fireEvent.press(await screen.findByRole('button', { name: 'Export for your doctor' }));
+    await fireEvent.press(await screen.findByRole('button', { name: 'Share with your doctor' }));
 
     await waitFor(() => expect(screen).toHavePathname('/history'));
     expect(screen).toHaveSearchParams({ memberId: 'a b&c', at: expect.stringMatching(/^\d+$/) });

@@ -6,7 +6,7 @@ import { deleteCheckin } from '../db/checkins';
 import { useDb } from '../db/DbProvider';
 import type { Light } from '../domain/types';
 import { exportMemberReport, EXPORT_FAILED } from '../export/exportMemberReport';
-import { exportForDoctor } from '../result/resultCopy';
+import { shareWithDoctor } from '../result/resultCopy';
 import { tokens } from '../theme/tokens';
 import { Button } from '../ui/Button';
 import { Card } from '../ui/Card';
@@ -125,7 +125,7 @@ export function HistoryScreen({ link }: HistoryScreenProps) {
 
           {selectedMember ? (
             <Button
-              label={exportForDoctor()}
+              label={shareWithDoctor()}
               variant="secondary"
               icon={FileText}
               loading={exporting}

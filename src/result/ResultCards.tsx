@@ -8,7 +8,7 @@ import { Button } from '../ui/Button';
 import { Card } from '../ui/Card';
 import { Rise } from '../ui/Rise';
 import { Text } from '../ui/Text';
-import { exportForDoctor } from './resultCopy';
+import { shareWithDoctor } from './resultCopy';
 import { resultSections, type Section } from './resultSections';
 
 const BULLET = tokens.space[1];
@@ -68,7 +68,7 @@ export function ResultCards({ suggestion, lang = 'English', onExport }: ResultCa
         </Rise>
       ))}
       <Rise index={sections.length + 1} testID="result-export">
-        <Button label={exportForDoctor(lang)} variant="secondary" icon={FileText} onPress={onExport} />
+        <Button label={shareWithDoctor(lang)} variant="secondary" icon={FileText} onPress={onExport} />
       </Rise>
     </>
   );

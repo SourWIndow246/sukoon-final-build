@@ -61,9 +61,9 @@ function ResultStandIn() {
   return (
     <>
       <NativeText>{`Result for ${checkinId}`}</NativeText>
-      {/* The same link the real result screen's "Export for your doctor" follows (ResultView). */}
+      {/* The same link the real result screen's "Share with your doctor" follows (ResultView). */}
       <NativeText accessibilityRole="button" onPress={() => router.push('/(tabs)/history?memberId=papa&at=2')}>
-        Export for your doctor, from the result
+        Share with your doctor, from the result
       </NativeText>
     </>
   );
@@ -225,13 +225,13 @@ describe('History: choosing a person', () => {
     await screen.findAllByTestId('history-row');
     await fireEvent.press(screen.getByRole('button', { name: 'Everyone' }));
     await waitFor(() => expect(screen.getByRole('button', { name: 'Papa' })).not.toBeSelected());
-    expect(screen.queryByRole('button', { name: 'Export for your doctor' })).not.toBeOnTheScreen();
+    expect(screen.queryByRole('button', { name: 'Share with your doctor' })).not.toBeOnTheScreen();
 
     await act(async () => router.push('/(tabs)/history?memberId=papa&at=2'));
 
     await waitFor(() => expect(screen.getByRole('button', { name: 'Papa' })).toBeSelected());
     expect(screen.getByRole('button', { name: 'Everyone' })).not.toBeSelected();
-    expect(await screen.findByRole('button', { name: 'Export for your doctor' })).toBeOnTheScreen();
+    expect(await screen.findByRole('button', { name: 'Share with your doctor' })).toBeOnTheScreen();
     await waitFor(() => expect(rowLabels()).toHaveLength(2));
   });
 
@@ -244,7 +244,7 @@ describe('History: choosing a person', () => {
     await act(async () => testRouter.setParams({ memberId: 'papa', at: '2' }));
 
     await waitFor(() => expect(screen.getByRole('button', { name: 'Papa' })).toBeSelected());
-    expect(await screen.findByRole('button', { name: 'Export for your doctor' })).toBeOnTheScreen();
+    expect(await screen.findByRole('button', { name: 'Share with your doctor' })).toBeOnTheScreen();
   });
 
   it("selects the person again when the result screen's Export link comes back to a History they had widened", async () => {
@@ -255,11 +255,11 @@ describe('History: choosing a person', () => {
     await fireEvent.press(screen.getAllByTestId('history-row')[0]);
     await screen.findByText(/^Result for /);
 
-    await fireEvent.press(screen.getByText('Export for your doctor, from the result'));
+    await fireEvent.press(screen.getByText('Share with your doctor, from the result'));
 
     await waitFor(() => expect(screen).toHavePathname('/history'));
     await waitFor(() => expect(screen.getByRole('button', { name: 'Papa' })).toBeSelected());
-    expect(await screen.findByRole('button', { name: 'Export for your doctor' })).toBeOnTheScreen();
+    expect(await screen.findByRole('button', { name: 'Share with your doctor' })).toBeOnTheScreen();
   });
 
   it('leaves the filter alone when nothing new has linked here: going elsewhere and back keeps the hand-picked person', async () => {
@@ -425,7 +425,7 @@ describe('History: reading again on return', () => {
   });
 });
 
-describe('History: Export for your doctor', () => {
+describe('History: Share with your doctor', () => {
   beforeEach(async () => {
     await checkin('papa', 1, 'yellow');
     await checkin('dadi', 2, 'red');
@@ -434,25 +434,25 @@ describe('History: Export for your doctor', () => {
   it('is offered only when one person is chosen', async () => {
     await openHistory();
     await screen.findAllByTestId('history-row');
-    expect(screen.queryByRole('button', { name: 'Export for your doctor' })).not.toBeOnTheScreen();
+    expect(screen.queryByRole('button', { name: 'Share with your doctor' })).not.toBeOnTheScreen();
 
     await fireEvent.press(screen.getByRole('button', { name: 'Papa' }));
-    expect(await screen.findByRole('button', { name: 'Export for your doctor' })).toBeOnTheScreen();
+    expect(await screen.findByRole('button', { name: 'Share with your doctor' })).toBeOnTheScreen();
 
     await fireEvent.press(screen.getByRole('button', { name: 'Everyone' }));
-    await waitFor(() => expect(screen.queryByRole('button', { name: 'Export for your doctor' })).not.toBeOnTheScreen());
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'Share with your doctor' })).not.toBeOnTheScreen());
   });
 
   it('is there at once when sent here for one person', async () => {
     await openHistory('/history?memberId=dadi');
 
-    expect(await screen.findByRole('button', { name: 'Export for your doctor' })).toBeOnTheScreen();
+    expect(await screen.findByRole('button', { name: 'Share with your doctor' })).toBeOnTheScreen();
   });
 
   it("makes that person's PDF and opens the share sheet for it", async () => {
     await openHistory('/history?memberId=papa');
 
-    await fireEvent.press(await screen.findByRole('button', { name: 'Export for your doctor' }));
+    await fireEvent.press(await screen.findByRole('button', { name: 'Share with your doctor' }));
 
     await waitFor(() => expect(share).toHaveBeenCalledTimes(1));
     const { html } = printToFile.mock.calls[0][0] as { html: string };
@@ -473,7 +473,7 @@ describe('History: Export for your doctor', () => {
     await screen.findAllByTestId('history-row');
     expect(rowLabels()).toHaveLength(13);
 
-    await fireEvent.press(screen.getByRole('button', { name: 'Export for your doctor' }));
+    await fireEvent.press(screen.getByRole('button', { name: 'Share with your doctor' }));
 
     await waitFor(() => expect(printToFile).toHaveBeenCalled());
     const { html } = printToFile.mock.calls[0][0] as { html: string };
@@ -486,12 +486,12 @@ describe('History: Export for your doctor', () => {
     printToFile.mockRejectedValueOnce(new Error('no print service'));
     await openHistory('/history?memberId=papa');
 
-    await fireEvent.press(await screen.findByRole('button', { name: 'Export for your doctor' }));
+    await fireEvent.press(await screen.findByRole('button', { name: 'Share with your doctor' }));
 
     expect(await screen.findByText("Couldn't make the PDF. Please try again.")).toBeOnTheScreen();
     expect(share).not.toHaveBeenCalled();
 
-    await fireEvent.press(screen.getByRole('button', { name: 'Export for your doctor' }));
+    await fireEvent.press(screen.getByRole('button', { name: 'Share with your doctor' }));
     await waitFor(() => expect(share).toHaveBeenCalledTimes(1));
   });
 
@@ -500,10 +500,10 @@ describe('History: Export for your doctor', () => {
     printToFile.mockReturnValueOnce(new Promise((resolve) => (finish = resolve)));
     await openHistory('/history?memberId=papa');
 
-    const button = await screen.findByRole('button', { name: 'Export for your doctor' });
+    const button = await screen.findByRole('button', { name: 'Share with your doctor' });
     await fireEvent.press(button);
-    await fireEvent.press(screen.getByRole('button', { name: 'Export for your doctor' }));
-    await fireEvent.press(screen.getByRole('button', { name: 'Export for your doctor' }));
+    await fireEvent.press(screen.getByRole('button', { name: 'Share with your doctor' }));
+    await fireEvent.press(screen.getByRole('button', { name: 'Share with your doctor' }));
 
     expect(printToFile).toHaveBeenCalledTimes(1);
 

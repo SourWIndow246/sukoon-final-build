@@ -172,7 +172,7 @@ describe('Result: who and what', () => {
   it.each(['green', 'yellow', 'red'] as const)('offers to export for the doctor on %s', async (light) => {
     await renderResult(light);
 
-    expect(screen.getByRole('button', { name: 'Export for your doctor' })).toBeOnTheScreen();
+    expect(screen.getByRole('button', { name: 'Share with your doctor' })).toBeOnTheScreen();
   });
 });
 
