@@ -30,6 +30,14 @@ export function doctorCancel(lang: Lang = 'English'): string {
   return pick(lang, 'Cancel', 'रद्द करें', 'Cancel karein');
 }
 
+export function doctorClose(lang: Lang = 'English'): string {
+  return pick(lang, 'Close', 'बंद करें', 'Band karein');
+}
+
+export function doctorSaved(lang: Lang = 'English'): string {
+  return pick(lang, 'Saved', 'सेव हो गया', 'Save ho gaya');
+}
+
 export function doctorSaveFailed(lang: Lang = 'English'): string {
   return pick(lang, "Couldn't save that. Please try again.", 'सहेज नहीं पाए। कृपया फिर से कोशिश करें।', 'Save nahi ho paaya. Kripya phir se koshish karein.');
 }

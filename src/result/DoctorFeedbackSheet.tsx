@@ -9,7 +9,7 @@ import { Chip } from '../ui/Chip';
 import { Sheet } from '../ui/Sheet';
 import { Text } from '../ui/Text';
 import type { Lang } from '../domain/types';
-import { VERDICTS, askDoctor, doctorCancel, doctorNote, doctorSave, doctorSheetHint, verdictLabel } from './doctorCopy';
+import { VERDICTS, askDoctor, doctorCancel, doctorClose, doctorNote, doctorSave, doctorSheetHint, verdictLabel } from './doctorCopy';
 
 type DoctorFeedbackSheetProps = {
   visible: boolean;
@@ -44,33 +44,30 @@ export function DoctorFeedbackSheet({
   }, [visible, current]);
 
   return (
-    <Sheet visible={visible} onClose={onClose}>
+    <Sheet visible={visible} onClose={onClose} title={askDoctor(lang)} closeLabel={doctorClose(lang)} dismissable={!busy}>
       <View style={styles.sheet} testID="doctor-feedback-sheet">
-        <Text variant="title" accessibilityRole="header">
-          {askDoctor(lang)}
-        </Text>
         <Text muted>{doctorSheetHint(lang)}</Text>
         <View style={styles.choices}>
           {VERDICTS.map((option) => (
             <Chip key={option} label={verdictLabel(option, lang)} selected={verdict === option} onPress={() => setVerdict(option)} />
           ))}
         </View>
+        <Text variant="label">{doctorNote(lang)}</Text>
         <TextField
           accessibilityLabel={doctorNote(lang)}
-          placeholder={doctorNote(lang)}
           multiline
           maxLength={DOCTOR_NOTE_MAX}
           onChangeText={setNote}
           value={note}
         />
-        {error ? <Text accessibilityLiveRegion="polite">{error}</Text> : null}
+        {error ? <Text variant="label" accessibilityLiveRegion="polite">{error}</Text> : null}
         <Button
           label={doctorSave(lang)}
           loading={busy}
           disabled={verdict === null}
           onPress={() => verdict !== null && onSave({ verdict, note })}
         />
-        <Button label={doctorCancel(lang)} variant="secondary" onPress={onClose} />
+        <Button label={doctorCancel(lang)} variant="secondary" disabled={busy} onPress={onClose} />
       </View>
     </Sheet>
   );

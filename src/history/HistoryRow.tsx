@@ -1,106 +1,107 @@
-import { Pressable, StyleSheet, View } from 'react-native';
-import Animated from 'react-native-reanimated';
-import { useRouter } from 'expo-router';
-import { ChevronRight } from 'lucide-react-native';
+import { memo } from 'react';
+import { StyleSheet, View, useWindowDimensions } from 'react-native';
 
-import { formatDate } from '../domain/dateText';
+import { formatDate, formatTime } from '../domain/dateText';
 import { lightLabel } from '../domain/lightWords';
 import { timeAgo } from '../domain/timeAgo';
+import type { Lang } from '../domain/types';
+import { historyDoctorLine } from '../result/doctorCopy';
 import { useTheme } from '../theme/ThemeProvider';
 import { tokens } from '../theme/tokens';
-import { FaceAvatar } from '../ui/FaceAvatar';
-import { usePressScale } from '../ui/motion';
+import { LeafAvatar, LightBadge } from '../ui/art';
+import { PressableScale } from '../ui/PressableScale';
 import { Text } from '../ui/Text';
-import { historyDoctorLine } from '../result/doctorCopy';
-import { AI_WORD, OPENS_CHAT, OPENS_RESULT, PRACTICE_WORD } from './historyCopy';
+import { Vine, VINE_COLUMN } from './Vine';
+import { deleteAction, kindSpoken, kindTag, opensChat, opensResult } from './historyCopy';
 import type { HistoryItem } from './loadHistory';
 
-const FACE_SIZE = tokens.touch;
-const DOT = tokens.space[3];
-const CHEVRON = tokens.space[4];
-const DELETE_ACTIONS = [{ name: 'delete', label: 'Delete' }];
+const BADGE = tokens.space[5];
+/** Room for the longest word under a lamp, on two lines. */
+const HOW_COLUMN = tokens.touch * 2;
+/** Narrower than this, the words need the whole row and the lamp goes under them. */
+const ROOM_FOR_LAMP = 360;
+
+type HistoryRowProps = {
+  item: HistoryItem;
+  /** When the list was read. */
+  now: Date;
+  lang: Lang;
+  bend?: boolean;
+  last?: boolean;
+  onOpen: (item: HistoryItem) => void;
+  /** Asks to delete this check-in. A long press, or the screen reader's "Delete" action. */
+  onDelete: (id: string) => void;
+};
 
 /**
- * One check-in: who it was for, when, and how it went. The word says how it went and the dot is only
- * a second cue. A finished one opens its result; one never finished opens the chat to carry on.
+ * One check-in on the vine: who it was for, what was wrong and how it went. The word says how it went and
+ * the lamp is only a second cue. A finished one opens its result; one never finished opens its own chat.
  */
-export function HistoryRow({
-  item,
-  now,
-  onLongPress,
-}: {
-  item: HistoryItem;
-  now: Date;
-  /** Asks to delete this check-in. A long press, or the screen reader's "Delete" action. */
-  onLongPress: () => void;
-}) {
-  const { c } = useTheme();
-  const router = useRouter();
-  const press = usePressScale(false);
+export const HistoryRow = memo(function HistoryRow({ item, now, lang, bend, last, onOpen, onDelete }: HistoryRowProps) {
+  const { largeText } = useTheme();
+  const { width } = useWindowDimensions();
   const { checkin, member } = item;
 
   const started = new Date(checkin.startedAt);
-  const date = formatDate(started);
-  const ago = timeAgo(started, now, 'English');
-  const word = lightLabel(checkin.light, 'English');
-  const dateLine = `${date} · ${ago}`;
+  const word = lightLabel(checkin.light, lang);
+  const complaint = checkin.complaint.trim();
+  const doctor = checkin.doctorFeedback === null ? '' : historyDoctorLine(checkin.doctorFeedback.verdict, lang);
+  const under = largeText || width < ROOM_FOR_LAMP;
 
-  // A finished check-in is a lamp colour; one never finished is an empty ring in a quiet colour.
-  const dot =
-    checkin.light === null
-      ? { backgroundColor: 'transparent', borderColor: c.textMuted }
-      : { backgroundColor: c[checkin.light], borderColor: c[checkin.light] };
-
-  // In words, in place of the dots between the date and the time that a screen reader would read aloud.
-  const spoken = [member.name, word, date, ago, checkin.practice ? 'practice check-in' : 'AI check-in']
+  const spoken = [
+    member.name,
+    word,
+    complaint,
+    formatDate(started, lang),
+    timeAgo(started, now, lang),
+    kindSpoken(checkin.practice, lang),
+    doctor,
+  ]
     .filter((part) => part !== '')
     .join(', ');
 
-  const open = () =>
-    router.push(
-      checkin.light === null
-        ? `/chat/${encodeURIComponent(member.id)}`
-        : `/result/${encodeURIComponent(checkin.id)}`,
-    );
+  const how = (
+    <View style={under ? styles.howUnder : styles.how}>
+      <LightBadge light={checkin.light} size={BADGE} />
+      <Text variant={under ? 'label' : 'caption'} style={under ? styles.fill : styles.howWord}>
+        {word}
+      </Text>
+    </View>
+  );
 
   return (
-    <Animated.View style={press.style}>
-      <Pressable
+    <View>
+      {largeText ? null : <Vine bend={bend} last={last} />}
+      <PressableScale
         accessibilityRole="button"
         accessibilityLabel={spoken}
-        accessibilityHint={checkin.light === null ? OPENS_CHAT : OPENS_RESULT}
-        accessibilityActions={DELETE_ACTIONS}
+        accessibilityHint={checkin.light === null ? opensChat(lang) : opensResult(lang)}
+        accessibilityActions={[{ name: 'delete', label: deleteAction(lang) }]}
         onAccessibilityAction={(event) => {
-          if (event.nativeEvent.actionName === 'delete') onLongPress();
+          if (event.nativeEvent.actionName === 'delete') onDelete(checkin.id);
         }}
-        onPress={open}
-        onLongPress={onLongPress}
-        onPressIn={press.onPressIn}
-        onPressOut={press.onPressOut}
-        style={[styles.row, { backgroundColor: c.surface, borderColor: c.line }]}
+        onPress={() => onOpen(item)}
+        onLongPress={() => onDelete(checkin.id)}
+        style={largeText ? styles.stacked : styles.row}
         testID="history-row"
       >
-        <FaceAvatar face={member.face} size={FACE_SIZE} />
-        <View style={styles.text}>
-          <Text variant="label" numberOfLines={1}>
-            {member.name}
-          </Text>
-          <Text variant="caption" muted>
-            {`${dateLine} · ${checkin.practice ? PRACTICE_WORD : AI_WORD}`}
-          </Text>
-          <View style={styles.how}>
-            <View testID="history-dot" style={[styles.dot, dot]} />
-            <Text variant="label">{word}</Text>
-          </View>
-          {checkin.doctorFeedback ? (
-            <Text variant="caption">{historyDoctorLine(checkin.doctorFeedback.verdict)}</Text>
-          ) : null}
+        <View style={largeText ? null : styles.face}>
+          <LeafAvatar face={member.face} age={member.age} size={tokens.touch} />
         </View>
-        <ChevronRight color={c.textMuted} size={CHEVRON} />
-      </Pressable>
-    </Animated.View>
+        <View style={largeText ? null : styles.fill}>
+          <Text variant="label">{member.name}</Text>
+          {complaint === '' ? null : <Text numberOfLines={2}>{complaint}</Text>}
+          <Text variant="caption" muted>
+            {`${formatTime(started)} · ${kindTag(checkin.practice, lang)}`}
+          </Text>
+          {doctor === '' ? null : <Text variant="caption">{doctor}</Text>}
+          {under ? how : null}
+        </View>
+        {under ? null : how}
+      </PressableScale>
+    </View>
   );
-}
+});
 
 const styles = StyleSheet.create({
   row: {
@@ -108,11 +109,12 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: tokens.space[2],
-    padding: tokens.space[3],
-    borderWidth: tokens.border.hair,
-    borderRadius: tokens.radius.md,
+    paddingVertical: tokens.space[2],
   },
-  text: { flex: 1, gap: tokens.space[0] },
-  how: { flexDirection: 'row', alignItems: 'center', gap: tokens.space[1] },
-  dot: { width: DOT, height: DOT, borderRadius: DOT / 2, borderWidth: tokens.border.strong },
+  stacked: { minHeight: tokens.touch, gap: tokens.space[1], paddingVertical: tokens.space[3] },
+  face: { width: VINE_COLUMN, alignItems: 'center' },
+  fill: { flex: 1 },
+  how: { width: HOW_COLUMN, alignItems: 'center', gap: tokens.space[0] },
+  howWord: { textAlign: 'center' },
+  howUnder: { flexDirection: 'row', alignItems: 'center', gap: tokens.space[1], marginTop: tokens.space[1] },
 });

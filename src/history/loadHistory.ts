@@ -1,6 +1,7 @@
-// What the History tab needs from the phone, read in one go.
+// What the History tab needs from the phone. The family and the first page are read in one go; older
+// check-ins follow a page at a time as the person gets to the end of the list.
 
-import { listCheckins, type Checkin } from '../db/checkins';
+import { pageCheckins, type Checkin, type CheckinCursor } from '../db/checkins';
 import type { Db } from '../db/Db';
 import { listMembers } from '../db/members';
 import type { Light, Member } from '../domain/types';
@@ -15,26 +16,52 @@ export type HistoryFilter = {
   light?: Light;
 };
 
-export type HistoryData = {
-  /** Everyone in the family, for the face chips. */
-  members: Member[];
-  /** The person the list is for, or null for everyone. */
-  selectedId: string | null;
-  /** The rows to show, newest first: all of them. */
+export type HistoryPage = {
+  /** Newest first. */
   items: HistoryItem[];
+  /** Where the next page starts, or null when these are the oldest. */
+  next: CheckinCursor | null;
 };
 
-/** Read the family and the check-ins for this filter. */
-export async function loadHistory(db: Db, filter: HistoryFilter): Promise<HistoryData> {
-  const members = await listMembers(db);
-  const selected = members.find((member) => member.id === filter.memberId);
-  const checkins = await listCheckins(db, { memberId: selected?.id, light: filter.light });
+export type HistoryData = HistoryPage & {
+  /** Everyone in the family, for the face chips. */
+  members: Member[];
+  /** The person this list is for, or null for everyone. */
+  selectedId: string | null;
+  /** The colour this list is for, or null for all. */
+  light: Light | null;
+  /** When it was read, so every row counts "2 days ago" from the same moment. */
+  readAt: Date;
+};
 
+/** How many check-ins are read at a time. */
+export const HISTORY_PAGE = 30;
+
+/** One page of this list, for a family already read. */
+export async function pageHistory(
+  db: Db,
+  { members, selectedId, light }: Pick<HistoryData, 'members' | 'selectedId' | 'light'>,
+  limit: number,
+  after?: CheckinCursor,
+): Promise<HistoryPage> {
+  const { checkins, next } = await pageCheckins(db, {
+    limit,
+    after,
+    memberId: selectedId ?? undefined,
+    light: light ?? undefined,
+  });
   const byId = new Map(members.map((member) => [member.id, member]));
   const items = checkins.flatMap((checkin) => {
     const member = byId.get(checkin.memberId);
     return member ? [{ checkin, member }] : [];
   });
+  return { items, next };
+}
 
-  return { members, selectedId: selected?.id ?? null, items };
+/** Read the family and the newest `limit` check-ins for this filter. */
+export async function loadHistory(db: Db, filter: HistoryFilter, limit: number = HISTORY_PAGE): Promise<HistoryData> {
+  const members = await listMembers(db);
+  const selected = members.find((member) => member.id === filter.memberId);
+  const list = { members, selectedId: selected?.id ?? null, light: filter.light ?? null };
+  return { ...list, ...(await pageHistory(db, list, limit)), readAt: new Date() };
 }

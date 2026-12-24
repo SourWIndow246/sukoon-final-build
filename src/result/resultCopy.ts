@@ -1,4 +1,4 @@
-// The words the result screen itself says, not the engine's: card titles, the red actions, what to
+// The words the result screen itself says, not the engine's: its headings, the red actions, what to
 // take along. They follow the language the chat was in, as the engine's own words do, so a result
 // reads in one language from top to bottom. The messages for a result that cannot be shown have no
 // chat to take a language from, so they follow the app's.
@@ -123,9 +123,3 @@ export function backLabel(lang: Lang): string {
 export function tryAgain(lang: Lang): string {
   return pick(lang, 'Try again', 'फिर से कोशिश करें', 'Phir se koshish karein');
 }
-
-// The old English-only words of the four above. They go once ResultScreen takes the app's language.
-export const MISSING = "We couldn't find this check-in.";
-export const UNFINISHED = "This check-in isn't finished yet.";
-export const CONTINUE_CHAT = 'Continue the chat';
-export const LOAD_FAILED = 'Sorry, this result could not open.';

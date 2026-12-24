@@ -9,16 +9,16 @@ import { testRouter } from 'expo-router/testing-library';
 import * as Print from 'expo-print';
 import * as Sharing from 'expo-sharing';
 
-import { finishCheckin, addMessage, setDoctorFeedback, startCheckin } from '../../src/db/checkins';
+import { finishCheckin, addMessage, setComplaint, setDoctorFeedback, startCheckin } from '../../src/db/checkins';
 import type { OpenDb } from '../../src/db/Db';
 import { saveMember } from '../../src/db/members';
-import { formatDate } from '../../src/domain/dateText';
+import { formatDate, formatTime } from '../../src/domain/dateText';
 import type { Light } from '../../src/domain/types';
-import { tokens } from '../../src/theme/tokens';
+import { HISTORY_PAGE } from '../../src/history/loadHistory';
 import { member, suggestion } from '../db/fixtures';
 import { makeReportFile, resetFiles } from '../export/fakeFileSystem';
 import { closeDb, freshDb } from './currentDb';
-import { renderScreens, tabRoutes } from './harness';
+import { layoutIn, renderScreens, tabRoutes } from './harness';
 
 jest.mock('../../src/db/DbProvider', () => jest.requireActual('./currentDb').dbProviderMock);
 jest.mock('expo-print', () => ({ printToFileAsync: jest.fn() }));
@@ -28,7 +28,7 @@ jest.mock('expo-file-system', () => jest.requireActual('../export/fakeFileSystem
 const printToFile = Print.printToFileAsync as jest.Mock;
 const share = Sharing.shareAsync as jest.Mock;
 
-const dark = tokens.color.dark;
+const HIDDEN = { includeHiddenElements: true } as const;
 
 let db: OpenDb;
 
@@ -56,21 +56,21 @@ async function manyFor(memberId: string, count: number, first = 1) {
 
 // The stand-ins show what they were opened with, so a test can see it arrived whole.
 function ResultStandIn() {
-  const { checkinId } = useLocalSearchParams<{ checkinId: string }>();
+  const { checkinId, from } = useLocalSearchParams<{ checkinId: string; from?: string }>();
   const router = useRouter();
   return (
     <>
       <NativeText>{`Result for ${checkinId}`}</NativeText>
-      {/* The same link the real result screen's "Share with your doctor" follows (ResultView). */}
+      <NativeText>{`From ${from}`}</NativeText>
       <NativeText accessibilityRole="button" onPress={() => router.push('/(tabs)/history?memberId=papa&at=2')}>
-        Share with your doctor, from the result
+        A link to Papa's history
       </NativeText>
     </>
   );
 }
 function ChatStandIn() {
-  const { memberId } = useLocalSearchParams<{ memberId: string }>();
-  return <NativeText>{`Chat for ${memberId}`}</NativeText>;
+  const { memberId, checkin } = useLocalSearchParams<{ memberId: string; checkin?: string }>();
+  return <NativeText>{`Chat for ${memberId}, check-in ${checkin}`}</NativeText>;
 }
 
 const routes = {
@@ -126,16 +126,19 @@ describe('History: the list', () => {
     ]);
   });
 
-  it('shows the face, name, date and time-ago in each row, and the light as a dot with its word', async () => {
-    await checkin('dadi', 3, 'red');
+  it('shows the face, name, what was wrong and the time in each row, and the light as a lamp with its word', async () => {
+    const id = await checkin('dadi', 3, 'red');
+    await setComplaint(db, id, 'Her chest hurts');
     await openHistory();
 
     const row = (await screen.findAllByTestId('history-row'))[0];
     expect(within(row).getByText('Dadi')).toBeOnTheScreen();
-    expect(within(row).getByText(`${formatDate(dayAt(3))} · 3 days ago · AI`)).toBeOnTheScreen();
+    expect(within(row).getByText('Her chest hurts')).toBeOnTheScreen();
+    expect(within(row).getByText(`${formatTime(dayAt(3))} · AI`)).toBeOnTheScreen();
     expect(within(row).getByText('Urgent')).toBeOnTheScreen();
-    expect(within(row).getByTestId('leaf-avatar', { includeHiddenElements: true })).toBeOnTheScreen();
-    expect(within(row).getByTestId('history-dot')).toHaveStyle({ backgroundColor: dark.red });
+    expect(within(row).getByTestId('leaf-avatar', HIDDEN)).toBeOnTheScreen();
+    expect(within(row).getByTestId('light-badge-red', HIDDEN)).toBeOnTheScreen();
+    expect(row.props.accessibilityLabel).toMatch(/^Dadi, Urgent, Her chest hurts, /);
   });
 
   it('marks a practice check-in as practice, in words', async () => {
@@ -143,7 +146,7 @@ describe('History: the list', () => {
     await openHistory();
 
     const row = (await screen.findAllByTestId('history-row'))[0];
-    expect(within(row).getByText(`${formatDate(dayAt(2))} · 2 days ago · Practice`)).toBeOnTheScreen();
+    expect(within(row).getByText(`${formatTime(dayAt(2))} · Practice`)).toBeOnTheScreen();
     expect(row.props.accessibilityLabel).toMatch(/practice check-in$/);
   });
 
@@ -153,9 +156,9 @@ describe('History: the list', () => {
     await openHistory();
 
     const rows = await screen.findAllByTestId('history-row');
-    expect(within(rows[0]).getByText(`${formatDate(dayAt(2))} · 2 days ago · AI`)).toBeOnTheScreen();
+    expect(within(rows[0]).getByText(`${formatTime(dayAt(2))} · AI`)).toBeOnTheScreen();
     expect(rows[0].props.accessibilityLabel).toMatch(/AI check-in$/);
-    expect(within(rows[1]).getByText(`${formatDate(dayAt(3))} · 3 days ago · Practice`)).toBeOnTheScreen();
+    expect(within(rows[1]).getByText(`${formatTime(dayAt(3))} · Practice`)).toBeOnTheScreen();
     expect(rows[1].props.accessibilityLabel).not.toMatch(/AI check-in/);
   });
 
@@ -165,7 +168,45 @@ describe('History: the list', () => {
 
     const row = (await screen.findAllByTestId('history-row'))[0];
     expect(within(row).getByText('Not finished')).toBeOnTheScreen();
-    expect(within(row).getByTestId('history-dot')).toHaveStyle({ backgroundColor: 'transparent' });
+    expect(within(row).getByTestId('light-badge-none', HIDDEN)).toBeOnTheScreen();
+  });
+
+  it('heads each day once, in words and with its date', async () => {
+    await checkin('papa', 0, 'green');
+    await checkin('dadi', 0, 'red');
+    await checkin('papa', 1, 'green');
+    await checkin('papa', 9, 'green');
+    await openHistory();
+    await screen.findAllByTestId('history-row');
+
+    expect(screen.getAllByRole('header').slice(1).map((day) => day.props.accessibilityLabel)).toEqual([
+      `Today, ${formatDate(dayAt(0))}`,
+      `Yesterday, ${formatDate(dayAt(1))}`,
+      `${formatDate(dayAt(9))}, 9 days ago`,
+    ]);
+  });
+
+  it('offers a care chat, and nothing to filter, when there is nothing yet', async () => {
+    await openHistory();
+    expect(screen.queryByRole('button', { name: 'Everyone' })).not.toBeOnTheScreen();
+
+    await fireEvent.press(await screen.findByRole('button', { name: 'Start a care chat' }));
+
+    await waitFor(() => expect(screen).toHavePathname('/chat'));
+  });
+
+  it('speaks the language of the app from top to bottom', async () => {
+    await saveMember(db, member({ id: 'papa', name: 'पापा', face: 2 }));
+    await saveMember(db, member({ id: 'dadi', name: 'दादी', face: 7 }));
+    const id = await checkin('papa', 1, 'red');
+    await setComplaint(db, id, 'सीने में दर्द');
+    await renderScreens({ ...routes, _layout: layoutIn('Hindi') }, '/history?memberId=papa');
+    await screen.findAllByTestId('history-row');
+
+    const words = within(screen.getByTestId('history-list')).getAllByText(/./).map((node) => String(node.props.children));
+    expect(words.length).toBeGreaterThan(12);
+    // Only the clock and the letters AI stay as they are.
+    expect(words.filter((text) => /[a-z]/i.test(text.replace(/\b(am|pm|AI)\b/g, '')))).toEqual([]);
   });
 });
 
@@ -201,7 +242,7 @@ describe('History: choosing a person', () => {
     expect(screen.getByRole('button', { name: 'Everyone' })).toBeSelected();
   });
 
-  it('opens already on one person when sent here with ?memberId=, as the result screen does', async () => {
+  it('opens already on one person when sent here with ?memberId=', async () => {
     await openHistory('/history?memberId=papa');
     await screen.findAllByTestId('history-row');
 
@@ -247,7 +288,7 @@ describe('History: choosing a person', () => {
     expect(await screen.findByRole('button', { name: 'Share with your doctor' })).toBeOnTheScreen();
   });
 
-  it("selects the person again when the result screen's Export link comes back to a History they had widened", async () => {
+  it("selects the person again when a link comes back to a History they had widened", async () => {
     await openHistory('/history?memberId=papa');
     await screen.findAllByTestId('history-row');
     await fireEvent.press(screen.getByRole('button', { name: 'Everyone' }));
@@ -255,7 +296,7 @@ describe('History: choosing a person', () => {
     await fireEvent.press(screen.getAllByTestId('history-row')[0]);
     await screen.findByText(/^Result for /);
 
-    await fireEvent.press(screen.getByText('Share with your doctor, from the result'));
+    await fireEvent.press(screen.getByText("A link to Papa's history"));
 
     await waitFor(() => expect(screen).toHavePathname('/history'));
     await waitFor(() => expect(screen.getByRole('button', { name: 'Papa' })).toBeSelected());
@@ -338,7 +379,7 @@ describe('History: choosing a colour', () => {
     await screen.findAllByTestId('history-row');
 
     await fireEvent.press(screen.getByRole('button', { name: 'Watch closely' }));
-    expect(await screen.findByText('No check-ins yet.')).toBeOnTheScreen();
+    expect(await screen.findByText('Nothing matches this choice')).toBeOnTheScreen();
 
     await fireEvent.press(screen.getByRole('button', { name: 'Urgent' }));
     await waitFor(() => expect(rowLabels()).toHaveLength(2));
@@ -346,16 +387,84 @@ describe('History: choosing a colour', () => {
   });
 });
 
-describe('History: no limit', () => {
-  it('shows every check-in, newest first, with nothing held back', async () => {
-    await manyFor('papa', 12);
+describe('History: what the list is narrowed to', () => {
+  beforeEach(async () => {
+    await checkin('papa', 1, 'yellow');
+    await checkin('dadi', 2, 'red');
+  });
+
+  it('says it in words, and puts everything back with one tap', async () => {
     await openHistory();
     await screen.findAllByTestId('history-row');
+    expect(screen.queryByTestId('history-filter-line')).not.toBeOnTheScreen();
 
-    expect(rowLabels()).toHaveLength(12);
-    expect(rowLabels()[0]).toContain('yesterday'); // the newest
-    expect(rowLabels()[11]).toContain('12 days ago'); // the oldest
-    expect(screen.queryByRole('button', { name: 'Unlock full history' })).not.toBeOnTheScreen();
+    await fireEvent.press(screen.getByRole('button', { name: 'Dadi' }));
+    await waitFor(() => expect(screen.getByTestId('history-filter-line')).toHaveTextContent('Only Dadi'));
+    await fireEvent.press(screen.getByRole('button', { name: 'Urgent' }));
+    await waitFor(() => expect(screen.getByTestId('history-filter-line')).toHaveTextContent('Only Dadi: Urgent'));
+
+    await fireEvent.press(screen.getByRole('button', { name: 'Show all' }));
+    await waitFor(() => expect(rowLabels()).toHaveLength(2));
+    expect(screen.queryByTestId('history-filter-line')).not.toBeOnTheScreen();
+    expect(screen.getByRole('button', { name: 'Everyone' })).toBeSelected();
+    expect(screen.getByRole('button', { name: 'All' })).toBeSelected();
+  });
+
+  it('never says there are no check-ins when a choice only hides them', async () => {
+    await openHistory('/history?memberId=papa');
+    await screen.findAllByTestId('history-row');
+
+    await fireEvent.press(screen.getByRole('button', { name: 'Urgent' }));
+
+    expect(await screen.findByText('Nothing matches this choice')).toBeOnTheScreen();
+    expect(screen.getByTestId('history-filter-line')).toHaveTextContent('Only Papa: Urgent');
+    expect(screen.queryByText('No check-ins yet.')).not.toBeOnTheScreen();
+    await fireEvent.press(screen.getByRole('button', { name: 'Show all' }));
+    await waitFor(() => expect(rowLabels()).toHaveLength(2));
+  });
+
+  it('keeps every chip as wide as it was when it is chosen: the tick sits on the picture', async () => {
+    await openHistory();
+    await screen.findAllByTestId('history-row');
+    const papa = () => screen.getByRole('button', { name: 'Papa' });
+    expect(within(papa()).queryByTestId('chip-tick')).not.toBeOnTheScreen();
+
+    await fireEvent.press(papa());
+
+    await waitFor(() => expect(within(papa()).getByTestId('chip-tick')).toHaveStyle({ position: 'absolute' }));
+  });
+});
+
+describe('History: a long list', () => {
+  const inList = () => (screen.getByTestId('history-list').props.data as { kind: string }[]).filter((row) => row.kind === 'checkin').length;
+
+  it('reads a page at a time, the next as the end comes near, and never cuts the list short again', async () => {
+    await manyFor('papa', HISTORY_PAGE + 5);
+    await openHistory();
+    await waitFor(() => expect(inList()).toBe(HISTORY_PAGE));
+    expect(rowLabels()[0]).toContain('yesterday');
+
+    await fireEvent(screen.getByTestId('history-list'), 'endReached');
+    await waitFor(() => expect(inList()).toBe(HISTORY_PAGE + 5));
+    expect(screen.queryByRole('button', { name: 'Show older check-ins' })).not.toBeOnTheScreen();
+
+    // Gone and come back: still as far down as before.
+    await fireEvent.press(screen.getByRole('tab', { name: 'Family' }));
+    await fireEvent.press(screen.getByRole('tab', { name: 'History' }));
+    await waitFor(() => expect(inList()).toBe(HISTORY_PAGE + 5));
+  });
+
+  it('has a button for the older ones too, and says so when they cannot be read', async () => {
+    await manyFor('papa', HISTORY_PAGE + 1);
+    await openHistory();
+    const older = await screen.findByRole('button', { name: 'Show older check-ins' });
+    jest.spyOn(db, 'all').mockRejectedValueOnce(new Error('disk error'));
+
+    await fireEvent.press(older);
+    expect(await screen.findByText('The older ones could not be loaded.')).toBeOnTheScreen();
+
+    await fireEvent.press(screen.getByRole('button', { name: 'Try again' }));
+    await waitFor(() => expect(inList()).toBe(HISTORY_PAGE + 1));
   });
 });
 
@@ -368,23 +477,38 @@ describe('History: opening a row', () => {
 
     await waitFor(() => expect(screen).toHavePathname(`/result/${id}`));
     expect(await screen.findByText(`Result for ${id}`)).toBeOnTheScreen();
+    // So the lantern does not play again.
+    expect(screen.getByText('From history')).toBeOnTheScreen();
   });
 
-  it("goes back into the chat for a check-in that was never finished", async () => {
+  it('goes back into the very chat that was tapped, not the newest unfinished one', async () => {
     await checkin('papa', 2, null);
+    const older = await checkin('papa', 20, null);
     await openHistory();
 
-    await fireEvent.press((await screen.findAllByTestId('history-row'))[0]);
+    await fireEvent.press((await screen.findAllByTestId('history-row'))[1]);
 
     await waitFor(() => expect(screen).toHavePathname('/chat/papa'));
-    expect(await screen.findByText('Chat for papa')).toBeOnTheScreen();
+    expect(await screen.findByText(`Chat for papa, check-in ${older}`)).toBeOnTheScreen();
+  });
+
+  it('opens one copy for a double tap', async () => {
+    await checkin('papa', 2, 'green');
+    await openHistory();
+    const row = (await screen.findAllByTestId('history-row'))[0];
+
+    await fireEvent.press(row);
+    await fireEvent.press(row);
+    await act(async () => testRouter.back());
+
+    expect(screen).toHavePathname('/history');
   });
 
   it('keeps an id with ?, # and / in it whole on the way to the result and to the chat', async () => {
     const odd = 'a/b?c#d';
     await saveMember(db, member({ id: odd, name: 'Odd' }));
     const finished = await checkin(odd, 1, 'green');
-    await checkin(odd, 2, null);
+    const open = await checkin(odd, 2, null);
     await openHistory();
 
     const rows = await screen.findAllByTestId('history-row');
@@ -394,7 +518,7 @@ describe('History: opening a row', () => {
     await testRouter.back();
     await screen.findByRole('header', { name: 'Your health story.' });
     await fireEvent.press((await screen.findAllByTestId('history-row'))[1]);
-    expect(await screen.findByText(`Chat for ${odd}`)).toBeOnTheScreen();
+    expect(await screen.findByText(`Chat for ${odd}, check-in ${open}`)).toBeOnTheScreen();
   });
 });
 
@@ -417,11 +541,11 @@ describe('History: reading again on return', () => {
     jest.spyOn(db, 'all').mockRejectedValueOnce(new Error('disk error'));
     await openHistory();
 
-    expect(await screen.findByText('Your health story could not be loaded.')).toBeOnTheScreen();
+    expect(await screen.findByText('Your check-ins could not be loaded.')).toBeOnTheScreen();
 
     await fireEvent.press(screen.getByRole('button', { name: 'Try again' }));
     await waitFor(() => expect(rowLabels()).toHaveLength(1));
-    expect(screen.queryByText('Your health story could not be loaded.')).not.toBeOnTheScreen();
+    expect(screen.queryByText('Your check-ins could not be loaded.')).not.toBeOnTheScreen();
   });
 });
 
@@ -471,7 +595,6 @@ describe('History: Share with your doctor', () => {
     await manyFor('papa', 12, 3); // the two made above, with these, are 13 for Papa
     await openHistory('/history?memberId=papa');
     await screen.findAllByTestId('history-row');
-    expect(rowLabels()).toHaveLength(13);
 
     await fireEvent.press(screen.getByRole('button', { name: 'Share with your doctor' }));
 
