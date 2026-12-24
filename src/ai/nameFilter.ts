@@ -139,26 +139,28 @@ const HINDI_LETTERS: Record<string, string> = {
   ख: 'kh', घ: 'gh', छ: 'ch', झ: 'jh', ठ: 'th', थ: 'th', ढ: 'dh', ध: 'dh', फ: 'ph', भ: 'bh', श: 'sh', ष: 'sh', य: 'y', च: 'ch',
   अ: 'a', आ: 'a', '\u093E': 'a', ऐ: 'ai', औ: 'au', '\u0948': 'ai', '\u094C': 'au', '\u0902': 'n',
 };
+const LONG_VOWELS: Record<string, string> = { ई: 'I', ऊ: 'U', '\u0940': 'I', '\u0942': 'U' };
 const HINDI_SIGN = /[\u093E-\u094D\u0902]/;
 
 /**
  * A word letter by letter in Latin. It is closer than `soundsOf`, so it tells the name Khan (खान)
- * from "kaan" (ear) and Jai (जय) from "ji", which sound alike there.
+ * from "kaan" (ear) and Jai (जय) from "ji", which sound alike there. With `long`, a long "ee" or "oo"
+ * is kept apart as I or U, which tells Beena (बीना) from "bina" (बिना, without).
  */
-function lettersOf(word: string): string {
+function lettersOf(word: string, long = false): string {
   let letters = word;
   if (DEVANAGARI.test(word)) {
     const chars = Array.from(word);
     letters = chars
       .map((char, index) => {
-        const latin = HINDI_LETTERS[char] ?? HINDI_CONSONANTS[char] ?? HINDI_VOWELS[char] ?? '';
+        const latin = (long ? LONG_VOWELS[char] : undefined) ?? HINDI_LETTERS[char] ?? HINDI_CONSONANTS[char] ?? HINDI_VOWELS[char] ?? '';
         const next = chars[index + 1];
         const silent = next === undefined || HINDI_SIGN.test(next);
         return HINDI_CONSONANTS[char] === undefined || silent ? latin : `${latin}a`;
       })
       .join('');
   }
-  return squeezed(letters.replace(/ee/g, 'i').replace(/oo/g, 'u').replace(/w/g, 'v').replace(/z/g, 'j').replace(/f/g, 'ph'))
+  return squeezed(letters.replace(/ee/g, long ? 'I' : 'i').replace(/oo/g, long ? 'U' : 'u').replace(/w/g, 'v').replace(/z/g, 'j').replace(/f/g, 'ph'))
     .replace(/ay$/, 'ai')
     .replace(/^a[iy][ae]?sha$/, 'aisha')
     .replace(/^[ai]y[ae]r$/, 'iyer')
@@ -197,6 +199,7 @@ const ORDINARY = `
   the a an and or of on in at it is are am was were be been he she they his her him them my your our we you me i not but for from with
   since has have had do does did can cannot will would one two some any all more less very much now then than this that there here when
   what who how why after before again also only still just so if as by to up out off over day days week weeks month months year years
+  kaleja kaleji sabji bhaji
   hour hours time today yesterday morning evening night left right side part area feel feeling feels felt get gets got getting give gave
   given go goes going gone come came make made take took taken say says said tell told see saw seen look looks need needs help please
   bad good high low long short small big new old first last little many few own other same like want put run sit stand walk sleep eat
@@ -226,12 +229,24 @@ const ORDINARY_WORDS = new Set<string>([
     .map(plain),
 ]);
 const ORDINARY_SOUNDS = new Set([...ORDINARY_WORDS].flatMap(soundsOf));
-const ORDINARY_LETTERS = new Set([...ORDINARY_WORDS].map(lettersOf));
+const ORDINARY_LETTERS = new Set([...ORDINARY_WORDS].map((word) => lettersOf(word)));
+const ORDINARY_LONG_LETTERS = new Set([...ORDINARY_WORDS].map((word) => lettersOf(word, true)));
+const hasLongVowel = (letters: string) => /[IU]/.test(letters);
 /** Words said about a person: "Lal ko", "सोना जी". Before one of these an everyday word can be a name. */
 const PERSON_MARKS = new Set(['ko', 'ne', 'ji', 'jee', 'को', 'ने', 'जी']);
-/** Except these, which go with "ko" and "ne" themselves: "is ko", "sab ne". */
-const PRONOUN_SOUNDS = new Set(
-  wordsIn('us is un in kis jis jin kin hum ham tum aap sab kisi koi mujh tujh ek do teen dono khud ji so yes jo wo ye').flatMap(soundsOf),
+/** "Beena ki tabiyat": only a person has one. The sound covers तबीयत and तबियत too. */
+const OF_WORDS = new Set(['ki', 'की']);
+const WELLBEING_SOUND = 'tbit';
+/**
+ * Except these, which stand before such a mark themselves: "is ko", "sab ne", "haan ji", "beti ki
+ * tabiyat". A relation is not a name, and taking it for one would name the wrong person.
+ */
+const NEVER_MARKED_SOUNDS = new Set(
+  wordsIn(`
+    us is un in kis jis jin kin hum ham tum aap sab kisi koi mujh tujh ek do teen dono khud ji so yes jo wo ye haan ha na nahi theek bas
+    maa ma mata mummy papa pita dad baap beta beti bhai bhaiya behen bahan didi pati patni dada dadi nana nani chacha chachi mama mami
+    mausi mausa bua phupha tau tai uncle aunty bachcha bachche bachchi sasur saas bahu damad jija sala saali
+  `).flatMap(soundsOf),
 );
 const CLINIC_WORDS = new Set(wordsIn(CLINIC));
 
@@ -261,13 +276,16 @@ const PARTICLES = ['ko', 'ka', 'ki', 'ke', 'ne', 'se', 's', 'को', 'का', 
 const MIN_LETTERS_FOR_HONORIFIC = 3;
 const MIN_LETTERS_FOR_PARTICLE = 4;
 
-/** The word as it is, then with an ending taken off, with what has to be kept of that ending. */
-function readings(word: string): { stem: string; kept: string }[] {
-  const found = [{ stem: word, kept: '' }];
+/**
+ * The word as it is, then with an ending taken off, with what has to be kept of that ending.
+ * `honoured`: a "ji" or the like came off, so what is left is a person.
+ */
+function readings(word: string): { stem: string; kept: string; honoured: boolean }[] {
+  const found = [{ stem: word, kept: '', honoured: false }];
   const add = (stem: string, kept: string) => {
     for (const ending of HONORIFICS) {
       if (stem.endsWith(ending) && stem.length - ending.length >= MIN_LETTERS_FOR_HONORIFIC) {
-        found.push({ stem: stem.slice(0, -ending.length), kept });
+        found.push({ stem: stem.slice(0, -ending.length), kept, honoured: true });
       }
     }
   };
@@ -276,7 +294,7 @@ function readings(word: string): { stem: string; kept: string }[] {
     const stem = word.slice(0, -ending.length);
     if (!word.endsWith(ending) || stem.length < MIN_LETTERS_FOR_PARTICLE) continue;
     const kept = ending === 's' ? '' : ` ${ending}`;
-    found.push({ stem, kept });
+    found.push({ stem, kept, honoured: false });
     add(stem, kept);
   }
   return found;
@@ -301,6 +319,7 @@ class NameIndex {
   private readonly exact = new Map<string, Owners>();
   private readonly bySound = new Map<string, { word: string; owner: number }[]>();
   private readonly byLetters = new Map<string, Owners>();
+  private readonly byLongLetters = new Map<string, Owners>();
 
   constructor(names: string[], private readonly minChars: number, skip: (word: string) => boolean) {
     names.forEach((name, owner) => {
@@ -313,6 +332,10 @@ class NameIndex {
         if (letters.length >= MIN_DOCTOR_CHARS && !ORDINARY_LETTERS.has(letters)) {
           this.byLetters.set(letters, new Set([...(this.byLetters.get(letters) ?? []), owner]));
         }
+        const long = lettersOf(word, true);
+        if (long.length >= MIN_DOCTOR_CHARS && hasLongVowel(long) && !ORDINARY_LONG_LETTERS.has(long)) {
+          this.byLongLetters.set(long, new Set([...(this.byLongLetters.get(long) ?? []), owner]));
+        }
         for (const key of soundsOf(word)) {
           if (key.length < MIN_SOUND) continue;
           this.bySound.set(key, [...(this.bySound.get(key) ?? []), { word, owner }]);
@@ -323,7 +346,7 @@ class NameIndex {
 
   /**
    * Whose name this word (already `plain`) is, or null. `exactOnly` leaves out likenesses. `marked`
-   * says the next word shows it is a person ("ko", "ji"), so an everyday word may be a name too.
+   * says the next words show it is a person ("ko", "ji", "ki tabiyat"), so an everyday word may be a name too.
    */
   find(word: string, exactOnly: boolean, marked = false): Match | null {
     for (const { stem, kept } of readings(word)) {
@@ -335,13 +358,13 @@ class NameIndex {
     if (exactOnly || NOT_A_NAME.has(word)) return null;
     if (!ORDINARY_WORDS.has(word)) {
       for (const { stem, kept } of readings(word)) {
-        const owners = this.byLetters.get(lettersOf(stem));
+        const owners = this.byLetters.get(lettersOf(stem)) ?? this.byLongLetters.get(lettersOf(stem, true));
         if (owners !== undefined) return { owners, kept, word: stem };
       }
     }
     if (isOrdinary(word) && !marked) return null;
-    for (const { stem, kept } of readings(word)) {
-      const owners = this.like(stem, marked && stem === word);
+    for (const { stem, kept, honoured } of readings(word)) {
+      const owners = this.like(stem, honoured || (marked && stem === word));
       if (owners.size > 0) return { owners, kept, word: stem };
     }
     return null;
@@ -351,7 +374,7 @@ class NameIndex {
     const owners: Owners = new Set();
     if (word.length < this.minChars) return owners;
     for (const key of soundsOf(word)) {
-      if (marked ? PRONOUN_SOUNDS.has(key) : ORDINARY_SOUNDS.has(key)) continue;
+      if (marked ? NEVER_MARKED_SOUNDS.has(key) : ORDINARY_SOUNDS.has(key)) continue;
       for (const name of this.bySound.get(key) ?? []) {
         const sameScript = DEVANAGARI.test(name.word) === DEVANAGARI.test(word);
         const enough =
@@ -369,12 +392,17 @@ class NameIndex {
 
 const EMAIL = /[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+/g;
 /**
- * Ten or more digits in a row, or an Indian number typed in groups. Readings in a row ("100 101 102
- * 103"), 112, 108, dates and blood pressure are not touched.
+ * Ten or more digits in a row, or an Indian number typed in groups: a mobile (5-5, 3-3-4, 4-3-3 or
+ * 2-4-4), a landline or a toll-free one. Readings in a row ("100 101 102 103"), 112, 108, dates and
+ * blood pressure are not touched.
  */
 const D = '[0-9\\u0966-\\u096F]';
+const GAP = '[\\s-]';
+const MOBILE_GROUPS = [[5, 5], [3, 3, 4], [4, 3, 3], [2, 4, 4]]
+  .map(([first, ...rest]) => `[6-9६-९]${D}{${first - 1}}` + rest.map((count) => `${GAP}${D}{${count}}`).join(''))
+  .join('|');
 const PHONE = new RegExp(
-  `(^|[^0-9\\u0966-\\u096F])(?:\\+?${D}{10,}|(?:\\+?(?:91|९१)[\\s-]?|[0०])?[6-9६-९]${D}{4}[\\s-]${D}{5}|\\+${D}{1,3}(?:[\\s-]?${D}{2,5}){2,5}|[0०]${D}{2,4}[\\s-]${D}{6,8})(?!${D})`,
+  `(^|[^0-9\\u0966-\\u096F])(?:\\+?${D}{10,}|(?:\\+?(?:91|९१)${GAP}?|[0०]${GAP}?)?(?:${MOBILE_GROUPS})|\\+${D}{1,3}(?:[\\s-]?${D}{2,5}){2,5}|[0०]${D}{2,4}${GAP}(?:${D}{6,8}|${D}{3,4}${GAP}${D}{4})|[1१][89८९][0०]{2}${GAP}${D}{3}${GAP}${D}{4})(?!${D})`,
   'g',
 );
 
@@ -411,9 +439,14 @@ function tokensOf(text: string): { tokens: Token[]; tail: string } {
   return { tokens, tail: text.slice(end) };
 }
 
-/** Whether the word after this one shows that it is a person. */
-const isMarked = (tokens: Token[], index: number): boolean =>
-  index + 1 < tokens.length && PERSON_MARKS.has(tokens[index + 1].word) && JOINS_NAME.test(tokens[index + 1].before);
+/** Whether what is said straight after this word shows that it is a person. */
+function isMarked(tokens: Token[], index: number): boolean {
+  const follows = (at: number) => at < tokens.length && JOINS_NAME.test(tokens[at].before);
+  if (!follows(index + 1)) return false;
+  const next = tokens[index + 1].word;
+  if (PERSON_MARKS.has(next)) return true;
+  return OF_WORDS.has(next) && follows(index + 2) && soundsOf(tokens[index + 2].word).includes(WELLBEING_SOUND);
+}
 
 const together = (a: Owners, b: Owners): Owners => new Set([...a].filter((owner) => b.has(owner)));
 

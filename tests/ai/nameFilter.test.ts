@@ -75,6 +75,43 @@ describe('everyone else in the family', () => {
   });
 });
 
+describe('a name that sounds like an everyday word', () => {
+  // "bina" is without, "kala" black, "diya" gave, "hari" green, "sona" to sleep.
+  it.each([
+    ['Beena', 'बीनाजी को बुखार है', 'Aunt को बुखार है'],
+    ['बीना', 'Beenaji ko bukhar hai', 'Aunt ko bukhar hai'],
+    ['Kala', 'कलाजी को बुखार है', 'Aunt को बुखार है'],
+    ['Diya', 'दियाजी को बुखार है', 'Aunt को बुखार है'],
+    ['Hari', 'हरीजी को बुखार है', 'Aunt को बुखार है'],
+    ['Sona', 'सोनादीदी को बुखार है', 'Aunt को बुखार है'],
+    ['Kala', 'कलाजीको बुखार है', 'Aunt को बुखार है'],
+    ['Beena', 'बीना की तबीयत खराब है', 'Aunt की तबीयत खराब है'],
+    ['Diya', 'दिया की तबीयत खराब है', 'Aunt की तबीयत खराब है'],
+    ['Sona', 'सोना की तबियत खराब है', 'Aunt की तबियत खराब है'],
+    ['सोना', 'Sona ki tabiyat kharab hai', 'Aunt ki tabiyat kharab hai'],
+    ['दिया', 'Diya ki tabeeyat kharab hai', 'Aunt ki tabeeyat kharab hai'],
+    // The long vowel alone tells it from "bina".
+    ['Beena', 'बीना बीमार है', 'Aunt बीमार है'],
+    ['बीना', 'Beena bimar hai', 'Aunt bimar hai'],
+  ])('%s is taken out of "%s"', (name, typed, sent) => {
+    expect(makeNameFilter(sunita, [{ name, relation: 'Aunt' }]).text(typed)).toBe(sent);
+  });
+
+  it.each([
+    ['Beena', 'बिना खाए दवा ली'],
+    ['Beena', 'bina khaye dawa li'],
+    ['Diya', 'दवा दिया था'],
+    ['Sona', 'सोना मुश्किल है'],
+    ['Neela', 'होंठ नीला है'],
+    ['Betty', 'beti ki tabiyat kharab hai'],
+    ['Betty', 'beti ko bukhar hai'],
+    ['Kale', 'कलेजी खाई थी'],
+    ['Inn', 'in ki tabiyat kharab hai'],
+  ])('with %s in the family, "%s" stays as it was typed', (name, typed) => {
+    expect(makeNameFilter(sunita, [{ name, relation: 'Aunt' }]).text(typed)).toBe(typed);
+  });
+});
+
 describe("a doctor's name", () => {
   it.each([
     ['Dr. Anil Rao gave it', 'doctor gave it'],
@@ -120,11 +157,22 @@ describe('emails and phone numbers', () => {
     ['call +91 98765 43210', 'call (phone number)'],
     ['call 98765-43210', 'call (phone number)'],
     ['९८७६५४३२१० पर', '(phone number) पर'],
+    ['call 987-654-3210', 'call (phone number)'],
+    ['call 987 654 3210 now', 'call (phone number) now'],
+    ['call 9876 543 210', 'call (phone number)'],
+    ['call 98 7654 3210', 'call (phone number)'],
+    ['call 0 987 654 3210', 'call (phone number)'],
+    ['call 91-987-654-3210', 'call (phone number)'],
+    ['९८७ ६५४ ३२१० पर', '(phone number) पर'],
+    ['call 011 2345 6789', 'call (phone number)'],
+    ['call 0120-234-5678', 'call (phone number)'],
+    ['call 1800 123 4567', 'call (phone number)'],
   ])('%s', (typed, sent) => {
     expect(family.text(typed)).toBe(sent);
   });
 
-  it.each(['112 ko call kiya', '108', 'BP 120/80, then 140 90', 'temp 100 101 102 103 104', '98.6 F', '2026-10-12'])(
+  it.each(['112 ko call kiya', '108', 'BP 120/80, then 140 90', 'temp 100 101 102 103 104', '98.6 F', '2026-10-12',
+    '98 99 100 101', 'sugar 650 700 620', 'BP 98 60, 97 62', '24-12-2026', 'platelets 9000 8500 8000'])(
     'leaves %s alone',
     (text) => expect(family.text(text)).toBe(text),
   );
