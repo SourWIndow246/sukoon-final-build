@@ -157,7 +157,8 @@ export async function beginCheckin(
  *
  * An engine that can `resume` is given the stored messages and goes on from them, with no network
  * and no replay. Any other engine has no memory of its own, so it is started again and given the
- * person's stored answers in order; it is deterministic, so it ends up exactly where it was.
+ * person's stored answers in order; it is deterministic, so it ends up exactly where it was, unless
+ * the rules or the person's details changed meanwhile, and then the turn it ends on is saved and shown.
  * Nothing already stored is saved again. The weather is the check-in's own, as stored when it
  * began, never today's: a replay must say what it said the first time.
  *
@@ -205,10 +206,14 @@ export async function resumeCheckin(
 
   let turn = await engine.start(ctx);
   for (const message of stored) {
-    if (message.role === 'user') turn = await engine.reply(message.text);
+    if (message.role !== 'user') continue;
+    turn = await engine.reply(message.text);
+    if (turn.result !== undefined) break; // the check-in is over; later answers have no question
   }
-  // The engine has just worked that reply out again, so save it now.
-  if (last === undefined || last.role === 'user') {
+  // Save the turn unless it is what is already on the screen. It is new when the reply to the last
+  // answer was never saved, and also when the rules or the person's age changed while the check-in
+  // was open: then the replay can end on another question, or on a result that must not be lost.
+  if (last === undefined || last.role === 'user' || turn.result !== undefined || turn.message !== last.text) {
     await persistTurn(db, checkin.id, turn);
     messages.push({ role: 'assistant', text: turn.message });
   }
