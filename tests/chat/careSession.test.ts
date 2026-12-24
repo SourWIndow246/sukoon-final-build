@@ -5,11 +5,15 @@
 import { AiEngine } from '../../src/ai/AiEngine';
 import {
   beginCheckin,
+  carryOnInPractice,
   kindOf,
   openCheckin,
   persistReply,
   persistTurn,
   resumeCheckin,
+  saveAnswer,
+  saveEmergency,
+  takeBackAnswer,
   type ResumeOffer,
 } from '../../src/chat/careSession';
 import type { ChatRequest, ModelTurn } from '../../supabase/functions/_shared/careChat';
@@ -210,6 +214,138 @@ describe('persistReply', () => {
     const id = await checkinWith();
     await expect(persistReply(db, id, reply)).resolves.toBe(false);
     expect(await messagesFor(db, id)).toHaveLength(0);
+  });
+});
+
+describe('a check-in that has its result', () => {
+  const green: EngineTurn = { message: 'Rest.', options: [], answered: 8, expected: 8, result: suggestion('green') };
+  const red: EngineTurn = { message: 'Get help.', options: [], answered: 1, expected: 8, result: suggestion('red') };
+
+  async function finishedWith(turn: EngineTurn) {
+    const id = await startCheckin(db, papa.id, false);
+    await addMessage(db, id, { role: 'user', text: 'cough' });
+    await persistReply(db, id, turn);
+    return id;
+  }
+
+  it('that is red takes nothing more: no reply, no answer, no other result', async () => {
+    const id = await finishedWith(red);
+    const before = await getCheckin(db, id);
+
+    expect(await persistReply(db, id, green)).toBe(false);
+    expect(await persistTurn(db, id, green)).toBe(false);
+    expect(await saveAnswer(db, id, 'better now')).toBe(false);
+    await saveEmergency(db, id, 'worse', red);
+
+    expect(await getCheckin(db, id)).toEqual(before);
+    expect(await messagesFor(db, id)).toHaveLength(2);
+  });
+
+  it('that is green still turns red, and a red is kept even when another reply came first', async () => {
+    const id = await finishedWith(green);
+    expect(await persistReply(db, id, red)).toBe(true);
+    expect((await getCheckin(db, id))?.light).toBe('red');
+
+    const open = await startCheckin(db, papa.id, false);
+    await addMessage(db, open, { role: 'user', text: 'cough' });
+    await addMessage(db, open, { role: 'assistant', text: 'How long?' });
+    expect(await persistReply(db, open, red)).toBe(true);
+    expect((await getCheckin(db, open))?.light).toBe('red');
+  });
+
+  it('that has been deleted makes saving an emergency fail loudly, so the screen can say so', async () => {
+    await expect(saveEmergency(db, 'gone', 'worse', red)).rejects.toThrow();
+  });
+});
+
+describe('saveAnswer', () => {
+  it('keeps the first words as the complaint, whatever is said later', async () => {
+    const id = await startCheckin(db, papa.id, false);
+    await saveAnswer(db, id, 'feeling low');
+    await saveAnswer(db, id, 'since Monday');
+    await persistTurn(db, id, { message: 'Q', options: [], answered: 0, expected: 8, complaint: 'since Monday' });
+    expect((await getCheckin(db, id))?.complaint).toBe('feeling low');
+  });
+});
+
+describe('carryOnInPractice', () => {
+  async function smartWith(...said: string[]) {
+    const id = await startCheckin(db, papa.id, false);
+    for (const text of said) await addMessage(db, id, { role: 'user', text });
+    return id;
+  }
+
+  it('gives the practice engine the first words, not answers to other questions', async () => {
+    const from = await smartWith('feeling low', 'since Monday');
+    const session = await carryOnInPractice(db, papa, from, new PracticeEngine(), 'English', null);
+    expect(session.messages.map((m) => m.text).slice(1)).toEqual(['feeling low', questionBanks.English[0].message]);
+    expect((await getCheckin(db, session.checkinId))?.practice).toBe(true);
+  });
+
+  it('ends red when anything said in the smart chat was an emergency', async () => {
+    const from = await smartWith('feeling low', "now he can't breathe");
+    const session = await carryOnInPractice(db, papa, from, new PracticeEngine(), 'English', null);
+    expect(session.turn.result?.light).toBe('red');
+    expect((await getCheckin(db, session.checkinId))?.light).toBe('red');
+  });
+
+  it('leaves no half check-in behind when it fails', async () => {
+    const from = await smartWith('feeling low');
+    const engine = new PracticeEngine();
+    jest.spyOn(engine, 'reply').mockRejectedValue(new Error('boom'));
+    await expect(carryOnInPractice(db, papa, from, engine, 'English', null)).rejects.toThrow('boom');
+    expect((await unfinishedFor(db, papa.id))?.id).toBe(from);
+  });
+});
+
+describe('takeBackAnswer', () => {
+  it('scores what is left as if the answer had never been given, and keeps the dates and the weather', async () => {
+    const engine = new PracticeEngine();
+    const { checkinId } = await beginCheckin(db, papa, engine, 'practice', 'English', HOT);
+    for (const text of CALM.slice(0, 4)) await send(engine, checkinId, text);
+    await send(engine, checkinId, option(3, 2)); // "Severe", by mistake
+    const before = await getCheckin(db, checkinId);
+
+    const again = new PracticeEngine();
+    const back = await takeBackAnswer(db, { member: papa, checkinId, startLanguage: 'English' }, again);
+
+    expect(back?.turn.options).toEqual(questionBanks.English[3].options);
+    expect(await getCheckin(db, back!.checkinId)).toEqual({ ...before, id: back!.checkinId });
+    let end = back!.turn;
+    for (const text of CALM.slice(4)) end = await send(again, back!.checkinId, text);
+    expect(end.result?.light).toBe('green');
+  });
+
+  it('does nothing to a finished check-in or a smart one', async () => {
+    const engine = new PracticeEngine();
+    const { checkinId } = await beginCheckin(db, papa, engine, 'practice', 'English');
+    await send(engine, checkinId, "he can't breathe");
+    expect(await takeBackAnswer(db, { member: papa, checkinId, startLanguage: 'English' }, new PracticeEngine())).toBeNull();
+
+    const smart = await startCheckin(db, papa.id, false);
+    await addMessage(db, smart, { role: 'assistant', text: 'Hello' });
+    await addMessage(db, smart, { role: 'user', text: 'cough' });
+    await addMessage(db, smart, { role: 'assistant', text: 'How long?' });
+    expect(await takeBackAnswer(db, { member: papa, checkinId: smart, startLanguage: 'English' }, new PracticeEngine())).toBeNull();
+  });
+});
+
+describe('the names that must stay on the phone', () => {
+  it("are given to the engine: everyone in the family, and every doctor on this person's prescriptions", async () => {
+    await saveMember(db, member({ id: 'sunita', name: 'Sunita', relation: 'Mother' }));
+    const rx = (visitDate: string, doctor: string) => ({ memberId: 'papa', visitDate, doctor, medicines: [], notes: '', photoPath: null });
+    await addPrescription(db, rx('2026-08-01', 'Dr Rao'));
+    await addPrescription(db, rx('2026-10-12', 'Dr Sharma'));
+    const requests: ChatRequest[] = [];
+    const engine = new AiEngine(async (req) => {
+      requests.push(req);
+      return { message: 'How long?', options: [], done: false };
+    });
+    const { checkinId } = await beginCheckin(db, papa, engine, 'ai', 'English');
+
+    await send(engine, checkinId, 'सुनीता says papa coughs, dr rao saw him');
+
+    expect(JSON.stringify(requests)).not.toMatch(/sunita|सुनीता|rao|sharma/i);
   });
 });
 
