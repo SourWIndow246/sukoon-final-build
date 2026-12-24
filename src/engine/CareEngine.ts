@@ -38,6 +38,13 @@ export type CareContext = {
    * comes from and never a name ("diabetes (Dadaji, sibling)"). Only the AI engine reads it.
    */
   familyHistory?: string[];
+  /**
+   * Everyone else in the family list. Only the AI engine reads it, and only to take their names out of
+   * what it sends: each becomes their relation.
+   */
+  people?: { name: string; relation: string }[];
+  /** Every doctor on this person's prescriptions, to be taken out of what is sent in the same way. */
+  doctors?: string[];
 };
 
 /** One thing the assistant says, and where the interview has got to. */
@@ -66,7 +73,8 @@ export type EngineTurn = {
  *    describe it") may instead return a follow-up turn about the same question; `answered` does
  *    not move until the question is settled.
  *
- * After a turn carries a result, `reply()` returns that same turn again.
+ * After a turn carries a result, `reply()` returns that same turn again. A reply that is still being
+ * worked out when the check-in ends, or when a newer reply is asked for, changes nothing.
  */
 export interface CareEngine {
   start(ctx: CareContext): Promise<EngineTurn>;
