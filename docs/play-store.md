@@ -81,9 +81,11 @@ version. The same goes for older previews, which were signed with the debug key.
 - **Gemini is off** unless the Supabase secret `GEMINI_ENABLED` is `on`. Google's free terms do not allow
   health data, so turn it on only with a paid key, after adding Gemini back to the privacy policy
   (sections 3 and 4) and the in-app consent. `GEMINI_API_KEY` can be removed; it is not used.
-- **Groq free tier**: each Groq model has its own free limit, shared by the whole app: 1,000 requests
-  and 200,000 tokens a day, and 8,000 tokens a minute (console.groq.com/docs/rate-limits). The tokens
-  run out first. The smart chat asks `openai/gpt-oss-120b`, then `openai/gpt-oss-20b` when the big
+- **Groq free tier**: each Groq model has its own free limit, shared by the whole app: about
+  **100 requests** and 200,000 tokens a day, and 8,000 tokens a minute. (The live log counted down from
+  100 on 24 December 2026, and console.groq.com/docs/rate-limits shows the same figure; it was 1,000 in
+  November.) The requests now run out first: each smart reply takes one, and one or two more when it has
+  to be asked again. The smart chat asks `openai/gpt-oss-120b`, then `openai/gpt-oss-20b` when the big
   one is busy or out of free tokens, so it has two of these limits. Groq caches the part of each
   request that repeats (the instructions and the conversation so far), and cached tokens do not count
   against the daily limit. It helps most while a check-in keeps the same language and has at most 40
@@ -92,14 +94,14 @@ version. The same goes for older previews, which were signed with the debug key.
   English until a later answer has one, and each switch costs some of the cache. After 40 messages the
   oldest ones drop, so only the instructions are still reused. Estimates, until real figures come in:
   - one smart reply: about 1,700–2,000 tokens without the cache, and a few hundred with it;
-  - a check-in (6–8 replies): about 3,000–5,000 tokens counted, so roughly **40–65 check-ins a day per
-    model**, or about 80–130 a day across both. Without the cache it would be about 14 a day per model.
+  - a check-in (6–8 replies): so roughly **12–16 check-ins a day per model**, or about 25–30 a day across
+    both, for everyone who uses the app together.
 
   Groq counts a whole request when it arrives and gives the cached part back afterwards, so several
   replies at the same moment can still hit the per-minute limit. Each person can still use 30 smart
   replies a day. The care-chat logs give the real numbers for every reply Groq answers, without
   anything from the chat: `groq openai/gpt-oss-120b ok in=1480 cached=1280 out=342
-  requests_left_today=870 tokens_left_this_minute=6100` (Supabase → Edge Functions → care-chat → Logs).
+  requests_left_today=87 tokens_left_this_minute=6100` (Supabase → Edge Functions → care-chat → Logs).
   When a limit runs out the log shows `429 rate_limit_exceeded`, Groq's short error type (`limit=…`)
   and how long Groq says to wait (`retry_after=…s`); a wait of more than a minute means the day's limit
   is used up. When every model is out, the app offers the practice check-in instead. Watch the Groq
