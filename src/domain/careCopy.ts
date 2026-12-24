@@ -5,8 +5,9 @@
 // (src/careCopy.mjs). A result is guidance only: it names no illness, quotes no
 // probability and gives no medicine dose.
 
+import { pick } from '../i18n/say';
 import { formatDay } from './dateText';
-import { pick } from './language';
+import { lightLabel } from './lightWords';
 import { timeAgo } from './timeAgo';
 import type { Weather } from '../weather/weather';
 import type { Lang, Light, Member, TriageSuggestion } from './types';
@@ -64,16 +65,17 @@ function openingParts(
 
   if (previous && endedAt && !Number.isNaN(endedAt.getTime()) && complaint !== '') {
     const ago = timeAgo(endedAt, now, lang);
+    const Ago = ago.charAt(0).toUpperCase() + ago.slice(1); // Devanagari has no capitals, so it is unchanged
     return {
       recall: pick(
         lang,
-        `${name}, ${ago} you told me: "${complaint}".`,
-        `${name}, ${ago} आपने बताया था: "${complaint}"।`,
-        `${name}, ${ago} aapne bataya tha: "${complaint}".`,
+        `${Ago} you told me about ${name}: "${complaint}".`,
+        `${Ago} आपने ${name} के बारे में बताया था: "${complaint}"।`,
+        `${Ago} aapne ${name} ke baare mein bataya tha: "${complaint}".`,
       ),
       question: pick(
         lang,
-        'How is that now, and what is troubling you today?',
+        'How is that now, and what is the trouble today?',
         'वह अब कैसी है, और आज क्या तकलीफ़ है?',
         'Woh ab kaisi hai, aur aaj kya takleef hai?',
       ),
@@ -96,14 +98,18 @@ export function weatherLine(w: Weather, lang: Lang): string {
   return pick(
     lang,
     `Weather near you now: ${w.tempC}°C, feels like ${w.feelsLikeC}°C.`,
-    `आपके यहाँ अभी मौसम: ${w.tempC}°C, महसूस ${w.feelsLikeC}°C।`,
-    `Aapke yahan abhi mausam: ${w.tempC}°C, mehsoos ${w.feelsLikeC}°C.`,
+    `आपके यहाँ अभी ${w.tempC}°C है, ${w.feelsLikeC}°C जैसा लग रहा है।`,
+    `Aapke yahan abhi ${w.tempC}°C hai, ${w.feelsLikeC}°C jaisa lag raha hai.`,
   );
 }
 
 /**
  * Says the latest prescription is in the app, by doctor and date only: never what is on it. The
  * doctor is optional; the date is the visit's day, as formatDate prints it.
+ *
+ * The date stays "12 Oct 2026" in Hindi too. src/ai/nameFilter.ts finds the doctor's name to take out of
+ * what goes to the AI by this sentence's exact shape, so its words and date change only together with
+ * that filter.
  */
 export function prescriptionLine(p: PrescriptionMention, lang: Lang): string {
   const doctor = p.doctor.trim();
@@ -150,8 +156,8 @@ export function closingMessage(light: Light, lang: Lang): string {
     return pick(
       lang,
       'This may be urgent. Please read what to do right now.',
-      'यह ज़रूरी हो सकता है। अभी क्या करना है, कृपया पढ़ें।',
-      'Yeh zaroori ho sakta hai. Abhi kya karna hai, kripya padhein.',
+      'यह गंभीर हो सकता है। अभी क्या करना है, नीचे पढ़ें।',
+      'Yeh serious ho sakta hai. Abhi kya karna hai, neeche padhein.',
     );
   }
   return pick(
@@ -228,7 +234,7 @@ export function emergencyResult(lang: Lang, selfHarm = false): TriageSuggestion 
 function redResult(lang: Lang): TriageSuggestion {
   return {
     light: 'red',
-    heading: pick(lang, 'Get urgent medical help', 'अभी डॉक्टर की मदद लें', 'Abhi doctor ki madad lein'),
+    heading: pick(lang, 'Get urgent help now', 'तुरंत मदद लें', 'Turant madad lein'),
     reasons: [
       pick(
         lang,
@@ -245,12 +251,12 @@ function redResult(lang: Lang): TriageSuggestion {
         'Take your medication list and medical records if readily available.',
       ],
       [
-        'भारत में 112 पर कॉल करें। दूसरे देश में वहाँ के मदद के नंबर पर कॉल करें।',
+        'भारत में 112 पर कॉल करें। दूसरे देश में हों तो वहाँ का इमरजेंसी नंबर मिलाएँ।',
         'किसी को अपने पास बुलाएँ और अस्पताल पहुँचने में मदद लें।',
         'दवाओं की सूची और रिपोर्ट पास हों तो साथ ले जाएँ।',
       ],
       [
-        'Bharat mein 112 par call karein. Doosre desh mein wahan ke madad ke number par call karein.',
+        'Bharat mein 112 par call karein. Doosre desh mein hon toh wahan ka emergency number milayein.',
         'Kisi ko apne paas bulayein aur hospital pahunchne mein madad lein.',
         'Dawaon ki list aur report paas hon toh saath le jayein.',
       ],
@@ -301,8 +307,8 @@ function medicineAdvice(lang: Lang): string {
   return pick(
     lang,
     'Ask a doctor or pharmacist before starting any medicine.',
-    'कोई दवा शुरू करने से पहले डॉक्टर या दवा देने वाले से पूछें।',
-    'Koi dawa shuru karne se pehle doctor ya dawa dene wale se poochhein.',
+    'कोई भी दवा शुरू करने से पहले डॉक्टर या केमिस्ट से पूछें।',
+    'Koi bhi dawa shuru karne se pehle doctor ya chemist se poochhein.',
   );
 }
 
@@ -319,20 +325,20 @@ function urgentSigns(lang: Lang): string {
 function greenResult(lang: Lang, member: Pick<Member, 'kind'>): TriageSuggestion {
   return {
     light: 'green',
-    heading: pick(lang, 'Some care at home', 'घर पर थोड़ी देखभाल', 'Ghar par thodi dekhbhal'),
+    heading: lightLabel('green', lang), // the light's one name, as on every other screen
     reasons: [
       pick(
         lang,
         'From your answers, nothing here points to an urgent problem right now.',
-        'आपके जवाबों से अभी कोई ज़रूरी परेशानी नहीं लग रही।',
-        'Aapke jawabon se abhi koi zaroori pareshani nahi lag rahi.',
+        'आपके जवाबों में अभी कोई गंभीर बात नहीं दिखी।',
+        'Aapke jawabon mein abhi koi serious baat nahi dikhi.',
       ),
       practiceNote(lang),
     ],
     doNow: [
       pick(
         lang,
-        'Rest and notice any changes in how you feel.',
+        'Rest, and notice any change in the symptoms.',
         'आराम करें और ध्यान रखें कि तकलीफ़ बदल तो नहीं रही।',
         'Aaram karein aur dhyan rakhein ki takleef badal toh nahi rahi.',
       ),
@@ -360,16 +366,16 @@ function yellowResult(lang: Lang, member: Pick<Member, 'kind'>): TriageSuggestio
     light: 'yellow',
     heading: pick(
       lang,
-      'Keep an eye on it and speak to a doctor',
-      'ध्यान रखें और डॉक्टर से बात करें',
-      'Dhyan rakhein aur doctor se baat karein',
+      'Watch closely and talk to a doctor',
+      'नज़र रखें और डॉक्टर से बात करें',
+      'Nazar rakhein aur doctor se baat karein',
     ),
     reasons: [
       pick(
         lang,
         'Some of your answers mean this is worth watching closely, though nothing points to an emergency right now.',
-        'आपके कुछ जवाबों से लगता है कि इस पर ध्यान रखना ज़रूरी है, हालाँकि अभी कोई इमरजेंसी नहीं लग रही।',
-        'Aapke kuch jawabon se lagta hai ki is par dhyan rakhna zaroori hai, haalaanki abhi koi emergency nahi lag rahi.',
+        'आपके कुछ जवाबों से लगता है कि इस पर नज़र रखना ज़रूरी है, हालाँकि अभी कोई इमरजेंसी नहीं लग रही।',
+        'Aapke kuch jawabon se lagta hai ki is par nazar rakhna zaroori hai, haalaanki abhi koi emergency nahi lag rahi.',
       ),
       practiceNote(lang),
     ],
@@ -402,8 +408,8 @@ function yellowResult(lang: Lang, member: Pick<Member, 'kind'>): TriageSuggestio
       pick(
         lang,
         'Note how much they drink and how often they pass urine.',
-        'लिख लें कि वे कितना पानी पीते हैं और कितनी बार पेशाब करते हैं।',
-        'Likh lein ki woh kitna paani peete hain aur kitni baar peshab karte hain.',
+        'कितना पानी पिया और कितनी बार पेशाब हुआ, यह लिख लें।',
+        'Kitna paani piya aur kitni baar peshab hua, yeh likh lein.',
       ),
       pick(
         lang,

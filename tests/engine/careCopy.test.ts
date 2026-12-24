@@ -10,6 +10,7 @@ import {
   selfHarmLine,
   weatherLine,
 } from '../../src/domain/careCopy';
+import { lightLabel } from '../../src/domain/lightWords';
 import type { Light, Lang, TriageSuggestion } from '../../src/domain/types';
 import { member } from '../db/fixtures';
 
@@ -45,17 +46,17 @@ describe('openingMessage', () => {
   it('mentions the last check-in with its time ago and complaint, in Hinglish', () => {
     const previous = { endedAt: endedDaysBefore(20), complaint: 'acidity' };
     expect(openingMessage('Papa', previous, NOW, 'Hinglish')).toBe(
-      'Papa, 20 din pehle aapne bataya tha: "acidity". Woh ab kaisi hai, aur aaj kya takleef hai?',
+      '20 din pehle aapne Papa ke baare mein bataya tha: "acidity". Woh ab kaisi hai, aur aaj kya takleef hai?',
     );
   });
 
   it('mentions the last check-in in English and Hindi', () => {
     const previous = { endedAt: endedDaysBefore(20), complaint: 'acidity' };
     expect(openingMessage('Papa', previous, NOW, 'English')).toBe(
-      'Papa, 20 days ago you told me: "acidity". How is that now, and what is troubling you today?',
+      '20 days ago you told me about Papa: "acidity". How is that now, and what is the trouble today?',
     );
     expect(openingMessage('Papa', previous, NOW, 'Hindi')).toBe(
-      'Papa, 20 दिन पहले आपने बताया था: "acidity"। वह अब कैसी है, और आज क्या तकलीफ़ है?',
+      '20 दिन पहले आपने Papa के बारे में बताया था: "acidity"। वह अब कैसी है, और आज क्या तकलीफ़ है?',
     );
   });
 
@@ -69,9 +70,9 @@ describe('openingMessage', () => {
       Hindi: 'आइए बात करें। Papa को आज क्या तकलीफ़ है?',
     } as const;
     const RECALL = {
-      English: ['Papa, 20 days ago you told me: "acidity".', 'How is that now, and what is troubling you today?'],
-      Hinglish: ['Papa, 20 din pehle aapne bataya tha: "acidity".', 'Woh ab kaisi hai, aur aaj kya takleef hai?'],
-      Hindi: ['Papa, 20 दिन पहले आपने बताया था: "acidity"।', 'वह अब कैसी है, और आज क्या तकलीफ़ है?'],
+      English: ['20 days ago you told me about Papa: "acidity".', 'How is that now, and what is the trouble today?'],
+      Hinglish: ['20 din pehle aapne Papa ke baare mein bataya tha: "acidity".', 'Woh ab kaisi hai, aur aaj kya takleef hai?'],
+      Hindi: ['20 दिन पहले आपने Papa के बारे में बताया था: "acidity"।', 'वह अब कैसी है, और आज क्या तकलीफ़ है?'],
     } as const;
 
     it.each(['English', 'Hinglish', 'Hindi'] as const)(
@@ -105,10 +106,10 @@ describe('openingMessage', () => {
 
   it('says "yesterday" and "today" the way timeAgo does', () => {
     expect(openingMessage('Papa', { endedAt: endedDaysBefore(1), complaint: 'cough' }, NOW, 'Hinglish')).toContain(
-      'Papa, kal aapne bataya tha',
+      'Kal aapne Papa ke baare mein bataya tha',
     );
     expect(openingMessage('Papa', { endedAt: endedDaysBefore(0), complaint: 'cough' }, NOW, 'English')).toContain(
-      'Papa, today you told me',
+      'Today you told me about Papa',
     );
   });
 
@@ -138,6 +139,25 @@ describe('openingMessage', () => {
   });
 });
 
+describe('weatherLine and prescriptionLine', () => {
+  const HOT = { tempC: 41, feelsLikeC: 44, humidity: 30, at: '2026-10-29T06:30:00.000Z' };
+
+  it('says the weather as people say it', () => {
+    expect(weatherLine(HOT, 'Hindi')).toBe('आपके यहाँ अभी 41°C है, 44°C जैसा लग रहा है।');
+    expect(weatherLine(HOT, 'Hinglish')).toBe('Aapke yahan abhi 41°C hai, 44°C jaisa lag raha hai.');
+  });
+
+  // The filter that keeps the doctor's name from the AI knows this sentence by its shape.
+  it('keeps the shape the name filter looks for, in every language', () => {
+    const rx = { visitDate: '2026-10-12', doctor: 'Dr Sharma' };
+    expect(LANGS.map((lang) => prescriptionLine(rx, lang))).toEqual([
+      'I can see the prescription from Dr Sharma on 12 Oct 2026.',
+      'मुझे 12 Oct 2026 की Dr Sharma वाली पर्ची दिख रही है।',
+      'Mujhe 12 Oct 2026 ki Dr Sharma wali parchi dikh rahi hai.',
+    ]);
+  });
+});
+
 describe('closingMessage', () => {
   it('thanks the person and points to what to do next', () => {
     expect(closingMessage('green', 'English')).toBe('Thank you. Here is what to do next.');
@@ -149,6 +169,12 @@ describe('closingMessage', () => {
       expect(closingMessage('red', lang)).not.toBe(closingMessage('green', lang));
       expect(closingMessage('red', lang)).not.toMatch(/thank|धन्यवाद|dhanyavaad/i);
     }
+  });
+
+  it('says in Hindi and Hinglish that it may be serious, not that it may be necessary', () => {
+    expect(closingMessage('red', 'English')).toBe('This may be urgent. Please read what to do right now.');
+    expect(closingMessage('red', 'Hindi')).toBe('यह गंभीर हो सकता है। अभी क्या करना है, नीचे पढ़ें।');
+    expect(closingMessage('red', 'Hinglish')).toBe('Yeh serious ho sakta hai. Abhi kya karna hai, neeche padhein.');
   });
 
   it('is never empty', () => {
@@ -177,7 +203,7 @@ describe('practiceResult', () => {
 
   it('green: home care, what to watch, and nothing to measure', () => {
     const r = practiceResult('green', 'English', adult);
-    expect(r.heading).toBe('Some care at home');
+    expect(r.heading).toBe('Care at home');
     expect(r.howToWatch).toEqual([]);
     expect(r.watchFor.join(' ')).toMatch(/breathing/);
   });
@@ -185,6 +211,7 @@ describe('practiceResult', () => {
   it('yellow: what to watch, how to watch, and a doctor within 24 hours', () => {
     const r = practiceResult('yellow', 'English', adult);
     expect(r.watchFor[0]).toMatch(/^See a doctor within 24 hours if /);
+    expect(r.heading).toBe('Watch closely and talk to a doctor');
     expect(r.howToWatch.join(' ')).toMatch(/temperature every 4 hours/);
     expect(r.howToWatch.join(' ')).toMatch(/drink.*urine|urine.*drink/);
     expect(r.doctor).toBe('Doctor');
@@ -202,6 +229,14 @@ describe('practiceResult', () => {
     expect(practiceResult('green', 'English', child).doctor).toBe("Children's doctor");
   });
 
+  it('starts green and yellow with the name the light has everywhere else', () => {
+    for (const lang of LANGS) {
+      for (const light of ['green', 'yellow'] as const) {
+        expect(practiceResult(light, lang, adult).heading.startsWith(lightLabel(light, lang))).toBe(true);
+      }
+    }
+  });
+
   it('red is the emergency result', () => {
     for (const lang of LANGS) {
       expect(practiceResult('red', lang, adult)).toEqual(emergencyResult(lang));
@@ -215,7 +250,7 @@ describe('emergencyResult', () => {
     const r = emergencyResult('English');
     expect(r.light).toBe('red');
     expect(r.practice).toBe(true);
-    expect(r.heading).toBe('Get urgent medical help');
+    expect(r.heading).toBe('Get urgent help now');
     expect(r.doNow).toHaveLength(3);
     expect(r.doNow[0]).toMatch(/112/);
     expect(r.doNow[1]).toMatch(/someone/);
@@ -230,8 +265,8 @@ describe('emergencyResult', () => {
       expect(r.doNow).toHaveLength(3);
       expect(r.doNow[0]).toMatch(/112/);
     }
-    expect(emergencyResult('Hinglish').heading).toBe('Abhi doctor ki madad lein');
-    expect(emergencyResult('Hindi').heading).toBe('अभी डॉक्टर की मदद लें');
+    expect(emergencyResult('Hinglish').heading).toBe('Turant madad lein');
+    expect(emergencyResult('Hindi').heading).toBe('तुरंत मदद लें');
   });
 });
 

@@ -1,17 +1,17 @@
 // The words the result screen itself says, not the engine's: card titles, the red actions, what to
 // take along. They follow the language the chat was in, as the engine's own words do, so a result
 // reads in one language from top to bottom. The messages for a result that cannot be shown have no
-// chat to take a language from, and stay in English.
+// chat to take a language from, so they follow the app's.
 
-import { pick } from '../domain/language';
 import type { Lang, Light } from '../domain/types';
+import { pick } from '../i18n/say';
 
 export function whyTitle(lang: Lang = 'English'): string {
   return pick(lang, 'Why', 'क्यों', 'Kyon');
 }
 
 export function watchForTitle(lang: Lang = 'English'): string {
-  return pick(lang, 'Watch for', 'इन पर ध्यान दें', 'In par dhyan dein');
+  return pick(lang, 'Watch for', 'इन बातों पर नज़र रखें', 'In baaton par nazar rakhein');
 }
 
 export function howToWatchTitle(lang: Lang = 'English'): string {
@@ -48,7 +48,7 @@ export function call112(lang: Lang = 'English'): string {
 }
 
 export function nearestEmergency(lang: Lang = 'English'): string {
-  return pick(lang, 'Nearest emergency department', 'सबसे पास का इमरजेंसी विभाग', 'Sabse paas ka emergency vibhag');
+  return pick(lang, 'Nearest emergency department', 'सबसे पास की इमरजेंसी देखें', 'Sabse paas ki emergency dekhein');
 }
 
 /** Shown when the phone would not open the dialler, so the person knows to do it by hand. */
@@ -74,6 +74,37 @@ export function resultFor(name: string, lang: Lang = 'English'): string {
   return pick(lang, `Result for ${name}`, `${name} का नतीजा`, `${name} ka nateeja`);
 }
 
+/** The check-in was deleted, or its person is no longer on this phone. */
+export function missingResult(lang: Lang): string {
+  return pick(lang, 'This check-in is no longer on this phone.', 'यह बातचीत अब इस फ़ोन पर नहीं है।', 'Yeh baatcheet ab is phone par nahi hai.');
+}
+
+export function unfinishedResult(lang: Lang): string {
+  return pick(
+    lang,
+    'This check-in is not finished, so there is no result yet.',
+    'यह बातचीत पूरी नहीं हुई, इसलिए अभी नतीजा नहीं है।',
+    'Yeh baatcheet poori nahi hui, isliye abhi nateeja nahi hai.',
+  );
+}
+
+export function finishChat(lang: Lang): string {
+  return pick(lang, 'Finish the chat', 'बातचीत पूरी करें', 'Baatcheet poori karein');
+}
+
+export function resultLoadFailed(lang: Lang): string {
+  return pick(lang, 'This result could not open.', 'नतीजा नहीं खुल पाया।', 'Nateeja nahi khul paya.');
+}
+
+export function backLabel(lang: Lang): string {
+  return pick(lang, 'Back', 'वापस', 'Wapas');
+}
+
+export function tryAgain(lang: Lang): string {
+  return pick(lang, 'Try again', 'फिर से कोशिश करें', 'Phir se koshish karein');
+}
+
+// The old English-only words of the four above. They go once ResultScreen takes the app's language.
 export const MISSING = "We couldn't find this check-in.";
 export const UNFINISHED = "This check-in isn't finished yet.";
 export const CONTINUE_CHAT = 'Continue the chat';
