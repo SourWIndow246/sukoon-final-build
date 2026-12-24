@@ -53,6 +53,8 @@ describe('memberReportHtml: the person', () => {
   it('names the person and gives their age, gender, blood group, height and weight', () => {
     expect(html).toContain('Sunita Devi');
     expect(html).toContain('64 years');
+    expect(memberReportHtml(member({ id: 'tara', age: 0, ageMonths: 8 }), [], generatedAt)).toContain('<td>8 months</td>');
+    expect(memberReportHtml(member({ id: 'p', age: 88, passedAway: true }), [], generatedAt)).toContain('<td>88 years (when they passed away)</td>');
     expect(html).toContain('Female');
     expect(html).toContain('B+');
     expect(html).toContain('158 cm');
@@ -104,7 +106,7 @@ describe('memberReportHtml: check-ins', () => {
     expect(html).toContain('20 Oct 2026, 3:30 pm');
     expect(html).toContain('3 Sep 2026, 8:15 am');
     expect(html).toContain('11 Aug 2026, 7:00 pm');
-    for (const word of ['Observe', 'Urgent', 'Care at home']) expect(html).toContain(word);
+    for (const word of ['Watch closely', 'Urgent', 'Care at home']) expect(html).toContain(word);
     for (const text of [
       'Keep a close watch',
       'Fever for two days',

@@ -11,12 +11,14 @@ import { listCheckins, messagesFor } from '../db/checkins';
 import type { Db } from '../db/Db';
 import { getMember } from '../db/members';
 import { listPrescriptions } from '../db/prescriptions';
+import { pick } from '../domain/language';
+import type { Lang } from '../domain/types';
 import { memberReportHtml, type ReportCheckin } from './pdf';
 import { reportFileName } from './reportName';
 import { deleteReportFile, deleteSavedReports, rememberReport } from './reportFiles';
 
 /** What the share sheet is called, so the person knows who this is for. */
-export const SHARE_TITLE = 'Share with your doctor';
+export const shareTitle = (lang: Lang): string => pick(lang, 'Share with your doctor', 'अपने डॉक्टर को भेजें', 'Apne doctor ko bhejein');
 
 /** A4 in points, the paper Indian clinics print on. */
 const A4 = { width: 595, height: 842 };
@@ -41,21 +43,24 @@ async function rename(uri: string, name: string, leftBehind: string[]): Promise<
 }
 
 /** What the screen says when the PDF could not be made or shared. */
-export const EXPORT_FAILED = "Couldn't make the PDF. Please try again.";
+export const exportFailed = (lang: Lang): string =>
+  pick(lang, "Couldn't make the PDF. Please try again.", 'PDF नहीं बन पाया। कृपया दोबारा कोशिश करें।', 'PDF nahi ban paya. Dobara koshish kijiye.');
+/** The same in English, for screens that do not pass a language yet. */
+export const EXPORT_FAILED = exportFailed('English');
 
 /**
  * Build the PDF for this person, with every check-in they have, and open the share sheet for it. Resolves true once the
  * sheet is open, and false if the person is not on this phone or anything went wrong, so the
- * screen can say so. It never throws.
+ * screen can say so. It never throws. The PDF is in English for the doctor; `lang` is only for the share sheet's title.
  *
  * The PDF is plain text on a phone whose database is encrypted, so earlier reports are deleted
  * first (see reportFiles.ts). The one made now stays, so the share sheet is never raced; it goes
  * at the next export or at sign-out.
  */
-export async function exportMemberReport(db: Db, memberId: string, now: Date = new Date()): Promise<boolean> {
+export async function exportMemberReport(db: Db, memberId: string, now: Date = new Date(), lang: Lang = 'English'): Promise<boolean> {
   await deleteSavedReports(db);
   try {
-    const member = await getMember(db, memberId);
+    const member = await getMember(db, memberId, now);
     if (member === null) return false;
 
     const checkins = await listCheckins(db, { memberId });
@@ -86,7 +91,7 @@ export async function exportMemberReport(db: Db, memberId: string, now: Date = n
       deleteReportFile(uri);
       return false;
     }
-    await Sharing.shareAsync(uri, { mimeType: 'application/pdf', dialogTitle: SHARE_TITLE });
+    await Sharing.shareAsync(uri, { mimeType: 'application/pdf', dialogTitle: shareTitle(lang) });
     return true;
   } catch {
     return false;
