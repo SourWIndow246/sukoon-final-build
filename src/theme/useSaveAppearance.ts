@@ -2,8 +2,9 @@ import { useCallback } from 'react';
 
 import { useDb } from '../db/DbProvider';
 import { setSetting } from '../db/settings';
-import { SAVE_FAILED } from '../settings/settingsCopy';
+import { useLang } from '../i18n';
 import { useToast } from '../ui/Toast';
+import { lookNotSaved } from './themeCopy';
 import { useTheme, type ThemeMode } from './ThemeProvider';
 
 /**
@@ -14,18 +15,19 @@ export function useSaveAppearance(): (mode: ThemeMode) => Promise<boolean> {
   const db = useDb();
   const toast = useToast();
   const { setMode } = useTheme();
+  const lang = useLang();
 
   return useCallback(
     async (mode) => {
       try {
         await setSetting(db, 'appearance', mode);
       } catch {
-        toast.show(SAVE_FAILED, 'error');
+        toast.show(lookNotSaved(lang), 'error');
         return false;
       }
       setMode(mode);
       return true;
     },
-    [db, toast, setMode],
+    [db, toast, setMode, lang],
   );
 }
