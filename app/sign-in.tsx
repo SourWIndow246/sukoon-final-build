@@ -185,11 +185,6 @@ export default function SignIn() {
     return () => listener.remove();
   }, []);
 
-  // Nothing about the code is needed once someone is in, however they got in.
-  useEffect(() => {
-    if (userId !== null) void storeCodeSent(null);
-  }, [userId]);
-
   // When an email or code is not accepted, the field it was typed in shakes once as the words
   // saying why appear. The Google step has no field, so nothing shakes there.
   const fieldShake = useShake();

@@ -397,13 +397,7 @@ describe('sign-in: coming back from the mail app', () => {
     expect(stored.has('codeSentTo')).toBe(false);
   });
 
-  it('forgets the address once someone is in', async () => {
-    stored.set('codeSentTo', JSON.stringify({ email: 'papa@home.in', at: Date.now() - MINUTE }));
-    mockUserId = 'user-1';
-    await renderSignIn();
-
-    expect(stored.has('codeSentTo')).toBe(false);
-  });
+  // That it is forgotten once someone is in is the session's job: see codeSentForgotten.test.tsx.
 });
 
 describe("sign-in: the phone's Back button", () => {

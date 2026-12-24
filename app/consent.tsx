@@ -109,22 +109,33 @@ export default function Consent() {
   const chosen = useLangChosen();
   const [step, setStep] = useState<'language' | 'disclaimer'>(chosen ? 'disclaimer' : 'language');
   const [first] = useState(!chosen);
+  // The languages were opened from the disclaimer, with "Change language".
+  const [changing, setChanging] = useState(false);
 
-  // The phone's Back goes from the disclaimer to the languages when the person came from there.
+  // The phone's Back goes to the page the person came from: from the disclaimer to the languages the first
+  // time, and from the languages to the disclaimer when they were opened there. Otherwise it leaves the app.
+  const before = step === 'disclaimer' ? (first ? 'language' : null) : changing ? 'disclaimer' : null;
   useEffect(() => {
-    if (!first || step !== 'disclaimer') return undefined;
+    if (before === null) return undefined;
     const listener = BackHandler.addEventListener('hardwareBackPress', () => {
-      setStep('language');
+      setChanging(false);
+      setStep(before);
       return true;
     });
     return () => listener.remove();
-  }, [first, step]);
+  }, [before]);
 
-  return step === 'language' ? (
-    <LanguagePage play={!chosen} onChosen={() => setStep('disclaimer')} />
-  ) : (
-    <Disclaimer onChangeLanguage={() => setStep('language')} />
-  );
+  function change() {
+    setChanging(true);
+    setStep('language');
+  }
+
+  function choose() {
+    setChanging(false);
+    setStep('disclaimer');
+  }
+
+  return step === 'language' ? <LanguagePage play={!chosen} onChosen={choose} /> : <Disclaimer onChangeLanguage={change} />;
 }
 
 const styles = StyleSheet.create({

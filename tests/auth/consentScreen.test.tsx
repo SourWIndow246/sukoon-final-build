@@ -88,22 +88,44 @@ describe('the first question', () => {
     expect(agree()).toBeOnTheScreen();
   });
 
-  it("is where the phone's Back goes from the disclaimer, the first time", async () => {
-    let pressBack: () => unknown = () => false;
+  /** Presses the phone's Back; false means nobody took it, and it leaves the app. */
+  function phoneBack() {
+    const listeners: (() => unknown)[] = [];
     jest.spyOn(BackHandler, 'addEventListener').mockImplementation((_name, handler) => {
-      pressBack = () => handler({} as never);
-      return { remove: jest.fn() };
+      const listener = () => handler({} as never);
+      listeners.push(listener);
+      return { remove: () => void listeners.splice(listeners.indexOf(listener), 1) };
     });
+    return async () => {
+      let used = false;
+      await act(async () => {
+        used = [...listeners].reverse().some((listener) => listener() === true);
+      });
+      return used;
+    };
+  }
+
+  it("is where the phone's Back goes from the disclaimer, the first time", async () => {
+    const back = phoneBack();
     const user = await renderConsent(null);
     await user.press(screen.getByRole('button', { name: /^English\./ }));
 
-    let used: unknown;
-    await act(async () => {
-      used = pressBack();
-    });
-
-    expect(used).toBe(true);
+    expect(await back()).toBe(true);
     expect(screen.getByText('Choose your language')).toBeOnTheScreen();
+    expect(await back()).toBe(false); // the first page: Back leaves the app
+    jest.restoreAllMocks();
+  });
+
+  it("goes back to the disclaimer with the phone's Back when it was opened from there", async () => {
+    const back = phoneBack();
+    const user = await renderConsent('English'); // chosen in an earlier run, the disclaimer not yet agreed
+
+    await user.press(screen.getByRole('button', { name: 'Change language' }));
+    expect(screen.getByText('Choose your language')).toBeOnTheScreen();
+
+    expect(await back()).toBe(true);
+    expect(agree()).toBeOnTheScreen();
+    expect(await back()).toBe(false);
     jest.restoreAllMocks();
   });
 });

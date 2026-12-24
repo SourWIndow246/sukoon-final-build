@@ -9,6 +9,7 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 import { forgetAccountOnPhone } from '../account/forgetOnPhone';
 import { sweepPickerCache } from '../prescriptions/photos';
 import { AuthProblem, type AuthProblemCode } from './authCopy';
+import { storeCodeSent } from './codeSent';
 import { clearGoogleCredentialState, isGoogleSignInAvailable, requestGoogleCredential } from './googleSignIn';
 import { isCode, isEmail, normaliseCode, normaliseEmail } from './emailRules';
 import { secureStorage } from './secureStorage';
@@ -105,6 +106,9 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   const lastUser = useRef<string | null>(null);
   useEffect(() => {
     if (lastUser.current !== null && userId === null) sweepPickerCache(undefined, 0);
+    // The email a code went to is not kept once someone is in, however they got in, nor for whoever has the
+    // phone next. Here and not on the sign-in screen, which is gone as soon as the account starts to open.
+    if (lastUser.current !== userId) void storeCodeSent(null);
     lastUser.current = userId;
   }, [userId]);
 
