@@ -25,7 +25,13 @@ const colourOf = ({ tone, faint }: Piece, c: Palette) => {
   return faint ? mixed(c[tone], tone === 'barkShade' ? c.bark : c.bg, FAINT) : c[tone];
 };
 
-const OneSquare = memo(function OneSquare({ square, pieces, raster }: { square: Square; pieces: readonly Piece[]; raster: number }) {
+type SquareProps = { square: Square; pieces: readonly Piece[]; raster: number };
+
+// The squares are listed afresh each time the window moves: the same place at the same fineness is the
+// same square, and is left as it is.
+const sameSquare = (a: SquareProps, b: SquareProps) => a.square.key === b.square.key && a.pieces === b.pieces && a.raster === b.raster;
+
+const OneSquare = memo(function OneSquare({ square, pieces, raster }: SquareProps) {
   const { c } = useTheme();
   // Each reaches one dot over its neighbours, so no seam shows between them.
   const lap = 1 / raster;
@@ -57,7 +63,7 @@ const OneSquare = memo(function OneSquare({ square, pieces, raster }: { square: 
       </Fine>
     </View>
   );
-});
+}, sameSquare);
 
 /** A layer of the tree, as the squares near the window that have something in them. */
 export const TreeSquares = memo(function TreeSquares({ pieces, drawn }: { pieces: readonly Piece[]; drawn: Drawn }) {
