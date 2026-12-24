@@ -29,6 +29,27 @@ describe('a password for a new backup', () => {
     'Sukoon2026',
     'iloveyou',
     'qwerty123',
+    // Two runs joined, or a run with a letter or a short name beside it.
+    'abcd1234',
+    'abc12345',
+    '1234abcd',
+    'a1234567',
+    '12345678a',
+    '1q2w3e4r',
+    'ravi1234',
+    // The word with letters swapped, with something in front, or said twice.
+    'p@ssw0rd',
+    'P@ssw0rd123',
+    '123password',
+    'passwordpassword',
+    'sukoonsukoon',
+    'sukoon sukoon 1',
+    'abcabcabc',
+    'सुकून123',
+    '१२३सुकून',
+    'पासवर्ड1',
+    'परिवार@2026',
+    'मम्मीपापा',
   ])('is too easy to guess: "%s"', (password) => {
     expect(passwordProblem(password)).toBe('easy');
   });
@@ -40,6 +61,10 @@ describe('a password for a new backup', () => {
     'Mango-tree-9',
     '730194625817', // twelve digits in no order
     'passwordless lamp',
+    'mummy papa ka ghar',
+    'मम्मी पापा का घर',
+    'neemchai neemchai', // long enough once
+    'x7abcK9q', // three in a row by chance
   ])('is good enough: "%s"', (password) => {
     expect(passwordProblem(password)).toBeNull();
   });
