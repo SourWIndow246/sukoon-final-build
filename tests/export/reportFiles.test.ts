@@ -4,9 +4,9 @@
 
 import type { OpenDb } from '../../src/db/Db';
 import { getSetting, setSetting } from '../../src/db/settings';
-import { deleteSavedReports, rememberReport } from '../../src/export/reportFiles';
+import { deleteOldReports, deleteSavedReports, rememberReport } from '../../src/export/reportFiles';
 import { closeDb, freshDb } from '../screens/currentDb';
-import { deleted, files, resetFiles, stuck, touched } from './fakeFileSystem';
+import { deleted, files, modified, resetFiles, stuck, touched } from './fakeFileSystem';
 
 jest.mock('expo-file-system', () => jest.requireActual('./fakeFileSystem').fileSystemMock);
 
@@ -138,5 +138,44 @@ describe('deleteSavedReports', () => {
 
     await expect(deleteSavedReports(db)).resolves.toBeUndefined();
     expect(touched).toEqual([]);
+  });
+});
+
+// Run when the app opens. Android may have closed Sukoon while another app was still reading a report
+// that had just been shared, so a fresh one is left for the next time.
+describe('deleteOldReports', () => {
+  const NOW = new Date(2026, 11, 24, 12, 0);
+  const MINUTE = 60_000;
+
+  it('deletes a report made over an hour ago and keeps one just shared', async () => {
+    files.add(A).add(B);
+    modified.set(A, NOW.getTime() - 61 * MINUTE).set(B, NOW.getTime() - 5 * MINUTE);
+    await setSetting(db, 'reportFiles', JSON.stringify([A, B]));
+
+    await deleteOldReports(db, NOW);
+
+    expect([...files]).toEqual([B]);
+    expect(await saved()).toEqual([B]);
+
+    await deleteOldReports(db, new Date(NOW.getTime() + 60 * MINUTE));
+    expect(files.size).toBe(0);
+    expect(await saved()).toEqual([]);
+  });
+
+  it('forgets a report that is already gone, and keeps on the list one that will not go', async () => {
+    files.add(B);
+    modified.set(B, 0);
+    stuck.add(B);
+    await setSetting(db, 'reportFiles', JSON.stringify([A, B]));
+
+    await deleteOldReports(db, NOW);
+
+    expect(await saved()).toEqual([B]);
+  });
+
+  it('does not throw when the list cannot be read', async () => {
+    jest.spyOn(db, 'first').mockRejectedValue(new Error('disk error'));
+
+    await expect(deleteOldReports(db, NOW)).resolves.toBeUndefined();
   });
 });

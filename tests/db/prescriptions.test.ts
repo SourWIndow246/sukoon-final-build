@@ -2,7 +2,7 @@
 import type { OpenDb } from '../../src/db/Db';
 import { migrate } from '../../src/db/migrations';
 import { removeMember, saveMember } from '../../src/db/members';
-import { addPrescription, latestPrescription, listPrescriptions } from '../../src/db/prescriptions';
+import { addPrescription, deletePrescription, getPrescription, latestPrescription, listPrescriptions, updatePrescription } from '../../src/db/prescriptions';
 import { clockOf, ids, member } from './fixtures';
 import { createTestDb } from './testDb';
 
@@ -142,5 +142,76 @@ describe('removeMember with prescriptions', () => {
     await expect(removeMember(breaksOnMemberDelete, 'papa')).rejects.toThrow('disk full');
 
     expect(await listPrescriptions(db, 'papa')).toHaveLength(1);
+  });
+});
+
+describe('correcting a prescription', () => {
+  const PHOTO = 'file:///p/one.jpg';
+  const sealed = async () => (await db.all<{ name: string }>('SELECT name FROM prescription_photos ORDER BY name')).map((row) => row.name);
+  const seal = (name: string) => db.run('INSERT INTO prescription_photos (name, data) VALUES (?, ?)', [name, 'UEhPVE8=']);
+
+  it('changes what was typed, even whose it is, and keeps when it was first saved', async () => {
+    const id = await addPrescription(db, prescription('papa', '2026-10-12', { medicines: ['Wrong'] }), deps());
+
+    const right = prescription('dadi', '2026-10-11', { doctor: 'Dr Rao', medicines: ['Dolo'], notes: 'After food' });
+    expect(await updatePrescription(db, id, right)).toBeNull();
+
+    expect(await listPrescriptions(db, 'papa')).toEqual([]);
+    expect(await getPrescription(db, id)).toEqual({ id, ...right, createdAt: '2026-10-30T09:00:00.000Z' });
+  });
+
+  it('leaves the photo alone when it was not changed', async () => {
+    const id = await addPrescription(db, prescription('papa', '2026-10-12', { photoPath: PHOTO }), deps());
+    await seal('one.jpg');
+
+    expect(await updatePrescription(db, id, prescription('papa', '2026-10-13', { photoPath: PHOTO }))).toBeNull();
+
+    expect(await sealed()).toEqual(['one.jpg']);
+  });
+
+  it('drops the old photo when it was replaced or taken off, and says which file that was', async () => {
+    const id = await addPrescription(db, prescription('papa', '2026-10-12', { photoPath: PHOTO }), deps());
+    await seal('one.jpg');
+    await seal('two.jpg');
+
+    expect(await updatePrescription(db, id, prescription('papa', '2026-10-12', { photoPath: 'file:///p/two.jpg' }))).toBe(PHOTO);
+    expect(await sealed()).toEqual(['two.jpg']);
+
+    expect(await updatePrescription(db, id, prescription('papa', '2026-10-12'))).toBe('file:///p/two.jpg');
+    expect(await sealed()).toEqual([]);
+  });
+
+  it('keeps the old photo and the old words when the change cannot be saved', async () => {
+    const id = await addPrescription(db, prescription('papa', '2026-10-12', { photoPath: PHOTO }), deps());
+    await seal('one.jpg');
+    const full = { ...db, run: (sql: string, args?: unknown[]) => (/DELETE FROM prescription_photos/.test(sql) ? Promise.reject(new Error('disk full')) : db.run(sql, args)) };
+
+    await expect(updatePrescription(full, id, prescription('papa', '2026-10-13'))).rejects.toThrow('disk full');
+
+    expect(await getPrescription(db, id)).toMatchObject({ visitDate: '2026-10-12', photoPath: PHOTO });
+  });
+
+  it('says so when the prescription is not there any more', async () => {
+    await expect(updatePrescription(db, 'gone', prescription('papa', '2026-10-12'))).rejects.toThrow();
+    expect(await getPrescription(db, 'gone')).toBeNull();
+  });
+});
+
+describe('deletePrescription', () => {
+  it('removes it with its photo, and no other', async () => {
+    const d = deps();
+    const id = await addPrescription(db, prescription('papa', '2026-10-12', { photoPath: 'file:///p/one.jpg' }), d);
+    const other = await addPrescription(db, prescription('papa', '2026-09-12', { photoPath: 'file:///p/two.jpg' }), d);
+    for (const name of ['one.jpg', 'two.jpg']) await db.run('INSERT INTO prescription_photos (name, data) VALUES (?, ?)', [name, 'eA==']);
+
+    expect(await deletePrescription(db, id)).toBe('file:///p/one.jpg');
+
+    expect((await listPrescriptions(db, 'papa')).map((p) => p.id)).toEqual([other]);
+    expect(await db.all('SELECT name FROM prescription_photos')).toEqual([{ name: 'two.jpg' }]);
+    expect((await latestPrescription(db, 'papa'))?.id).toBe(other);
+  });
+
+  it('does nothing for one that is not there', async () => {
+    expect(await deletePrescription(db, 'gone')).toBeNull();
   });
 });

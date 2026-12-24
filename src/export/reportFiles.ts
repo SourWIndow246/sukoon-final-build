@@ -1,7 +1,7 @@
 // The doctor-report PDFs Sukoon makes hold a person's whole health story as plain text, while the
 // database they came from is encrypted. So a report is not left on the phone for longer than it is
-// needed: each is remembered here when it is made, and deleted at the start of the next export and
-// when the person signs out.
+// needed: each is remembered here when it is made, and deleted at the start of the next export, when
+// the person signs out, and when Sukoon is opened over an hour later.
 //
 // Only files Sukoon itself made are ever touched. They are found by the addresses saved in the
 // account's own database (never by looking through the print cache for .pdf files), so another
@@ -67,5 +67,33 @@ export async function deleteSavedReports(db: Db): Promise<void> {
   } catch {
     // The list could not be read or saved. The files stay where they are, and the next
     // export or sign-out tries again; the person's own action carries on.
+  }
+}
+
+const HOUR_MS = 60 * 60 * 1000;
+
+/** Whether this report was made over an hour ago, or is gone. An age that cannot be read counts as new. */
+function isOld(uri: string, now: Date): boolean {
+  try {
+    const file = new File(uri);
+    if (!file.exists) return true;
+    // Either way round, so a phone whose clock was put back still clears its reports.
+    return file.modificationTime !== null && Math.abs(now.getTime() - file.modificationTime) > HOUR_MS;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Delete the reports made over an hour ago, for when the app opens. A newer one is left: Android may
+ * have closed Sukoon while WhatsApp or the mail app was still reading it. Never throws.
+ */
+export async function deleteOldReports(db: Db, now: Date = new Date()): Promise<void> {
+  try {
+    const saved = await readSaved(db);
+    const left = saved.filter((uri) => !isOld(uri, now) || !deleteReportFile(uri));
+    if (left.length < saved.length) await writeSaved(db, left);
+  } catch {
+    // As above: the next opening, export or sign-out tries again.
   }
 }
