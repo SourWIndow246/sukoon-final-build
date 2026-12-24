@@ -52,8 +52,8 @@ const TOO_MANY = 'Too many tries. Please wait a minute, then try again.';
 const BAD_EMAIL = "That email doesn't look right. Check it and try again.";
 const NO_GOOGLE_ACCOUNT =
   "There's no Google account on this phone. Add one in your phone's Settings, or use email instead.";
-const GOOGLE_FAILED = "Couldn't sign in with Google. Please try again, or use email instead.";
-const NOT_SET_UP = "Sign-in isn't set up on this build yet.";
+const GOOGLE_FAILED = "Couldn't log in with Google. Please try again, or use email instead.";
+const NOT_SET_UP = 'Logging in is not available in this version of Sukoon.';
 
 let listener: AuthListener;
 const unsubscribe = jest.fn();
@@ -279,7 +279,7 @@ describe('verify', () => {
     [
       'anything else',
       authError('AuthApiError', 500, undefined, 'database is on fire'),
-      "Couldn't sign you in. Please try again.",
+      "Couldn't log you in. Please try again.",
     ],
   ])('says it in plain words for %s', async (_label, failure, expected) => {
     mockAuth.verifyOtp.mockResolvedValue({ data: { session: null, user: null }, error: failure });
@@ -294,7 +294,7 @@ describe('verify', () => {
     const view = await mountSession();
 
     await expect(view.result.current.verify('papa@home.in', '123456')).rejects.toThrow(
-      "Couldn't sign you in. Please try again.",
+      "Couldn't log you in. Please try again.",
     );
     expect(view.result.current.userId).toBeNull();
   });
@@ -456,6 +456,45 @@ describe('signOut', () => {
 
     expect(mockRemoveItem).toHaveBeenCalledWith(AUTH_STORAGE_KEY);
     expect(view.result.current.userId).toBeNull();
+  });
+
+  // With no signal Supabase would spend half a minute trying to renew a token that has run out.
+  describe('when the saved token has run out', () => {
+    const seconds = (fromNow: number) => Math.floor(Date.now() / 1000) + fromNow;
+    const savedUntil = (expires_at: number) =>
+      mockGetItem.mockResolvedValue(JSON.stringify({ access_token: 'token', expires_at, user: { id: 'user-1' } }));
+
+    it('leaves at once, without asking Supabase', async () => {
+      savedUntil(seconds(-60));
+      const view = await mountSession();
+
+      await act(() => view.result.current.signOut());
+
+      expect(mockAuth.signOut).not.toHaveBeenCalled();
+      expect(mockRemoveItem).toHaveBeenCalledWith(AUTH_STORAGE_KEY);
+      expect(view.result.current.userId).toBeNull();
+    });
+
+    it('lets someone sign in again straight after', async () => {
+      savedUntil(seconds(-60));
+      const view = await mountSession();
+      await act(() => view.result.current.signOut());
+
+      mockAuth.verifyOtp.mockResolvedValue({ data: { session: { user: { id: 'user-2' } } }, error: null });
+      await act(() => view.result.current.verify('papa@home.in', '123456'));
+
+      expect(view.result.current.userId).toBe('user-2');
+      expect(mockRemoveItem).toHaveBeenCalledTimes(1); // nothing left over clears the new session
+    });
+
+    it('goes the usual way while the token is still good', async () => {
+      savedUntil(seconds(3600));
+      const view = await mountSession();
+
+      await act(() => view.result.current.signOut());
+
+      expect(mockAuth.signOut).toHaveBeenCalledWith({ scope: 'local' });
+    });
   });
 
   it('makes Google ask again next time, and still finishes if that fails', async () => {

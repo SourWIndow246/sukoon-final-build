@@ -10,8 +10,24 @@ import { secureStorage } from './secureStorage';
 /** Where Supabase keeps the session inside `secureStorage`. */
 export const AUTH_STORAGE_KEY = 'sukoon-auth';
 
-/** Shown instead of crashing when the build has no Supabase address or key. */
-export const NOT_SET_UP_MESSAGE = "Sign-in isn't set up on this build yet.";
+/** The longest that telling the server about a log out may take. The phone is logged out either way. */
+export const LOG_OUT_TIMEOUT_MS = 4_000;
+
+/**
+ * `fetch`, but a log out gives up after `LOG_OUT_TIMEOUT_MS`. The request itself has to end: a sign-out
+ * that was only no longer waited for would finish later, and clear the session of whoever has signed in since.
+ */
+export const appFetch: typeof fetch = async (input, init) => {
+  const url = typeof input === 'string' ? input : 'url' in input ? input.url : String(input);
+  if (!url.includes('/auth/v1/logout')) return fetch(input, init);
+  const stop = new AbortController();
+  const timer = setTimeout(() => stop.abort(), LOG_OUT_TIMEOUT_MS);
+  try {
+    return await fetch(input, { ...init, signal: stop.signal });
+  } finally {
+    clearTimeout(timer);
+  }
+};
 
 let built: { url: string; anonKey: string; client: SupabaseClient } | null = null;
 
@@ -37,6 +53,7 @@ export function getSupabase(): SupabaseClient | null {
           autoRefreshToken: true,
           detectSessionInUrl: false, // there is no browser address to read a session from
         },
+        global: { fetch: appFetch },
       }),
     };
   }
@@ -60,5 +77,22 @@ export async function readCachedUserId(): Promise<string | null> {
     return typeof id === 'string' && /^[A-Za-z0-9-]+$/.test(id) ? id : null;
   } catch {
     return null;
+  }
+}
+
+/** Supabase renews a token this long before it runs out, so from then on it counts as run out. */
+const RENEWS_BEFORE_MS = 90_000;
+
+/**
+ * Whether the saved token has run out. Supabase renews one like that before it does anything else, signing
+ * out included, and with no signal it goes on trying for about half a minute.
+ */
+export async function savedTokenHasRunOut(now: Date = new Date()): Promise<boolean> {
+  try {
+    const saved = await secureStorage.getItem(AUTH_STORAGE_KEY);
+    const endsAt = (JSON.parse(saved ?? '{}') as { expires_at?: unknown }).expires_at;
+    return typeof endsAt === 'number' && endsAt * 1000 - now.getTime() < RENEWS_BEFORE_MS;
+  } catch {
+    return false;
   }
 }

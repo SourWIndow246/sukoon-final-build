@@ -5,7 +5,7 @@
 
 import { createClient } from '@supabase/supabase-js';
 
-import { AUTH_STORAGE_KEY, getSupabase, readCachedUserId } from '../../src/auth/supabase';
+import { AUTH_STORAGE_KEY, LOG_OUT_TIMEOUT_MS, appFetch, getSupabase, readCachedUserId, savedTokenHasRunOut } from '../../src/auth/supabase';
 import { secureStorage } from '../../src/auth/secureStorage';
 
 jest.mock('@supabase/supabase-js', () => ({ createClient: jest.fn(() => ({ auth: {} })) }));
@@ -59,6 +59,7 @@ describe('getSupabase', () => {
         autoRefreshToken: true,
         detectSessionInUrl: false,
       },
+      global: { fetch: appFetch },
     });
   });
 
@@ -99,5 +100,61 @@ describe('readCachedUserId', () => {
   it('is null, not an error, when the store cannot be read', async () => {
     mockGetItem.mockRejectedValue(new Error('Keystore unavailable'));
     expect(await readCachedUserId()).toBeNull();
+  });
+});
+
+describe('appFetch', () => {
+  const realFetch = global.fetch;
+  /** A server that never answers, and lets go when it is told to stop. */
+  const silent = jest.fn(
+    (_url: unknown, init?: RequestInit) =>
+      new Promise<Response>((_resolve, reject) => init?.signal?.addEventListener('abort', () => reject(new Error('stopped')))),
+  );
+
+  beforeEach(() => {
+    jest.useFakeTimers();
+    silent.mockClear();
+    global.fetch = silent as unknown as typeof fetch;
+  });
+  afterEach(() => {
+    jest.useRealTimers();
+    global.fetch = realFetch;
+  });
+
+  it('stops telling the server about a log out after a few seconds', async () => {
+    const asked = appFetch('https://one.supabase.co/auth/v1/logout?scope=local', { method: 'POST' });
+    const failed = expect(asked).rejects.toThrow('stopped');
+    jest.advanceTimersByTime(LOG_OUT_TIMEOUT_MS);
+    await failed;
+  });
+
+  it('leaves every other request as it is', () => {
+    const init = { method: 'POST' };
+    void appFetch('https://one.supabase.co/auth/v1/verify', init);
+    expect(silent).toHaveBeenCalledWith('https://one.supabase.co/auth/v1/verify', init);
+  });
+});
+
+describe('savedTokenHasRunOut', () => {
+  const NOW = new Date('2026-10-29T12:00:00.000Z');
+  const saved = (secondsLeft: number) =>
+    mockGetItem.mockResolvedValue(JSON.stringify({ expires_at: NOW.getTime() / 1000 + secondsLeft }));
+
+  it.each([
+    [-1, true],
+    [60, true], // Supabase renews in the last minute and a half
+    [3600, false],
+  ])('with %s seconds left: %s', async (secondsLeft, runOut) => {
+    saved(secondsLeft);
+    expect(await savedTokenHasRunOut(NOW)).toBe(runOut);
+  });
+
+  it('is no when nothing is saved, it says no time, or it cannot be read', async () => {
+    mockGetItem.mockResolvedValue(null);
+    expect(await savedTokenHasRunOut(NOW)).toBe(false);
+    mockGetItem.mockResolvedValue(JSON.stringify({ user: { id: 'user-1' } }));
+    expect(await savedTokenHasRunOut(NOW)).toBe(false);
+    mockGetItem.mockRejectedValue(new Error('Keystore unavailable'));
+    expect(await savedTokenHasRunOut(NOW)).toBe(false);
   });
 });
