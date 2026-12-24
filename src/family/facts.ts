@@ -1,7 +1,7 @@
 // What the tree knows about a person, as sentences: for the list, the sheet and a screen reader. The
 // same links the drawing uses, so the words and the picture can never disagree.
 
-import { bloodRelativeHistory, familyCondition, FAMILY_FLAGS, unlinkParent } from '../domain/family';
+import { birthParentIds, bloodRelativeHistory, familyCondition, FAMILY_FLAGS, unlinkParent } from '../domain/family';
 import { ageText } from '../domain/dateText';
 import type { Lang, Member } from '../domain/types';
 import { conditionLabel, relationLabel } from '../i18n/labels';
@@ -165,13 +165,40 @@ export function listSections(members: readonly Member[], selfId: string | null, 
   return sections;
 }
 
+/** For anybody in this list, the ids of the blood relatives their family history comes from. */
+function bloodline(members: Member[]): (m: Member) => Set<string> {
+  // The rules name a relative by name, and two people can share one, so they are asked with ids for names.
+  const byId = new Map(members.map((m) => [m.id, { ...m, name: m.id }]));
+  const children = new Map<string, string[]>();
+  for (const m of members) {
+    for (const parent of birthParentIds(m)) children.set(parent, [...(children.get(parent) ?? []), m.id]);
+  }
+  return (member) => {
+    // Only their own line and their brothers and sisters, so that a very big family is not gone through
+    // once for every person in it.
+    const near = new Set([member.id, ...birthParentIds(member).flatMap((parent) => children.get(parent) ?? [])]);
+    const up = [member.id];
+    for (const id of up) {
+      for (const parent of birthParentIds(byId.get(id) ?? member)) {
+        if (byId.has(parent) && !up.includes(parent)) up.push(parent);
+      }
+    }
+    for (const id of up) near.add(id);
+    const theirs = [...near].map((id) => byId.get(id) as Member);
+    return new Set(bloodRelativeHistory(member.id, theirs).map((note) => note.relative));
+  };
+}
+
 /** Whose family history gets shorter when someone is taken out, and by which relatives. */
-export function historyLost(id: string, members: readonly Member[]): { name: string; relatives: string[] }[] {
+export function historyLost(id: string, members: readonly Member[]): { id: string; name: string; relatives: string[] }[] {
   const before = [...members];
   const after = unlinkParent(before, id);
+  const [was, is] = [bloodline(before), bloodline(after)];
+  const names = new Map(members.map((m) => [m.id, m.name]));
+  const byId = new Map(before.map((m) => [m.id, m]));
   return after.flatMap((m) => {
-    const left = new Set(bloodRelativeHistory(m.id, after).map((note) => note.relative));
-    const lost = [...new Set(bloodRelativeHistory(m.id, before).map((note) => note.relative))].filter((name) => !left.has(name));
-    return lost.length > 0 ? [{ name: m.name, relatives: lost }] : [];
+    const left = is(m);
+    const lost = [...was(byId.get(m.id) as Member)].filter((relative) => !left.has(relative));
+    return lost.length > 0 ? [{ id: m.id, name: m.name, relatives: lost.map((relative) => names.get(relative) as string) }] : [];
   });
 }

@@ -215,7 +215,7 @@ function RemovePerson({
       <View style={styles.group}>
         {goes === null ? null : <Text>{goes === 'unknown' ? words.removeAll : words.removeWhat(goes.checkins, goes.prescriptions)}</Text>}
         {historyLost(person.id, members).map((lost) => (
-          <Text key={lost.name}>{words.historyLost(lost.name, lost.relatives)}</Text>
+          <Text key={lost.id}>{words.historyLost(lost.name, lost.relatives)}</Text>
         ))}
         <Text variant="label">{words.typeWord}</Text>
         <TextField
