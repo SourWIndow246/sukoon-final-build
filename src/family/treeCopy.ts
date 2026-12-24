@@ -81,6 +81,7 @@ export const treeCopy = (lang: Lang) => ({
   },
   tellDoctor: say(lang, 'Tell your doctor about family history.', 'परिवार की सेहत का इतिहास डॉक्टर को बताएँ।', 'Parivaar ki sehat ka itihas doctor ko batayein.'),
   inFamily: say(lang, 'In the family', 'परिवार में', 'Parivaar mein'),
+  hasIt: say(lang, 'Has it', 'इन्हें है', 'Inhe hai'),
   lit: (name: string) => say(lang, `${name} and relatives`, `${name} और रिश्तेदार`, `${name} aur rishtedaar`),
   showAll: say(lang, 'Show everyone', 'सबको दिखाएँ', 'Sabko dikhayein'),
 
@@ -159,6 +160,12 @@ export const treeCopy = (lang: Lang) => ({
     'Pehle mata ya pita ko jodein. Bhai-behen unhi se judte hain.',
   ),
   parentsFull: say(lang, 'All parents are added.', 'सभी माता-पिता जुड़ चुके हैं।', 'Sabhi mata-pita jud chuke hain.'),
+  whoIsYou: say(
+    lang,
+    'Tap your own face, then “This is me”.',
+    'अपने चेहरे पर टैप करें, फिर “यह मैं हूँ” दबाएँ।',
+    'Apne chehre par tap karein, phir "Yeh main hoon" dabayein.',
+  ),
   thisIsMe: say(lang, 'This is me', 'यह मैं हूँ', 'Yeh main hoon'),
   nowYou: say(lang, 'The tree now opens at you.', 'अब पेड़ आपसे शुरू होकर खुलेगा।', 'Ab ped aapse khulega.'),
   notSaved: say(lang, 'That could not be saved. Please try again.', 'सेव नहीं हो पाया। फिर से कोशिश करें।', 'Save nahi ho paya. Phir se koshish karein.'),
@@ -220,8 +227,3 @@ export function isRemoveWord(typed: string, lang: Lang): boolean {
   return [treeCopy(lang).deleteWord, 'DELETE'].some((word) => bare(word) === bare(typed));
 }
 
-// Until the old chart is gone.
-export const FAMILY_TREE = 'Family tree';
-export const EMPTY_TREE = 'Add family members to see your family tree.';
-export const OPEN_TREE = 'See the family tree';
-export const childOf = (parents: string[]): string => `Child of ${parents.join(' and ')}`;

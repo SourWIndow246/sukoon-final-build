@@ -1,0 +1,418 @@
+import { useCallback, useEffect, useMemo, useRef } from 'react';
+import { Pressable, StyleSheet, View, type GestureResponderEvent } from 'react-native';
+import { GestureDetector } from 'react-native-gesture-handler';
+import Animated, { useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
+
+import type { Lang, Member } from '../domain/types';
+import { conditionLabel } from '../i18n';
+import { useTheme } from '../theme/ThemeProvider';
+import { tokens } from '../theme/tokens';
+import { FindMeIcon, FitIcon, ZoomInIcon, ZoomOutIcon, type SukoonIcon } from '../ui/icons';
+import { ageGroupOf } from '../ui/faces';
+import { DECIDED, EASE_IN_OUT, useTimingTo } from '../ui/motion';
+import { PressableScale } from '../ui/PressableScale';
+import { Text } from '../ui/Text';
+import { useReduceMotion } from '../ui/useReduceMotion';
+import { banyanLayout, describe, relativesOf, visibleNodes, type Box, type TreeLayout } from './banyan';
+import { fitScale, focusOn, lookAt, opening, READABLE, seen, wholeTree, type Insets, type Size } from './camera';
+import { boxOfDrawn } from './drawn';
+import { aboutLine, healthSentences, linkSentences, treePeople, type Traced } from './facts';
+import { nodeSize, plateLine } from './size';
+import { areaOf, leavesOf, MARGIN, sapOf, spanOf, woodOf, type LeafLook } from './treeArt';
+import type { TreeCopy } from './treeCopy';
+import { TreePerson, type Mark } from './TreePerson';
+import { Rising, TreeSquares } from './TreeSquares';
+import { useTreeCamera } from './useTreeCamera';
+
+/** How long the whole tree takes to grow, and a line to run up it. */
+const GROW_MS = 1400;
+const TRACE_MS = 700;
+/** Two taps this close together are one double tap. */
+const DOUBLE_TAP_MS = 280;
+const DOUBLE_TAP_APART = tokens.touch;
+/** Small as it is, a person can be tapped from this far off, in dp. */
+const REACH = 40;
+/** How dark the wood of everyone else goes. */
+const DIM_WOOD = 0.35;
+/** The ground carries on this far past the picture, in tree units. */
+const BEYOND = 6000;
+
+const AGE_TONE = { child: 'leafChild', adult: 'leafAdult', elder: 'leafElder' } as const;
+
+type TreeCanvasProps = {
+  members: Member[];
+  selfId: string | null;
+  /** Who it opens at, when that is not you: someone just added, or asked for by another page. */
+  openAt?: string | null;
+  /** The person being looked at. A new object each time they are chosen, so choosing them again goes back to them. */
+  focus: { id: string } | null;
+  traced: Traced | null;
+  /** Grow from the roots on the way in. */
+  grow: boolean;
+  lang: Lang;
+  words: TreeCopy;
+  insets: Insets;
+  onPerson: (id: string) => void;
+  /** A tap where nobody is. */
+  onEmpty: () => void;
+  /** "Find me" when nobody is known to be you. */
+  onNoSelf: () => void;
+};
+
+/** Everything about where people stand, which changes only with the family, the text size and the language. */
+function useTree(members: Member[], selfId: string | null, lang: Lang) {
+  const { t, fontScale, easyReading } = useTheme();
+  return useMemo(() => {
+    const people = treePeople(members);
+    const size = nodeSize(members, selfId, lang, { t, fontScale, easyReading });
+    const layout = banyanLayout(people, size, { rootId: selfId ?? undefined });
+    return { people, size, layout, area: areaOf(layout), wood: woodOf(layout, size.faceY), content: { width: layout.width, height: layout.height } };
+  }, [members, selfId, lang, t, fontScale, easyReading]);
+}
+
+const faceOf = (layout: TreeLayout, faceY: number, id: string | null | undefined) => {
+  const node = layout.nodes.find((n) => n.id === id);
+  return node && { x: node.x + layout.cell.width / 2, y: node.y + faceY };
+};
+
+/** The box round these people. */
+function boxAround(layout: TreeLayout, ids: ReadonlySet<string>): Box | null {
+  const nodes = layout.nodes.filter((n) => ids.has(n.id));
+  if (nodes.length === 0) return null;
+  const [x, y] = [Math.min(...nodes.map((n) => n.x)), Math.min(...nodes.map((n) => n.y))];
+  return {
+    x,
+    y,
+    width: Math.max(...nodes.map((n) => n.x)) + layout.cell.width - x,
+    height: Math.max(...nodes.map((n) => n.y)) + layout.cell.height - y,
+  };
+}
+
+const markOf = (traced: Traced | null, id: string): Mark | undefined =>
+  traced === null ? undefined : traced.has.has(id) ? 'has' : traced.family.has(id) ? 'family' : undefined;
+
+/**
+ * The living family tree: seen through a window that can be dragged, pinched, flicked and flown. The
+ * wood is drawn in squares and only what is near exists, so a family of any size moves the same.
+ */
+export function TreeCanvas({
+  members, selfId, openAt, focus, traced, grow, lang, words, insets, onPerson, onEmpty, onNoSelf,
+}: TreeCanvasProps) {
+  const { c } = useTheme();
+  const reduced = useReduceMotion();
+  const focusId = focus?.id ?? null;
+  const { people, size, layout, area, wood, content } = useTree(members, selfId, lang);
+  const byId = useMemo(() => new Map(members.map((m) => [m.id, m])), [members]);
+
+  /** You or the one asked for, with parents, partner, brothers, sisters and children round them if they fit. */
+  const start = (view: Size) => {
+    const box = layout.bounds;
+    const id = [openAt, selfId].find((known) => known && byId.has(known));
+    if (id) {
+      const near = describe(people, id);
+      const round = boxAround(layout, new Set([id, ...near.partners, ...[...near.parents, ...near.siblings, ...near.children].map((r) => r.id)])) as Box;
+      const waiting = layout.unlinked.includes(id) && layout.shelf !== null;
+      return opening(faceOf(layout, size.faceY, id) as { x: number; y: number }, round, waiting ? (layout.shelf as { box: Box }).box : box, view, insets);
+    }
+    // Nobody is "you" yet: whoever stands nearest the middle, never an empty place.
+    const middle = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+    const nearest = [...layout.nodes].sort((a, b) => Math.hypot(a.x - middle.x, a.y - middle.y) - Math.hypot(b.x - middle.x, b.y - middle.y))[0];
+    const at = faceOf(layout, size.faceY, nearest?.id) ?? middle;
+    return fitScale(box, view, insets) >= READABLE ? wholeTree(box, view, insets) : lookAt(at, READABLE, box, view, insets);
+  };
+
+  const camera = useTreeCamera({ content, box: layout.bounds, area, insets, start });
+  const { x, y, scale, view, drawn, flyTo, now } = camera;
+
+  // ---- growing ----
+  const top = area.y;
+  const foot = area.y + area.height;
+  const rootsSeen = useRef<number>(undefined);
+  if (rootsSeen.current === undefined) {
+    const window = seen(start(view), view);
+    rootsSeen.current = Math.min(foot, window.y + window.height);
+  }
+  const grows = grow && !reduced;
+  const grown = useSharedValue(grows ? rootsSeen.current : top);
+  useEffect(() => {
+    if (grows) grown.set(withTiming(top, { duration: GROW_MS, easing: EASE_IN_OUT, ...DECIDED }));
+    // Once, on the way in: a later change of the family brings a new canvas.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  // ---- one person and their relatives ----
+  const bright = useMemo(() => {
+    if (focusId === null || !byId.has(focusId)) return null;
+    const { blood, partners, step } = relativesOf(people, focusId);
+    return new Set([focusId, ...blood, ...partners, ...step]);
+  }, [people, byId, focusId]);
+  const brightWood = useMemo(() => {
+    if (bright === null) return null;
+    const limbs = layout.limbs.filter((l) => bright.has(l.childId) && l.parentIds.some((id) => bright.has(id)));
+    const pairs = new Set(limbs.map((l) => [...l.parentIds].sort().join('+')));
+    const couples = layout.couples.filter((couple) => couple.ids.every((id) => bright.has(id)) || pairs.has([...couple.ids].sort().join('+')));
+    return woodOf(layout, size.faceY, { limbs: new Set(limbs.map((l) => l.key)), couples: new Set(couples.map((couple) => couple.key)) });
+  }, [bright, layout, size]);
+
+  const timingTo = useTimingTo();
+  const quiet = useSharedValue(0);
+  useEffect(() => {
+    quiet.set(timingTo(bright === null ? 0 : 1));
+  }, [bright, quiet, timingTo]);
+  const quietStyle = useAnimatedStyle(() => ({ opacity: 1 - (1 - DIM_WOOD) * quiet.get() }));
+
+  // The tree goes to whoever is chosen, clear of the sheet that opens under them.
+  useEffect(() => {
+    const face = faceOf(layout, size.faceY, focusId);
+    if (!face) return;
+    flyTo(focusOn(face, Math.max(now().scale, READABLE), content, view));
+    // Only a new choice moves it; a new layout or window must not.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [focus]);
+
+  // ---- a condition ----
+  const sap = useMemo(() => (traced === null ? [] : sapOf(layout, traced.trace)), [layout, traced]);
+  const condition = traced?.condition ?? null;
+  useEffect(() => {
+    if (traced === null) return;
+    // Bring the line into sight, unless some of the people it is about are there already.
+    const all = new Set([...traced.has, ...traced.family]);
+    const box = boxAround(layout, all);
+    const window = seen(now(), view);
+    if (box === null || visibleNodes(layout, window, -layout.cell.width / 2).some((n) => all.has(n.id))) return;
+    flyTo(lookAt({ x: box.x + box.width / 2, y: box.y + box.height / 2 }, Math.min(1, Math.max(0.5, fitScale(box, view, insets))), layout.bounds, view, insets));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [condition]);
+
+  // ---- people ----
+  const near = useMemo(() => {
+    if (drawn.level === 'leaf') return [];
+    return visibleNodes(layout, boxOfDrawn(drawn));
+  }, [layout, drawn]);
+  const labels = useMemo(
+    () =>
+      new Map(
+        people.map((m) => [m.id, [m.name, aboutLine(m, m.id === selfId, lang), ...linkSentences(m, members, lang), ...healthSentences(m, lang)].join('. ')]),
+      ),
+    [people, members, selfId, lang],
+  );
+  const leaves = useMemo(() => {
+    if (drawn.level !== 'leaf') return null;
+    const lookOf = (id: string): LeafLook => ({
+      tone: AGE_TONE[ageGroupOf(byId.get(id)?.age ?? 30)],
+      ring: markOf(traced, id) ?? (id === selfId ? 'you' : undefined),
+    });
+    const width = size.leaf;
+    return {
+      all: leavesOf(layout, size.faceY, width, lookOf),
+      bright: bright === null ? null : leavesOf(layout, size.faceY, width, (id) => (bright.has(id) ? lookOf(id) : null)),
+    };
+  }, [drawn.level, layout, size, byId, traced, selfId, bright]);
+
+  const latest = useRef(onPerson);
+  latest.current = onPerson;
+  const press = useCallback((id: string) => latest.current(id), []);
+
+  // ---- taps where nobody's face is ----
+  const lastTap = useRef<{ at: number; x: number; y: number; timer: ReturnType<typeof setTimeout> } | null>(null);
+  useEffect(() => () => clearTimeout(lastTap.current?.timer), []);
+  const tapAt = (px: number, py: number) => {
+    const at = now();
+    const near = layout.nodes
+      .map((n) => ({ id: n.id, far: Math.hypot((n.x + layout.cell.width / 2) * at.scale + at.x - px, (n.y + size.faceY) * at.scale + at.y - py) }))
+      .sort((a, b) => a.far - b.far)[0];
+    if (near && near.far <= REACH) onPerson(near.id);
+    else onEmpty();
+  };
+  const onBackground = ({ nativeEvent: { locationX, locationY } }: GestureResponderEvent) => {
+    const last = lastTap.current;
+    const time = Date.now();
+    if (last && time - last.at < DOUBLE_TAP_MS && Math.hypot(last.x - locationX, last.y - locationY) < DOUBLE_TAP_APART) {
+      clearTimeout(last.timer);
+      lastTap.current = null;
+      camera.toggleAt(locationX, locationY);
+      return;
+    }
+    const timer = setTimeout(() => {
+      lastTap.current = null;
+      tapAt(locationX, locationY);
+    }, DOUBLE_TAP_MS);
+    lastTap.current = { at: time, x: locationX, y: locationY, timer };
+  };
+
+  const place = useAnimatedStyle(() => ({
+    transform: [{ translateX: x.get() }, { translateY: y.get() }, { scale: scale.get() }],
+  }));
+
+  const findMe = () => {
+    const face = faceOf(layout, size.faceY, selfId);
+    if (!face) onNoSelf();
+    else flyTo(lookAt(face, Math.max(now().scale, READABLE), layout.unlinked.includes(selfId as string) && layout.shelf ? layout.shelf.box : layout.bounds, view, insets));
+  };
+
+  return (
+    <View style={styles.fill}>
+      <GestureDetector gesture={camera.gesture}>
+        <View collapsable={false} onLayout={camera.onLayout} style={styles.window} testID="tree-window">
+          <Pressable accessible={false} importantForAccessibility="no" onPress={onBackground} style={StyleSheet.absoluteFill} testID="tree-background" />
+          <Animated.View
+            pointerEvents="box-none"
+            style={[styles.tree, { width: Math.max(layout.width, 1), height: Math.max(layout.height, 1) }, place]}
+            testID="tree"
+          >
+            <Animated.View
+              accessibilityElementsHidden
+              importantForAccessibility="no-hide-descendants"
+              needsOffscreenAlphaCompositing={bright !== null}
+              pointerEvents="none"
+              style={[styles.layer, quietStyle]}
+              testID="tree-wood"
+            >
+              <View
+                style={{
+                  position: 'absolute', left: area.x - BEYOND, top: layout.height, width: area.width + BEYOND * 2, height: BEYOND, backgroundColor: c.foliage2,
+                }}
+              />
+              <Rising area={area} line={grown}>
+                <TreeSquares pieces={wood} drawn={drawn} />
+              </Rising>
+              {leaves ? <TreeSquares pieces={leaves.all} drawn={drawn} /> : null}
+            </Animated.View>
+            <View accessibilityElementsHidden importantForAccessibility="no-hide-descendants" pointerEvents="none" style={styles.layer}>
+              {brightWood ? <TreeSquares pieces={brightWood} drawn={drawn} /> : null}
+              {condition !== null && sap.length > 0 ? <Sap key={condition} area={area} drawn={drawn} pieces={sap} /> : null}
+              {leaves && (leaves.bright ?? traced) ? <TreeSquares pieces={leaves.bright ?? leaves.all} drawn={drawn} /> : null}
+            </View>
+            {near.map((node) => {
+              const member = byId.get(node.id);
+              if (!member) return null;
+              const isYou = node.id === selfId;
+              const mark = markOf(traced, node.id);
+              const line = plateLine(member, isYou, lang);
+              const said = mark === 'has' ? words.hasIt : mark === 'family' ? words.inFamily : undefined;
+              return (
+                <TreePerson
+                  key={node.id}
+                  member={member}
+                  x={node.x}
+                  y={node.y}
+                  size={size}
+                  detail={drawn.level === 'leaf' ? 'face' : drawn.level}
+                  raster={drawn.raster}
+                  isYou={isYou}
+                  line={said ?? line}
+                  mark={mark}
+                  dim={bright !== null && !bright.has(node.id)}
+                  label={said === undefined ? (labels.get(node.id) as string) : `${labels.get(node.id)}. ${conditionLabel(condition as string, lang)}: ${said}`}
+                  hint={words.personHint}
+                  grown={grown}
+                  onPress={press}
+                />
+              );
+            })}
+            {layout.shelf ? (
+              <View pointerEvents="none" style={[styles.shelf, { left: layout.shelf.box.x, top: layout.height + tokens.space[1], width: Math.max(layout.shelf.box.width, 160) }]}>
+                <Text variant="label" maxFontSizeMultiplier={size.fontLimit}>{words.notLinked}</Text>
+              </View>
+            ) : null}
+          </Animated.View>
+          {selfId !== null && (drawn.level === 'leaf' || drawn.level === 'face') ? (
+            <YouAreHere at={faceOf(layout, size.faceY - size.leaf * 0.6, selfId)} camera={camera} label={words.you} />
+          ) : null}
+        </View>
+      </GestureDetector>
+      <View pointerEvents="box-none" style={[styles.controls, { bottom: insets.bottom - CONTROLS_ROOM }]}>
+        <Control icon={ZoomInIcon} label={words.bigger} onPress={camera.bigger} />
+        <Control icon={ZoomOutIcon} label={words.smaller} onPress={camera.smaller} />
+        <Control icon={FitIcon} label={words.whole} onPress={camera.whole} />
+        <Control icon={FindMeIcon} label={words.findMe} onPress={findMe} />
+      </View>
+    </View>
+  );
+}
+
+/** Room under the tree for the buttons, inside `insets.bottom`. */
+export const CONTROLS_ROOM = tokens.touch + tokens.space[2];
+
+/** The line of a condition, running up the wood once. */
+function Sap({ area, drawn, pieces }: { area: Box; drawn: Parameters<typeof TreeSquares>[0]['drawn']; pieces: Parameters<typeof TreeSquares>[0]['pieces'] }) {
+  const reduced = useReduceMotion();
+  const span = useMemo(() => spanOf(pieces), [pieces]);
+  const [from, to] = span === null ? [0, 0] : [span.bottom, span.top];
+  const line = useSharedValue(reduced ? to : from);
+  useEffect(() => {
+    line.set(reduced ? to : withTiming(to, { duration: TRACE_MS, easing: EASE_IN_OUT, ...DECIDED }));
+  }, [line, reduced, to]);
+  return (
+    <Rising area={area} line={line} testID="tree-sap">
+      <TreeSquares pieces={pieces} drawn={drawn} />
+    </Rising>
+  );
+}
+
+type Camera = ReturnType<typeof useTreeCamera>;
+
+/** A small flag over your own leaf, always the same size, for when the names are too small to read. */
+function YouAreHere({ at, camera: { x, y, scale }, label }: { at?: { x: number; y: number }; camera: Camera; label: string }) {
+  const { c } = useTheme();
+  const [px, py] = at ? [at.x, at.y] : [0, 0];
+  const style = useAnimatedStyle(() => ({ transform: [{ translateX: px * scale.get() + x.get() }, { translateY: py * scale.get() + y.get() }] }));
+  if (!at) return null;
+  return (
+    <Animated.View
+      accessibilityElementsHidden
+      importantForAccessibility="no-hide-descendants"
+      pointerEvents="none"
+      style={[styles.here, style]}
+      testID="you-are-here"
+    >
+      <View style={[styles.flag, { backgroundColor: c.text }]}>
+        <Text variant="tab" style={{ color: c.bg }}>{label}</Text>
+      </View>
+    </Animated.View>
+  );
+}
+
+function Control({ icon: Icon, label, onPress }: { icon: SukoonIcon; label: string; onPress: () => void }) {
+  const { c, icon, easyReading } = useTheme();
+  const side = tokens.touch + (easyReading ? tokens.space[1] : 0);
+  return (
+    <PressableScale
+      small
+      accessibilityLabel={label}
+      accessibilityRole="button"
+      onPress={onPress}
+      style={[styles.control, { width: side, height: side, backgroundColor: c.surface, borderColor: c.outline }]}
+    >
+      <Icon color={c.accent} size={icon.medium} />
+    </PressableScale>
+  );
+}
+
+const styles = StyleSheet.create({
+  fill: { flex: 1 },
+  window: { flex: 1, overflow: 'hidden' },
+  tree: { position: 'absolute', left: 0, top: 0, transformOrigin: 'top left' },
+  layer: { position: 'absolute', left: 0, top: 0 },
+  shelf: { position: 'absolute' },
+  here: { position: 'absolute', left: 0, top: 0, width: 0, height: 0 },
+  flag: {
+    position: 'absolute',
+    bottom: 0,
+    width: tokens.touch,
+    marginLeft: -tokens.touch / 2,
+    alignItems: 'center',
+    paddingHorizontal: tokens.space[0],
+    borderRadius: tokens.radius.sm,
+  },
+  controls: { position: 'absolute', right: tokens.space[2], flexDirection: 'row', gap: tokens.space[1] },
+  control: {
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderWidth: tokens.border.strong,
+    borderTopLeftRadius: tokens.leaf.chip.big,
+    borderBottomRightRadius: tokens.leaf.chip.big,
+    borderTopRightRadius: tokens.leaf.chip.small,
+    borderBottomLeftRadius: tokens.leaf.chip.small,
+  },
+});

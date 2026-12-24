@@ -19,7 +19,7 @@ import type { Square } from './drawn';
 /** Which colour a piece is painted in. The names are the theme's, but `gap`, which is the background. */
 export type Tone =
   | 'bark' | 'barkShade' | 'gap' | 'foliage2' | 'foliage3' | 'glow'
-  | 'kin' | 'leafChild' | 'leafAdult' | 'leafElder';
+  | 'kin' | 'text' | 'leafChild' | 'leafAdult' | 'leafElder';
 
 export type Piece = {
   d: string;
@@ -101,7 +101,7 @@ export function woodOf(layout: TreeLayout, faceY: number, only?: { limbs: Readon
   const limbs = whole ? layout.limbs : layout.limbs.filter((l) => only.limbs.has(l.key));
   const couples = whole ? layout.couples : layout.couples.filter((c) => only.couples.has(c.key));
 
-  if (whole) pieces.push(...hangingRoots(layout, k), ground(layout));
+  if (whole) pieces.push(ground(layout), ...hangingRoots(layout, k));
 
   const gaps = whole ? crossing(layout) : new Set<string>();
   const families = [...new Set(limbs.map((l) => l.family))];
@@ -212,14 +212,29 @@ export function sapOf(layout: TreeLayout, trace: Trace): Piece[] {
   return [...under, ...over];
 }
 
-/** Everybody as a leaf in the colour of their age, for when the tree is too small for faces. */
-export function leavesOf(layout: TreeLayout, faceY: number, leafWidth: number, toneOf: (id: string) => Tone): Piece[] {
-  const size = leafWidth * 1.15;
-  const s = size / 100;
-  return layout.nodes.map((n) => {
+/** How a leaf is marked: `has` and `family` for the condition being shown, `you` for you. */
+export type LeafLook = { tone: Tone; ring?: 'has' | 'family' | 'you' };
+
+/** People as leaves in the colour of their age, for when the tree is too small for faces. */
+export function leavesOf(layout: TreeLayout, faceY: number, leafWidth: number, lookOf: (id: string) => LeafLook | null): Piece[] {
+  const size = leafWidth * 1.2;
+  const line = size * 0.16;
+  const rings: Piece[] = [];
+  const leaves: Piece[] = [];
+  for (const n of layout.nodes) {
+    const look = lookOf(n.id);
+    if (look === null) continue;
     const [x, y] = [n.x + layout.cell.width / 2 - size / 2, n.y + faceY - size * 0.55];
-    return { d: placed(LEAF, x, y, s), box: { x, y, width: size, height: size }, tone: toneOf(n.id) };
-  });
+    const box = { x, y, width: size, height: size };
+    const d = placed(LEAF, x, y, size / 100);
+    // A ring all the way round, or only a thin one for "in the family": not told by colour alone.
+    if (look.ring) {
+      rings.push({ d, box: grow(box, line), tone: look.ring === 'you' ? 'text' : 'kin', line: look.ring === 'family' ? line : line * 2 });
+    }
+    leaves.push({ d, box, tone: look.tone });
+    if (look.ring === 'has') leaves.push({ d: placed(LEAF, x + size * 0.3, y + size * 0.32, size / 250), box, tone: 'kin' });
+  }
+  return [...rings, ...leaves];
 }
 
 /** A path moved and scaled: only for ones written with M, C and Z and plain coordinates. */

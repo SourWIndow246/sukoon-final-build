@@ -1,37 +1,85 @@
-// The family tree as a flowchart: eldest at the top, lines from parents down to children, who each
-// person is the child of, the family-history conditions they carry, and a tap through to their page. Real navigation, real
-// in-memory database.
+// The family tree on its own page, and the canvas under a finger: moving, pinching, tapping the
+// smallest leaves, and staying quick with a very large family.
 
-import { PixelRatio, StyleSheet, Text as NativeText } from 'react-native';
-import { fireEvent, screen, within } from '@testing-library/react-native';
+import { StyleSheet, Text as NativeText } from 'react-native';
+import { getAnimatedStyle } from 'react-native-reanimated';
+import { useRouter } from 'expo-router';
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react-native';
+import { createGestureController } from 'react-native-gesture-handler/jest-utils';
 
 import FamilyTreeRoute from '../../app/family-tree';
 import type { OpenDb } from '../../src/db/Db';
 import { saveMember } from '../../src/db/members';
-import { EMPTY_TREE } from '../../src/family/treeCopy';
-import { tokens } from '../../src/theme/tokens';
+import * as haptics from '../../src/ui/haptics';
 import { member } from '../db/fixtures';
+import { family } from '../family/banyan/families';
 import { closeDb, freshDb } from './currentDb';
 import { renderScreens } from './harness';
 
 jest.mock('../../src/db/DbProvider', () => jest.requireActual('./currentDb').dbProviderMock);
+let mockReduced = false;
+jest.mock('../../src/ui/useReduceMotion', () => ({ useReduceMotion: () => mockReduced }));
 
 let db: OpenDb;
 
-function MemberStandIn() {
-  return <NativeText>Member page stand-in</NativeText>;
+function Before() {
+  const router = useRouter();
+  return <NativeText onPress={() => router.push('/family-tree?focus=papa&trace=Sugar')}>Go to the tree</NativeText>;
 }
-
-const routes = { 'family-tree': FamilyTreeRoute, 'member/[id]': MemberStandIn };
+const routes = { index: Before, 'family-tree': FamilyTreeRoute, 'member/[id]': () => <NativeText>Page</NativeText> };
 
 async function seed() {
-  await saveMember(db, member({ id: 'dadaji', name: 'Dadaji', relation: 'Grandfather', conditions: ['Sugar'] }));
-  await saveMember(db, member({ id: 'dadi', name: 'Dadi', relation: 'Grandmother', familyFlags: ['thyroid'] }));
-  await saveMember(db, member({ id: 'papa', name: 'Papa', relation: 'Father', parentIds: ['dadaji', 'dadi'] }));
-  await saveMember(db, member({ id: 'aarav', name: 'Aarav', relation: 'Son', kind: 'Child', parentIds: ['papa'] }));
+  await saveMember(db, member({ id: 'dada', name: 'Dada', relation: 'Dada', age: 78, conditions: ['Sugar'] }));
+  await saveMember(db, member({ id: 'dadi', name: 'Dadi', relation: 'Dadi', age: 74, partnerIds: ['dada'] }));
+  await saveMember(db, member({ id: 'papa', name: 'Papa', relation: 'Papa', age: 50, parentIds: ['dada', 'dadi'] }));
+  await saveMember(db, member({ id: 'me', name: 'Asha', relation: 'Self', age: 20, parentIds: ['papa'] }));
+}
+
+/** 120 people, everyone linked to somebody. */
+async function seedMany() {
+  for (const [i, p] of family(120, 2).entries()) {
+    await saveMember(db, member({ id: p.id, name: `Person ${i}`, age: 90 - Math.floor(i / 2), parentIds: [...p.parentIds] }));
+  }
+}
+
+const animatedStyleOf = getAnimatedStyle as unknown as (element: unknown) => Record<string, unknown>;
+
+type Place = { x: number; y: number; scale: number };
+function place(): Place {
+  const { transform } = animatedStyleOf(screen.getByTestId('tree')) as { transform: Record<string, number>[] };
+  const all = Object.assign({}, ...transform);
+  return { x: all.translateX, y: all.translateY, scale: all.scale };
+}
+
+const wait = (ms: number) =>
+  act(async () => {
+    jest.advanceTimersByTime(ms);
+  });
+
+type Pan = { translationX: number; translationY: number; velocityX: number; velocityY: number };
+async function drag(by: Partial<Pan>, release: Partial<Pan> = {}) {
+  const finger = createGestureController<Pan>('tree-pan');
+  const still = { translationX: 0, translationY: 0, velocityX: 0, velocityY: 0 };
+  await act(async () => {
+    finger.begin();
+    finger.activate(still);
+    finger.update({ ...still, ...by });
+  });
+  await wait(20);
+  const held = place();
+  await act(async () => finger.end({ ...still, ...release }));
+  return held;
+}
+
+async function open(url = '/family-tree') {
+  await renderScreens(routes, url);
+  await screen.findByTestId('tree-window');
+  await fireEvent(screen.getByTestId('tree-window'), 'layout', { nativeEvent: { layout: { x: 0, y: 0, width: 360, height: 520 } } });
+  await wait(1700); // grown
 }
 
 beforeEach(async () => {
+  mockReduced = false;
   db = await freshDb();
 });
 
@@ -40,85 +88,142 @@ afterEach(async () => {
   await closeDb();
 });
 
-describe('Family tree', () => {
-  it('draws the family as a flowchart, one box per person, with lines between them', async () => {
+describe('the page of the tree', () => {
+  it('has a way back, and opens at the person and the condition it was asked for', async () => {
     await seed();
-    await renderScreens(routes, '/family-tree');
+    await renderScreens(routes, '/');
+    await fireEvent.press(await screen.findByText('Go to the tree'));
 
-    expect(await screen.findByRole('header', { name: 'Family tree' })).toBeOnTheScreen();
-    for (const name of ['Dadaji', 'Dadi', 'Papa', 'Aarav']) {
-      expect(screen.getByRole('button', { name: new RegExp(`^${name}`) })).toBeOnTheScreen();
-    }
-    // Dadaji and Dadi to Papa, Papa to Aarav: two families, so two sets of lines.
-    expect(screen.getAllByTestId(/^tree-link-/, { includeHiddenElements: true })).toHaveLength(2);
-    expect(screen.queryByRole('header', { name: 'Oldest generation' })).not.toBeOnTheScreen();
+    expect(await screen.findByText(/^Diabetes is noted for Dada\./)).toBeOnTheScreen();
+    expect(screen.getByText('Papa and relatives')).toBeOnTheScreen();
+    expect(screen.queryByTestId('sheet-panel')).toBeNull();
+    await fireEvent.press(screen.getByRole('button', { name: 'Back' }));
+    await waitFor(() => expect(screen).toHavePathname('/'));
+  });
+});
+
+describe('under a finger', () => {
+  beforeEach(seed);
+
+  it('follows one to one, and comes back when it is pulled too far', async () => {
+    const snap = jest.spyOn(haptics, 'snap');
+    await open();
+    const before = place();
+    const held = await drag({ translationX: 30, translationY: -12 });
+    expect(held.x - before.x).toBeCloseTo(30, 1);
+    expect(held.y - before.y).toBeCloseTo(-12, 1);
+    await wait(600);
+    expect(snap).not.toHaveBeenCalled();
+
+    const far = await drag({ translationX: 2000 });
+    expect(far.x).toBeLessThan(144 + 360); // it gives, but less and less
+    await wait(900);
+    expect(place().x).toBeCloseTo(144, 0);
+    expect(snap).toHaveBeenCalled();
   });
 
-  it('puts the eldest at the top and the children below', async () => {
-    await seed();
-    await renderScreens(routes, '/family-tree');
+  it('carries on after a flick, and not with reduce motion', async () => {
+    await open();
+    let held = await drag({ translationX: -5 }, { velocityX: -600 });
+    await wait(900);
+    expect(place().x).toBeLessThan(held.x - 30);
+    await screen.unmount();
 
-    const top = (name: string) => StyleSheet.flatten(screen.getByTestId(`tree-box-${name}`).props.style).top as number;
-    await screen.findByTestId('tree-box-dadaji');
-    expect(top('dadaji')).toBe(top('dadi'));
-    expect(top('papa')).toBeGreaterThan(top('dadaji'));
-    expect(top('aarav')).toBeGreaterThan(top('papa'));
+    mockReduced = true;
+    await open();
+    held = await drag({ translationX: -5 }, { velocityX: -600 });
+    await wait(900);
+    expect(place().x).toBeCloseTo(held.x, 1);
   });
 
-  it("makes the boxes taller when the phone's font size is larger, and lets conditions take two lines", async () => {
-    await seed();
-    jest.spyOn(PixelRatio, 'getFontScale').mockReturnValue(1.3);
-    await renderScreens(routes, '/family-tree');
-
-    const box = await screen.findByTestId('tree-box-dadaji');
-    // What the name, the relation and two lines of conditions need at the normal font size.
-    const t = tokens.type;
-    const normal = t.bodyStrong.lineHeight + t.body.lineHeight + 2 * t.caption.lineHeight + 2 * tokens.space[2];
-    expect(StyleSheet.flatten(box.props.style).height).toBeGreaterThan(normal * 1.2);
-    expect(within(box).getByText('diabetes').props.numberOfLines).toBe(2);
+  it('pinches about the point between the fingers, and never past its limit', async () => {
+    await open();
+    const before = place();
+    const pinch = createGestureController<{ focalX: number; focalY: number; scale: number }>('tree-pinch');
+    const at = { focalX: 100, focalY: 200 };
+    await act(async () => {
+      pinch.begin();
+      pinch.activate({ ...at, scale: 1 });
+      pinch.update({ ...at, scale: 1.3 });
+    });
+    await wait(20);
+    const after = place();
+    expect(after.scale / before.scale).toBeCloseTo(1.3, 3);
+    expect((100 - after.x) / after.scale).toBeCloseTo((100 - before.x) / before.scale, 1);
+    await act(async () => pinch.update({ ...at, scale: 12 }));
+    await act(async () => pinch.end({ ...at, scale: 12 }));
+    await wait(600);
+    expect(place().scale).toBeCloseTo(2, 2);
   });
 
-  it('scrolls sideways for a wide family', async () => {
-    await seed();
-    await renderScreens(routes, '/family-tree');
-    expect((await screen.findByTestId('tree-chart')).props.horizontal).toBe(true);
+  it('gets bigger, smaller and whole with the buttons, and at once with reduce motion', async () => {
+    mockReduced = true;
+    await open();
+    await fireEvent.press(screen.getByRole('button', { name: 'Show the whole tree' }));
+    await wait(20);
+    const whole = place();
+    await fireEvent.press(screen.getByRole('button', { name: 'Bigger' }));
+    await wait(20);
+    expect(place().scale).toBeCloseTo(whole.scale * 1.5, 2);
+    await fireEvent.press(screen.getByRole('button', { name: 'Smaller' }));
+    await wait(20);
+    expect(place().scale).toBeCloseTo(whole.scale, 2);
   });
 
-  it('says whose child each person is when it is read out', async () => {
-    await seed();
-    await renderScreens(routes, '/family-tree');
+  it('comes in on a double tap where nobody is, and one tap there shows everyone again', async () => {
+    await open('/family-tree?focus=papa');
+    expect(screen.getByText('Papa and relatives')).toBeOnTheScreen();
+    const empty = { nativeEvent: { locationX: 355, locationY: 515 } };
+    await fireEvent.press(screen.getByTestId('tree-background', { includeHiddenElements: true }), empty);
+    await wait(400);
+    expect(screen.queryByText('Papa and relatives')).toBeNull();
 
-    expect(await screen.findByRole('button', { name: /^Papa, Father, Child of Dadaji and Dadi/ })).toBeOnTheScreen();
-    expect(screen.getByRole('button', { name: /^Aarav, Son, Child of Papa/ })).toBeOnTheScreen();
+    const before = place().scale;
+    await fireEvent.press(screen.getByTestId('tree-background', { includeHiddenElements: true }), empty);
+    await wait(60);
+    await fireEvent.press(screen.getByTestId('tree-background', { includeHiddenElements: true }), empty);
+    await wait(600);
+    expect(place().scale).not.toBeCloseTo(before, 2);
   });
 
-  it('shows the family-history conditions a person carries', async () => {
-    await seed();
-    await renderScreens(routes, '/family-tree');
+  it('goes to the person who is tapped, clear of the sheet', async () => {
+    await open();
+    await fireEvent.press(screen.getByTestId('tree-person-dada'));
+    await wait(600);
+    const { x, y, scale } = place();
+    const spot = StyleSheet.flatten(screen.getByTestId('tree-place-dada').props.style) as { left: number; top: number; width: number };
+    expect((spot.left + spot.width / 2) * scale + x).toBeGreaterThan(60);
+    expect((spot.left + spot.width / 2) * scale + x).toBeLessThan(300);
+    expect(spot.top * scale + y).toBeLessThan(520 * 0.4);
+    expect(within(await screen.findByTestId('sheet-panel')).getByRole('header', { name: 'Dada' })).toBeOnTheScreen();
+  });
+});
 
-    const dadaji = await screen.findByRole('button', { name: /^Dadaji/ });
-    expect(within(dadaji).getByText('diabetes')).toBeOnTheScreen();
-    expect(within(screen.getByRole('button', { name: /^Dadi/ })).getByText('thyroid')).toBeOnTheScreen();
+describe('a very large family', () => {
+  beforeEach(seedMany);
+
+  it('has only the people near the window, and does not draw again while it moves a little', async () => {
+    await open();
+    const people = screen.getAllByTestId(/^tree-person-/);
+    expect(people.length).toBeGreaterThan(1);
+    expect(people.length).toBeLessThan(40);
+    const plates = screen.getAllByText(/^Person /).length;
+    await drag({ translationX: -4 });
+    expect(screen.getAllByText(/^Person /)).toHaveLength(plates);
+    expect(screen.getAllByTestId('tree-square', { includeHiddenElements: true }).length).toBeLessThan(40);
   });
 
-  it("opens a person's page when their box is tapped", async () => {
-    await seed();
-    await renderScreens(routes, '/family-tree');
+  it('draws only leaves when the whole of it is shown, and a leaf can still be tapped', async () => {
+    await open();
+    await fireEvent.press(screen.getByRole('button', { name: 'Show the whole tree' }));
+    await wait(600);
+    expect(place().scale).toBeLessThan(0.1);
+    expect(screen.queryAllByTestId(/^tree-person-/)).toHaveLength(0);
 
-    await fireEvent.press(await screen.findByRole('button', { name: /^Papa/ }));
-    expect(await screen.findByText('Member page stand-in')).toBeOnTheScreen();
-  });
-
-  it('says how to start one when there is no family yet', async () => {
-    await renderScreens(routes, '/family-tree');
-    expect(await screen.findByText(EMPTY_TREE)).toBeOnTheScreen();
-    expect(EMPTY_TREE).toBe('Add family members to see your family tree.');
-  });
-
-  it('draws one person on their own, with no lines', async () => {
-    await saveMember(db, member({ id: 'a', name: 'Asha' }));
-    await renderScreens(routes, '/family-tree');
-    expect(await screen.findByRole('button', { name: /^Asha/ })).toBeOnTheScreen();
-    expect(screen.queryAllByTestId(/^tree-link-/, { includeHiddenElements: true })).toHaveLength(0);
+    await fireEvent.press(screen.getByTestId('tree-background', { includeHiddenElements: true }), { nativeEvent: { locationX: 180, locationY: 260 } });
+    await wait(400);
+    expect(await screen.findByTestId('sheet-panel')).toBeOnTheScreen();
+    await wait(600);
+    expect(place().scale).toBeGreaterThanOrEqual(0.89);
   });
 });
