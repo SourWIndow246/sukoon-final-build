@@ -1,4 +1,5 @@
-// The dashboard's sections rise in one after another, and just appear with reduce motion on.
+// The first three parts of a person's page rise in one after another, what is further down is simply
+// there, and with reduce motion everything is.
 // Rendered without a database: the sections only need their data. Motion runs on Reanimated's
 // real engine under fake timers, as in the kit tests.
 
@@ -7,8 +8,16 @@ import { getAnimatedStyle } from 'react-native-reanimated';
 
 import { MemberDashboard } from '../../src/member/dashboard/MemberDashboard';
 import { ThemeProvider } from '../../src/theme/ThemeProvider';
+import { ToastProvider } from '../../src/ui/Toast';
 import { tokens } from '../../src/theme/tokens';
 import { member } from '../db/fixtures';
+
+jest.mock('../../src/db/DbProvider', () => ({ useDb: () => ({}) }));
+jest.mock('expo-router', () => ({
+  useRouter: () => ({ push: jest.fn() }),
+  useNavigation: () => ({ isFocused: () => true }),
+  useFocusEffect: () => undefined,
+}));
 
 let mockReducedMotion = false;
 jest.mock('react-native-reanimated', () => ({
@@ -37,7 +46,9 @@ const papa = member({ id: 'papa', name: 'Papa', age: 62, relation: 'Father' });
 const data = {
   status: 'found' as const,
   member: papa,
-  familyHistory: [{ condition: 'diabetes', relative: 'Dadi' }],
+  members: [papa],
+  isYou: false,
+  moreCheckins: false,
   checkins: [],
   prescriptions: [],
 };
@@ -46,16 +57,15 @@ const data = {
 const SECTIONS = [
   'section-header',
   'section-hero',
-  'section-family-history',
   'section-glance',
-  'section-records',
-  'section-checkins',
 ];
 
 function renderDashboard() {
   return render(
     <ThemeProvider>
-      <MemberDashboard data={data} refreshFailed={false} refreshing={false} onRetry={jest.fn()} onBack={jest.fn()} />
+      <ToastProvider>
+        <MemberDashboard data={data} refreshFailed={false} refreshing={false} onRetry={jest.fn()} onBack={jest.fn()} />
+      </ToastProvider>
     </ThemeProvider>,
   );
 }
@@ -82,28 +92,18 @@ describe('Dashboard motion', () => {
 
   it('starts each section after the one above it', async () => {
     await renderDashboard();
-    const [header, hero, history, glance, records, checkins] = SECTIONS.map((id) => screen.getByTestId(id));
+    const [header, hero, glance] = SECTIONS.map((id) => screen.getByTestId(id));
 
     // Part-way through the first gap only the header has begun.
     await advance(tokens.motion.stagger / 2 + frameMs);
     expect(opacityOf(header)).toBeGreaterThan(0);
     expect(opacityOf(hero)).toBe(0);
 
-    // Each further gap lets the next one start.
     await advance(tokens.motion.stagger);
     expect(opacityOf(hero)).toBeGreaterThan(0);
-    expect(opacityOf(history)).toBe(0);
-    await advance(tokens.motion.stagger);
-    expect(opacityOf(history)).toBeGreaterThan(0);
     expect(opacityOf(glance)).toBe(0);
     await advance(tokens.motion.stagger);
     expect(opacityOf(glance)).toBeGreaterThan(0);
-    expect(opacityOf(records)).toBe(0);
-    await advance(tokens.motion.stagger);
-    expect(opacityOf(records)).toBeGreaterThan(0);
-    expect(opacityOf(checkins)).toBe(0);
-    await advance(tokens.motion.stagger);
-    expect(opacityOf(checkins)).toBeGreaterThan(0);
   });
 
   it('ends with every section in place', async () => {

@@ -1,53 +1,48 @@
-// The soft yellow family-history banner. Its text must stay readable on the yellow wash in both
-// themes (4.5:1), so this reads the colours the banner really draws with and measures them.
+// The family-history band. It is violet, never a lamp colour, which would look like a result, and its
+// words stay readable on it in both themes (4.5:1).
 
 import { StyleSheet } from 'react-native';
 import { render, screen } from '@testing-library/react-native';
 
-import { blendHex, contrastRatio } from '../../src/domain/contrast';
+import { contrastRatio } from '../../src/domain/contrast';
 import { FamilyHistoryBanner } from '../../src/member/dashboard/FamilyHistoryBanner';
+import { familyHistoryOf } from '../../src/member/dashboard/familyHistory';
 import { ThemeProvider, type ThemeMode } from '../../src/theme/ThemeProvider';
 import { tokens } from '../../src/theme/tokens';
+import { member } from '../db/fixtures';
 
-const NOTE = 'Family history: watch for early signs of diabetes (Dadi)';
-const MIN_CONTRAST = 4.5;
+jest.mock('expo-router', () => ({
+  useRouter: () => ({ push: jest.fn() }),
+  useNavigation: () => ({ isFocused: () => true }),
+  useFocusEffect: () => undefined,
+}));
 
-function renderBanner(mode: ThemeMode) {
-  return render(
+const dadi = member({ id: 'dadi', name: 'Savitri', age: 84, conditions: ['Diabetes'], relation: 'Dadi' });
+const papa = member({ id: 'papa', name: 'Rajesh', age: 60, parentIds: ['dadi'], conditions: ['Diabetes'], relation: 'Papa' });
+const me = member({ id: 'me', name: 'Asha', age: 30, parentIds: ['papa'] });
+const family = [dadi, papa, me];
+
+const renderBand = (mode: ThemeMode = 'dark') =>
+  render(
     <ThemeProvider initialMode={mode}>
-      <FamilyHistoryBanner note={NOTE} />
+      <FamilyHistoryBanner member={me} history={familyHistoryOf('me', family)} lang="English" />
     </ThemeProvider>,
   );
-}
 
-describe.each(['dark', 'light'] as const)('FamilyHistoryBanner in the %s theme', (mode) => {
+it.each(['dark', 'light'] as const)('is readable and is no lamp colour in the %s theme', async (mode) => {
+  await renderBand(mode);
   const palette = tokens.color[mode];
+  const { color } = StyleSheet.flatten(screen.getByLabelText('Diabetes is noted for Savitri and Rajesh.').props.style);
+  const name = StyleSheet.flatten(screen.getByText('Diabetes').props.style).color;
 
-  it('says the note in full', async () => {
-    await renderBanner(mode);
+  expect(contrastRatio(color as string, palette.kinBand)).toBeGreaterThanOrEqual(4.5);
+  expect(contrastRatio(name as string, palette.kinBand)).toBeGreaterThanOrEqual(4.5);
+  for (const lamp of [palette.red, palette.yellow, palette.green]) {
+    expect(JSON.stringify(screen.toJSON())).not.toContain(lamp);
+  }
+});
 
-    expect(screen.getByText(NOTE)).toBeOnTheScreen();
-  });
-
-  it('is a yellow wash with a yellow edge: the lamp colour mixed into the screen colour', async () => {
-    await renderBanner(mode);
-
-    const banner = StyleSheet.flatten(screen.getByTestId('family-history-banner').props.style);
-
-    expect(banner.borderColor).toBe(palette.yellow);
-    expect(banner.backgroundColor).toBe(blendHex(palette.yellow, palette.bg, tokens.opacity.tint));
-    expect(banner.backgroundColor).not.toBe(palette.bg);
-  });
-
-  it(`keeps its text at ${MIN_CONTRAST}:1 or better on the wash`, async () => {
-    await renderBanner(mode);
-
-    const banner = StyleSheet.flatten(screen.getByTestId('family-history-banner').props.style);
-    const text = StyleSheet.flatten(screen.getByText(NOTE).props.style);
-
-    expect(text.color).toBe(palette.text);
-    expect(contrastRatio(text.color as string, banner.backgroundColor as string)).toBeGreaterThanOrEqual(
-      MIN_CONTRAST,
-    );
-  });
+it('joins only a parent and their child: from Savitri to Rajesh to Asha', async () => {
+  await renderBand();
+  expect(screen.getAllByTestId('kin-link', { includeHiddenElements: true })).toHaveLength(2);
 });

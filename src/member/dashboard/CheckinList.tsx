@@ -1,136 +1,129 @@
-import { Pressable, StyleSheet, View } from 'react-native';
-import Animated from 'react-native-reanimated';
+import { StyleSheet, View } from 'react-native';
 import { useRouter } from 'expo-router';
-import { ChevronRight } from 'lucide-react-native';
 
 import type { Checkin } from '../../db/checkins';
 import { lightLabel } from '../../domain/lightWords';
 import { timeAgo } from '../../domain/timeAgo';
+import type { Lang } from '../../domain/types';
+import { kindSpoken, kindTag, noneYet, opensChat, opensResult } from '../../history/historyCopy';
+import { Vine, VINE_COLUMN } from '../../history/Vine';
 import { useTheme } from '../../theme/ThemeProvider';
 import { tokens } from '../../theme/tokens';
-import { Card } from '../../ui/Card';
-import { usePressScale } from '../../ui/motion';
+import { LightBadge } from '../../ui/art';
+import { Button } from '../../ui/Button';
+import { ForwardIcon, HistoryIcon } from '../../ui/icons';
+import { PressableScale } from '../../ui/PressableScale';
 import { Text } from '../../ui/Text';
+import { useOpenOnce } from '../../ui/useOpenOnce';
+import { personCopy } from './personCopy';
 
-const DOT = tokens.space[3];
-const CHEVRON = tokens.space[4];
+const BADGE = tokens.space[5] + tokens.space[1];
 
-/** What the person said was wrong: the first line only, as the row has room for one. */
-function firstLine(complaint: string): string {
-  return complaint.split('\n')[0].trim();
-}
+/** What the person said was wrong: the first line only, as the row has room for little more. */
+const firstLine = (complaint: string) => complaint.split('\n')[0].trim();
 
-/** The words a screen reader says for a row, in place of the dot and the layout. */
-function spoken(word: string, when: string, practice: boolean, complaint: string): string {
-  return [word, when, practice ? 'practice check-in' : 'AI check-in', complaint].filter((part) => part !== '').join(', ');
-}
+type CheckinRowProps = { checkin: Checkin; lang: Lang; bend: boolean; last: boolean };
 
-function CheckinRow({ checkin }: { checkin: Checkin }) {
-  const { c } = useTheme();
+/** One check-in: its lamp on the vine, the word for it first, then what was wrong and when. */
+function CheckinRow({ checkin, lang, bend, last }: CheckinRowProps) {
+  const { c, icon, largeText } = useTheme();
   const router = useRouter();
-  const finished = checkin.light !== null;
-  const press = usePressScale(!finished);
+  const once = useOpenOnce();
+  const { id, light, memberId, practice } = checkin;
 
-  // Language follows the Settings choice once Settings is built; until then, English.
-  const word = lightLabel(checkin.light, 'English');
-  const when = timeAgo(new Date(checkin.startedAt), new Date(), 'English');
+  const word = lightLabel(light, lang);
+  const when = timeAgo(new Date(checkin.startedAt), new Date(), lang);
   const complaint = firstLine(checkin.complaint);
 
-  // A finished check-in is a lamp colour; one never finished is an empty ring in a quiet colour.
-  const dot =
-    checkin.light === null
-      ? { backgroundColor: 'transparent', borderColor: c.textMuted }
-      : { backgroundColor: c[checkin.light], borderColor: c[checkin.light] };
-
-  const content = (
-    <>
-      <View style={styles.text}>
-        <View style={styles.top}>
-          {/* The word says how it went; the dot is only a second cue. */}
-          <View testID="checkin-dot" style={[styles.dot, dot]} />
-          <Text variant="label" style={styles.word}>
-            {word}
-          </Text>
-          <Text variant="caption" muted>
-            {`${when} · ${checkin.practice ? 'Practice' : 'AI'}`}
-          </Text>
-        </View>
-        {complaint === '' ? null : (
-          <Text numberOfLines={1} testID="checkin-complaint">
-            {complaint}
-          </Text>
-        )}
-      </View>
-      {finished ? <ChevronRight color={c.textMuted} size={CHEVRON} /> : null}
-    </>
-  );
-
-  if (!finished) {
-    return (
-      <Card
-        accessible
-        accessibilityLabel={spoken(word, when, checkin.practice, complaint)}
-        style={styles.row}
-        testID="checkin-row"
-      >
-        {content}
-      </Card>
-    );
-  }
+  const open = () =>
+    once(() => {
+      // An unfinished one opens its own chat; a finished one is only being looked at again.
+      if (light === null) router.push(`/chat/${encodeURIComponent(memberId)}?checkin=${encodeURIComponent(id)}`);
+      else router.push(`/result/${encodeURIComponent(id)}?from=history`);
+    });
 
   return (
-    <Animated.View style={press.style}>
-      <Pressable
+    <View>
+      {largeText ? null : <Vine bend={bend} last={last} />}
+      <PressableScale
         accessibilityRole="button"
-        accessibilityLabel={spoken(word, when, checkin.practice, complaint)}
-        accessibilityHint="Opens the result"
-        onPress={() => router.push(`/result/${encodeURIComponent(checkin.id)}`)}
-        onPressIn={press.onPressIn}
-        onPressOut={press.onPressOut}
-        style={[styles.row, styles.pressable, { backgroundColor: c.surface, borderColor: c.line }]}
+        accessibilityLabel={[word, complaint, when, kindSpoken(practice, lang)].filter((part) => part !== '').join(', ')}
+        accessibilityHint={light === null ? opensChat(lang) : opensResult(lang)}
+        onPress={open}
+        style={largeText ? styles.stacked : styles.row}
         testID="checkin-row"
       >
-        {content}
-      </Pressable>
-    </Animated.View>
+        <View style={largeText ? null : styles.badge}>
+          <LightBadge light={light} size={BADGE} />
+        </View>
+        <View style={largeText ? null : styles.words}>
+          <Text variant="label">{word}</Text>
+          {complaint === '' ? null : (
+            <Text numberOfLines={2} testID="checkin-complaint">
+              {complaint}
+            </Text>
+          )}
+          <Text variant="caption" muted>
+            {`${when} · ${kindTag(practice, lang)}`}
+          </Text>
+        </View>
+        {largeText ? null : <ForwardIcon color={c.textMuted} size={icon.medium} />}
+      </PressableScale>
+    </View>
   );
 }
 
-/** The person's latest check-ins, newest first, each opening its result. */
-export function CheckinList({ checkins }: { checkins: Checkin[] }) {
+type CheckinListProps = {
+  checkins: Checkin[];
+  memberId: string;
+  /** There are more than these. */
+  more: boolean;
+  lang: Lang;
+};
+
+/** The person's latest check-ins on the same vine as History, newest first, and the way to the rest. */
+export function CheckinList({ checkins, memberId, more, lang }: CheckinListProps) {
+  const router = useRouter();
+  const once = useOpenOnce();
+  const words = personCopy(lang);
+
   return (
     <View style={styles.section}>
       <Text variant="title" accessibilityRole="header">
-        Recent check-ins
+        {words.checkins}
       </Text>
       {checkins.length === 0 ? (
-        <Card>
-          <Text>No check-ins yet.</Text>
-        </Card>
+        <Text muted>{noneYet(lang)}</Text>
       ) : (
-        <View style={styles.list}>
-          {checkins.map((checkin) => (
-            <CheckinRow key={checkin.id} checkin={checkin} />
+        <View>
+          {checkins.map((checkin, index) => (
+            <CheckinRow key={checkin.id} checkin={checkin} lang={lang} bend={index % 2 === 1} last={index === checkins.length - 1} />
           ))}
         </View>
       )}
+      {more ? (
+        <Button
+          label={words.allCheckins}
+          icon={HistoryIcon}
+          variant="secondary"
+          // Its own `at` each time, so History moves to this person even if it was left on another.
+          onPress={() => once(() => router.push({ pathname: '/(tabs)/history', params: { memberId, at: String(Date.now()) } }))}
+        />
+      ) : null}
     </View>
   );
 }
 
 const styles = StyleSheet.create({
   section: { gap: tokens.space[2] },
-  list: { gap: tokens.space[2] },
-  row: { flexDirection: 'row', alignItems: 'center', gap: tokens.space[2] },
-  // The same panel as a Card, for a row that can be pressed.
-  pressable: {
+  row: {
     minHeight: tokens.touch,
-    padding: tokens.space[3],
-    borderWidth: tokens.border.hair,
-    borderRadius: tokens.radius.md,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: tokens.space[2],
+    paddingVertical: tokens.space[2],
   },
-  text: { flex: 1, gap: tokens.space[0] },
-  top: { flexDirection: 'row', alignItems: 'center', gap: tokens.space[1] },
-  word: { flex: 1 },
-  dot: { width: DOT, height: DOT, borderRadius: DOT / 2, borderWidth: tokens.border.strong },
+  stacked: { minHeight: tokens.touch, gap: tokens.space[1], paddingVertical: tokens.space[3] },
+  badge: { width: VINE_COLUMN, alignItems: 'center' },
+  words: { flex: 1 },
 });

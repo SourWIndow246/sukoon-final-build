@@ -1,56 +1,58 @@
-// The sentences of the family-history banner, made from the conditions on a person's ancestor
-// lines. Wording is fixed: "Family history: watch for early signs of diabetes (Dadi)".
+/** @jest-environment node */
+// What runs in a family, worked out for one person's page: facts only, and always about the right person.
 
-import { familyHistoryNotes } from '../../src/member/dashboard/familyHistory';
+import { familyHistoryOf, hasFamilyHistory, historySentence } from '../../src/member/dashboard/familyHistory';
+import { member } from '../db/fixtures';
 
-describe('familyHistoryNotes', () => {
-  it('names the condition in lower case, with the relative it comes from', () => {
-    expect(familyHistoryNotes([{ condition: 'diabetes', relative: 'Dadi' }])).toEqual([
-      'Family history: watch for early signs of diabetes (Dadi)',
-    ]);
-  });
+const dada = member({ id: 'dada', name: 'Mohan', age: 85, passedAway: true, conditions: ['High BP'] });
+const papa = member({ id: 'papa', name: 'Rajesh', age: 60, parentIds: ['dada'], conditions: ['Diabetes'], familyFlags: ['thyroid'] });
+const mummy = member({ id: 'mummy', name: 'Meena', age: 58, conditions: ['Asthma'] });
+const me = member({ id: 'me', name: 'Asha', age: 30, parentIds: ['papa', 'mummy'], familyFlags: ['diabetes', 'cancer'] });
+const family = [me, mummy, papa, dada];
 
-  it('lists every relative a condition comes from, in the order they were found', () => {
-    expect(
-      familyHistoryNotes([
-        { condition: 'diabetes', relative: 'Dadi' },
-        { condition: 'diabetes', relative: 'Papa' },
-      ]),
-    ).toEqual(['Family history: watch for early signs of diabetes (Dadi, Papa)']);
-  });
+const linesFor = (id: string, members = family) =>
+  familyHistoryOf(id, members).lines.map(({ condition, has, family: noted }) => [condition, has.map((m) => m.id), noted.map((m) => m.id)]);
 
-  it('gives each condition its own sentence, in the order they first appear', () => {
-    expect(
-      familyHistoryNotes([
-        { condition: 'diabetes', relative: 'Dadi' },
-        { condition: 'thyroid', relative: 'Nani' },
-        { condition: 'diabetes', relative: 'Papa' },
-      ]),
-    ).toEqual([
-      'Family history: watch for early signs of diabetes (Dadi, Papa)',
-      'Family history: watch for early signs of thyroid (Nani)',
-    ]);
-  });
+it('keeps those who have it apart from those it is only noted for', () => {
+  expect(linesFor('me')).toEqual(
+    expect.arrayContaining([
+      ['diabetes', ['papa'], []],
+      ['thyroid', [], ['papa']],
+      ['hypertension', ['dada'], []],
+    ]),
+  );
+});
 
-  it('treats the same condition written in different capitals as one', () => {
-    expect(
-      familyHistoryNotes([
-        { condition: 'Heart disease', relative: 'Dada' },
-        { condition: 'heart disease', relative: 'Papa' },
-      ]),
-    ).toEqual(['Family history: watch for early signs of heart disease (Dada, Papa)']);
-  });
+it('names the eldest first, and everybody once', () => {
+  expect(familyHistoryOf('me', family).relatives.map((m) => m.id)).toEqual(['dada', 'papa']);
+});
 
-  it('does not repeat a name that comes up twice for one condition', () => {
-    expect(
-      familyHistoryNotes([
-        { condition: 'diabetes', relative: 'Papa' },
-        { condition: 'diabetes', relative: 'Papa' },
-      ]),
-    ).toEqual(['Family history: watch for early signs of diabetes (Papa)']);
-  });
+it('adds what the person’s own form says, unless a relative says it already', () => {
+  expect(familyHistoryOf('me', family).alsoNoted).toEqual(['cancer']);
+});
 
-  it('is empty when no ancestor has anything', () => {
-    expect(familyHistoryNotes([])).toEqual([]);
-  });
+it('passes nothing between partners, nor from a step parent', () => {
+  const withPartner = [{ ...mummy, partnerIds: ['papa'] }, papa, dada];
+  expect(linesFor('mummy', withPartner)).toEqual([]);
+  const step = [{ ...me, parentKinds: { papa: 'step' as const } }, papa, dada, mummy];
+  expect(linesFor('me', step)).toEqual([]);
+});
+
+it('tells two people of the same name apart', () => {
+  const other = member({ id: 'other', name: 'Rajesh', age: 40, conditions: ['Thyroid'] });
+  const [line] = familyHistoryOf('me', [...family, other]).lines.filter((l) => l.condition === 'diabetes');
+  expect(line.has.map((m) => m.id)).toEqual(['papa']);
+});
+
+it('has nothing to say about a person with nobody above and no notes', () => {
+  expect(hasFamilyHistory(familyHistoryOf('dada', family))).toBe(false);
+});
+
+it('is said in the same words as the tree, in each language', () => {
+  const line = { condition: 'diabetes', has: [papa, mummy], family: [] };
+  expect(historySentence(line, 'English')).toBe('Diabetes is noted for Rajesh and Meena.');
+  expect(historySentence(line, 'Hindi')).toContain('Rajesh');
+  for (const lang of ['English', 'Hindi', 'Hinglish'] as const) {
+    expect(historySentence(line, lang)).not.toMatch(/risk|chance|watch|ख़तरा|khatra/i);
+  }
 });
