@@ -5,6 +5,7 @@ import {
   geminiModels,
   isBusyStatus,
   modelAsk,
+  withinBudget,
   type ModelReply,
 } from '../../supabase/functions/_shared/gemini';
 
@@ -124,5 +125,27 @@ describe('askModels', () => {
     await askModels(call, ['a', 'b'], body, 7000);
     expect(call.mock.calls.map((args) => args[1])).toEqual([body, body]);
     expect(timeouts).toEqual([7000, 7000]);
+  });
+});
+
+describe('withinBudget', () => {
+  it('gives each call its own limit, or what is left of the whole reply when that is shorter', async () => {
+    let now = 0;
+    const { call, timeouts } = fakeCall({ text: '1' }, { text: '2' }, { text: '3' });
+    const held = withinBudget(call, 25000, 15000, () => now);
+    await held('a', {});
+    now = 14000;
+    await held('a', {}, 7000);
+    await held('a', {});
+    expect(timeouts).toEqual([15000, 7000, 11000]);
+  });
+
+  it('makes no call once the time is used up, and does not ask to be tried again', async () => {
+    let now = 0;
+    const { call } = fakeCall();
+    const held = withinBudget(call, 25000, 15000, () => now);
+    now = 24000;
+    await expect(held('a', {})).resolves.toEqual({ retryable: false });
+    expect(call).not.toHaveBeenCalled();
   });
 });

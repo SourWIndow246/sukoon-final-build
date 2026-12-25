@@ -369,9 +369,9 @@ describe('askGroq', () => {
   it('logs only the status and Groq\'s short code, never its message, and moves on', async () => {
     respond(400, { error: { code: 'json_validate_failed', message: 'model wrote: Papa has a headache' } });
 
-    expect(await askGroq('test-key', 'g/one', gemini, 5000)).toEqual({ retryable: false, busy: true });
+    expect(await askGroq('test-key', 'g/one', gemini, 5000)).toEqual({ retryable: true, busy: true });
     const logged = errors.mock.calls.map((c) => String(c[0])).join('\n');
-    expect(logged).toBe('groq g/one 400 json_validate_failed');
+    expect(logged).toBe('groq g/one 400 json_validate_failed\ngroq g/one 400 json_validate_failed');
     expect(logged).not.toContain('Papa');
   });
 
@@ -396,9 +396,81 @@ describe('askGroq', () => {
   it('moves on when the turned-down answer is not JSON at all', async () => {
     respond(400, { error: { code: 'json_validate_failed', failed_generation: 'Papa has a headache' } });
 
-    expect(await askGroq('k', 'g/one', gemini, 5000)).toEqual({ retryable: false, busy: true });
-    const logged = errors.mock.calls.map((c) => String(c[0])).join('\n');
-    expect(logged).toBe('groq g/one 400 json_validate_failed');
+    expect(await askGroq('k', 'g/one', gemini, 5000)).toEqual({ retryable: true, busy: true });
+    expect(errors.mock.calls.join('\n')).not.toContain('Papa');
+  });
+
+  describe('a badly written answer', () => {
+    const good = { choices: [{ message: { content: '{"message":"Since when?","options":[],"done":false}' } }] };
+    const bad = (code: string) => ({ error: { code, failed_generation: 'not json' } });
+    // Answers with each [status, body] in turn, then with nothing more.
+    function respondInTurn(...replies: [number, unknown][]) {
+      const fetchMock = jest.fn(async () => {
+        const next = replies.shift();
+        if (!next) throw new Error('asked once too often');
+        return new Response(JSON.stringify(next[1]), { status: next[0] });
+      });
+      global.fetch = fetchMock as unknown as typeof fetch;
+      return fetchMock;
+    }
+
+    beforeEach(() => {
+      jest.spyOn(console, 'log').mockImplementation(() => undefined);
+    });
+
+    it.each(['json_validate_failed', 'tool_use_failed'])('asks the same model once more after %s', async (code) => {
+      const fetchMock = respondInTurn([400, bad(code)], [200, good]);
+      expect(await askGroq('k', 'g/one', gemini, 5000)).toEqual({
+        text: '{"message":"Since when?","options":[],"done":false}',
+      });
+      expect(fetchMock).toHaveBeenCalledTimes(2);
+    });
+
+    it('asks twice at most, then moves on and says that asking again can help', async () => {
+      const fetchMock = respondInTurn([400, bad('tool_use_failed')], [400, bad('json_validate_failed')]);
+      expect(await askGroq('k', 'g/one', gemini, 5000)).toEqual({ retryable: true, busy: true });
+      expect(fetchMock).toHaveBeenCalledTimes(2);
+    });
+
+    it('passes on what the second try ran into', async () => {
+      respondInTurn([400, bad('json_validate_failed')], [429, { error: { type: 'tokens' } }]);
+      expect(await askGroq('k', 'g/one', gemini, 5000)).toEqual({ retryable: true, busy: true });
+    });
+
+    it('does not start a second try with next to no time left', async () => {
+      const fetchMock = respondInTurn([400, bad('json_validate_failed')]);
+      expect(await askGroq('k', 'g/one', gemini, 1500)).toEqual({ retryable: true, busy: true });
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+    });
+
+    it('asks once only when the request itself was refused', async () => {
+      const fetchMock = respondInTurn([400, { error: { code: 'invalid_request' } }]);
+      expect(await askGroq('k', 'g/one', gemini, 5000)).toEqual({ retryable: false, busy: true });
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+    });
+
+    const answer = '{"message":"Since when?","options":[],"done":false,"result":null}';
+    it.each([
+      ['in a code fence', '```json\n' + answer + '\n```'],
+      ['after some other words', 'Here it is: ' + answer],
+      ['handed to a tool', '{"name":"json","arguments":' + answer + '}'],
+      ['handed to a tool as text', JSON.stringify({ name: 'json', arguments: answer })],
+    ])('reads the answer when it is there all the same: %s', async (_label, failed_generation) => {
+      const fetchMock = respondInTurn([400, { error: { code: 'tool_use_failed', failed_generation } }]);
+      expect(await askGroq('k', 'g/one', gemini, 5000)).toEqual({
+        text: '{"message":"Since when?","options":[],"done":false}',
+      });
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+    });
+
+    it.each(['{}', '{"name":"json","arguments":{}}', '{"message":"Since wh', '[1]', ''])(
+      'does not take %j for an answer',
+      async (failed_generation) => {
+        const fetchMock = respondInTurn([400, { error: { code: 'json_validate_failed', failed_generation } }], [200, good]);
+        await askGroq('k', 'g/one', gemini, 5000);
+        expect(fetchMock).toHaveBeenCalledTimes(2);
+      },
+    );
   });
 
   it('moves on when the answer is empty or the request fails', async () => {
