@@ -378,8 +378,9 @@ describe('sign-in: coming back from the mail app', () => {
     const user = await renderSignIn();
     await reachCodeStep(user, 'papa@home.in');
     await user.type(screen.getByLabelText('Code from your email'), '4321');
-    expect([...stored.values()].join()).toContain('papa@home.in');
-    expect([...stored.values()].join()).not.toContain('4321');
+    // Checked whole: the saved time is all digits, so it can hold '4321' by chance.
+    expect([...stored.keys()]).toEqual(['codeSentTo']);
+    expect(JSON.parse(stored.get('codeSentTo') ?? '')).toEqual({ email: 'papa@home.in', at: expect.any(Number) });
     await screen.unmount();
 
     mockGoogleAvailable = true;

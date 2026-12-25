@@ -8,7 +8,7 @@ checked on 6 November 2026; Google changes them often, so read each form's own h
 | Play requirement | Where |
 |---|---|
 | Permanent package name | `in.sukoon.app` (app.json). Preview installs (`in.sukoon.finalbuild`) become a separate app: move data with a backup and restore. |
-| Version | 1.5.0, versionCode 15. Raise `versionCode` by at least 1 for every upload. |
+| Version | 2.0.0, versionCode 16. Raise `versionCode` by at least 1 for every upload. |
 | Target Android 16 (API 36), needed from 31 Aug 2026 | Expo SDK 58 / React Native already target 36. |
 | Signed AAB, not APK | `scripts\build-apk.ps1 -Bundle -Prebuild` (needs your upload key, below). |
 | Delete account inside the app | Settings → Your account → Delete my account (server function `delete-account`). |
@@ -35,7 +35,7 @@ checked on 6 November 2026; Google changes them often, so read each form's own h
    ```
    powershell -ExecutionPolicy Bypass -File scripts\build-apk.ps1 -Bundle -Prebuild
    ```
-   Upload `releases\Sukoon-1.5.0.aab`. Afterwards run `git checkout -- package.json` (prebuild edits it).
+   Upload `releases\Sukoon-2.0.0.aab`. Afterwards run `git checkout -- package.json` (prebuild edits it).
 4. **Closed test**: new personal accounts need at least **12 testers opted in for 14 days in a row**
    before production. Create a closed testing track, add testers' Gmail addresses (or a Google Group),
    share the opt-in link, and ask them to keep the app installed and open it now and then.
@@ -55,20 +55,37 @@ Google provider are both free.
    - **Android** OAuth clients, one per package name and signing certificate SHA-1:
      `in.sukoon.app` with the upload key's SHA-1, and again with Play App Signing's SHA-1 (Play
      Console → Test and release → App integrity); and `in.sukoon.finalbuild` (preview builds) with the
-     debug keystore's SHA-1. Get a SHA-1 with `keytool -list -v -keystore <file> -alias <alias>`.
+     debug keystore's SHA-1. The upload key's SHA-1 (public, it is in every signed file) is
+     `A1:AB:E6:3D:39:57:59:4D:EB:95:05:F7:B2:A8:5F:53:BA:11:A2:48`. It covers the official APK on GitHub. Get a SHA-1 with `keytool -list -v -keystore <file> -alias <alias>`.
      Never share the key file or its passwords.
 2. **Supabase dashboard → Authentication → Sign In / Providers → Google.** Enable it. Client ID = the
    Web client id, and add the Android client ids to the same comma-separated list ("Authorized Client
    IDs"). Client Secret = the Web client's secret. Leave "Skip nonce check" off.
+
+3. **Google Auth Platform → Audience.** The publishing status must be "In production". While it says
+   "Testing", only the test users listed there can sign in.
+
+## The official APK on GitHub
+
+```
+powershell -ExecutionPolicy Bypass -File scripts\build-apk.ps1 -Release -Prebuild
+```
+
+It makes `releases\Sukoon-<version>.apk`, signed with your upload key, and refuses a debug-signed one.
+Attach that file to the GitHub release. Because Google re-signs Play Store installs with its own key,
+someone who installed the GitHub APK must make a backup, uninstall and restore to move to the Play Store
+version. The same goes for older previews, which were signed with the debug key.
 
 ## Server, before going public
 
 - **Gemini is off** unless the Supabase secret `GEMINI_ENABLED` is `on`. Google's free terms do not allow
   health data, so turn it on only with a paid key, after adding Gemini back to the privacy policy
   (sections 3 and 4) and the in-app consent. `GEMINI_API_KEY` can be removed; it is not used.
-- **Groq free tier**: each Groq model has its own free limit, shared by the whole app: 1,000 requests
-  and 200,000 tokens a day, and 8,000 tokens a minute (console.groq.com/docs/rate-limits). The tokens
-  run out first. The smart chat asks `openai/gpt-oss-120b`, then `openai/gpt-oss-20b` when the big
+- **Groq free tier**: each Groq model has its own free limit, shared by the whole app: about
+  **100 requests** and 200,000 tokens a day, and 8,000 tokens a minute. (The live log counted down from
+  100 on 24 December 2026, and console.groq.com/docs/rate-limits shows the same figure; it was 1,000 in
+  November.) The requests now run out first: each smart reply takes one, and one or two more when it has
+  to be asked again. The smart chat asks `openai/gpt-oss-120b`, then `openai/gpt-oss-20b` when the big
   one is busy or out of free tokens, so it has two of these limits. Groq caches the part of each
   request that repeats (the instructions and the conversation so far), and cached tokens do not count
   against the daily limit. It helps most while a check-in keeps the same language and has at most 40
@@ -77,14 +94,14 @@ Google provider are both free.
   English until a later answer has one, and each switch costs some of the cache. After 40 messages the
   oldest ones drop, so only the instructions are still reused. Estimates, until real figures come in:
   - one smart reply: about 1,700–2,000 tokens without the cache, and a few hundred with it;
-  - a check-in (6–8 replies): about 3,000–5,000 tokens counted, so roughly **40–65 check-ins a day per
-    model**, or about 80–130 a day across both. Without the cache it would be about 14 a day per model.
+  - a check-in (6–8 replies): so roughly **12–16 check-ins a day per model**, or about 25–30 a day across
+    both, for everyone who uses the app together.
 
   Groq counts a whole request when it arrives and gives the cached part back afterwards, so several
   replies at the same moment can still hit the per-minute limit. Each person can still use 30 smart
   replies a day. The care-chat logs give the real numbers for every reply Groq answers, without
   anything from the chat: `groq openai/gpt-oss-120b ok in=1480 cached=1280 out=342
-  requests_left_today=870 tokens_left_this_minute=6100` (Supabase → Edge Functions → care-chat → Logs).
+  requests_left_today=87 tokens_left_this_minute=6100` (Supabase → Edge Functions → care-chat → Logs).
   When a limit runs out the log shows `429 rate_limit_exceeded`, Groq's short error type (`limit=…`)
   and how long Groq says to wait (`retry_after=…s`); a wait of more than a minute means the day's limit
   is used up. When every model is out, the app offers the practice check-in instead. Watch the Groq
@@ -164,8 +181,9 @@ Google provider are both free.
 - **AI-generated content**: say the app uses AI to suggest triage questions and results, with in-app
   reporting ("Report a reply") and safety filters that block medicine doses.
 
-### Store graphics you still need
-- Ready: app icon 512×512 (`docs/store/icon-512.png`) and feature graphic 1024×500
-  (`docs/store/feature-graphic.png`), both from the roof-and-light logo.
-- Still needed: 2–8 phone screenshots (Family, a chat, a result, History, Settings). Hindi or
-  Hinglish screenshots help in India.
+### Store graphics
+All in `docs/store/`, ready to upload:
+- App icon 512×512: `icon-512.png`.
+- Feature graphic 1024×500: `feature-graphic.png`, in the look of version 2.0.
+- Phone screenshots 1080×1920: `screenshot-1.png` to `screenshot-7.png` (Home, a chat, an urgent result, the
+  family tree, a Hinglish chat, the tree in Hindi, History). The family and every check-in in them are made up.
